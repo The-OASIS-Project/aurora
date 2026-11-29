@@ -137,7 +137,11 @@ describe("the login-expiry warning", () => {
       const le = make("Not/AZone");
       le.note(sec(NOW + 5 * MIN));
       vi.advanceTimersByTime(0);
-      expect(notified[0].summary).toMatch(/^Your login ends at \d{1,2}:05/);
+      const local = new Date(NOW + 5 * MIN).toLocaleTimeString([], {
+         hour: "numeric",
+         minute: "2-digit"
+      });
+      expect(notified[0].summary).toBe(`Your login ends at ${local}`);
       le.dispose();
    });
 
