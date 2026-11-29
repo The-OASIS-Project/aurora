@@ -76,6 +76,7 @@ import { ModelFeed } from "./model-feed.ts";
 import { VoiceInput } from "./voice-input.ts";
 import { Turn } from "./turn.ts";
 import { ForgetLearned, FORGET_NOTICE_ID } from "./forget-learned.ts";
+import { LoginExpiry } from "./login-expiry.ts";
 import { CONV_PAGE, ConversationListFeed } from "./conversation-list-feed.ts";
 import { safeTimeZone } from "../util/tz.ts";
 import { CLIENT_PROTOCOL } from "./contract.ts";
@@ -376,6 +377,11 @@ export class DawnIngest implements Ingest {
       convId: () => this.convId,
       isPrivate: () => this.isPrivate,
       assistantName: () => this.assistantName
+   });
+   /* The warning before this login ends (login-expiry.ts). */
+   private readonly loginExpiry = new LoginExpiry({
+      sinks: () => this.sinks,
+      timeZone: () => this.userTz
    });
    /* The model selection (the MODEL panel and the HUD's model rows): model-feed.ts. */
    private readonly modelFeed = new ModelFeed({
@@ -1344,6 +1350,7 @@ export class DawnIngest implements Ingest {
                const zone = (p as { timezone?: unknown }).timezone;
                this.zoneFromSession = typeof zone === "string" && zone !== "";
                if (typeof zone === "string") this.applyTimezone(zone);
+               this.loginExpiry.note(p.expires_at);
             }
             /* DAWN has processed our handshake (and its audio_codecs): use_opus is set, so
                shipping Opus is now safe. */
@@ -1493,6 +1500,11 @@ export class DawnIngest implements Ingest {
             /* Heartbeat reply (a live, authed session). Confirms the link. */
             this.unconfirmedRevokes = 0; // DAWN accepted this login: refusals before it were a passing state
             this.onPong(typeof p.seq === "number" ? p.seq : 0);
+            this.loginExpiry.note(p.expires_at);
+            break;
+
+         case "login_expiry":
+            this.loginExpiry.note(p.expires_at); // the user's own action moved the end on
             break;
 
          case "force_logout":
@@ -2939,6 +2951,7 @@ export class DawnIngest implements Ingest {
       this.prefs.dispose();
       window.clearTimeout(this.wsStableTimer);
       this.forgetLearned.dispose();
+      this.loginExpiry.dispose();
       this.libraryFeed.dispose();
       this.tts?.dispose();
       this.musicFeed.dispose();
