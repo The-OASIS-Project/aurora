@@ -22,6 +22,27 @@ marked.use({
    }
 });
 
+/* A <cited> tag a reply mentions (DAWN removes the real one, which only ends a reply) is text,
+   not an element DOMPurify would drop along with the word, as in DAWN's WebUI. Any other HTML
+   takes the usual path. A block keeps its line breaks. */
+const CITED_TAG = /^<\s*\/?\s*cited\s*>/;
+const ESCAPES: Record<string, string> = {
+   "&": "&amp;",
+   "<": "&lt;",
+   ">": "&gt;",
+   '"': "&quot;",
+   "'": "&#39;"
+};
+marked.use({
+   renderer: {
+      html({ text, block }: { text: string; block?: boolean }): string | false {
+         if (!CITED_TAG.test(text)) return false;
+         const shown = text.replace(/[&<>"']/g, (c) => ESCAPES[c]);
+         return block ? `<p>${shown.replace(/\n+$/, "").replace(/\n/g, "<br>")}</p>\n` : shown;
+      }
+   }
+});
+
 /* Expand `:shortcode:` in the assistant's reply, mirroring the composer. Only
    plain text tokens are touched - `code`/`codespan` are skipped so literal colons
    in code samples stay literal, and only KNOWN shortcodes expand (emojify leaves
