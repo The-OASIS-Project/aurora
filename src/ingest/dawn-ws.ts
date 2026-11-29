@@ -1,17 +1,22 @@
 /*
- * DawnIngest: the REAL DAWN source. The one file that replaces StubIngest to go
- * from fake data to live. It implements the same `Ingest` interface, writing to
- * the same four sinks, so nothing above this boundary changes (brief S7.4).
+ * DawnIngest: the real DAWN source. It implements the `Ingest` interface StubIngest does,
+ * writing to the same sinks, so nothing above this boundary changes.
  *
- * Two responsibilities:
- *   1. Auth + transport - log in over /api/auth, open the /ws WebSocket with the
- *      mandatory `dawn-1.0` subprotocol, own its lifecycle.
- *   2. Frame routing - translate DAWN's { type, payload } frames into sink calls.
+ * What stays here: auth and the link (log in over /api/auth, open the /ws WebSocket with
+ * the mandatory `dawn-1.0` subprotocol, reconnect, the heartbeat), routing DAWN's
+ * { type, payload } frames, matching replies and refusals to the requests that asked for
+ * them, and loading the conversation on screen. Those four are coupled both ways: what
+ * send() tags depends on the load in flight, the session frame decides between a re-anchor
+ * and a full reload, and a refused request settles the load or model change it named. So
+ * they stay in one place rather than being split across modules that reach into each other.
  *
- * SCOPE (slice 1): connection + auth + the reactor's state machine + live reply
- * streaming + a connection status readout. Every frame we do not yet consume is
- * logged once (see UNHANDLED) so the real traffic tells us what to wire next.
- * Panels (attention/scheduler/jobs/music/HA) are later slices.
+ * Most of the rest lives in its own module, reached through a small accessor object or
+ * callbacks: the turn (turn.ts), voice input (voice-input.ts), the model selection
+ * (model-feed.ts), forgetting what a conversation taught (forget-learned.ts), the panels'
+ * feeds (*-feed.ts), phone calls (phone-wire.ts) and mail (email-wire.ts). The core still
+ * lists their frames in its switch. What stays here besides the four above is small:
+ * privacy, new chats, conversation deletes. A frame nothing consumes is logged once (the
+ * switch's default case).
  *
  * WRITES: everything this client sends that changes DAWN starts from a deliberate user
  * gesture (a typed message, a panel action, a confirm). A received frame may complete or
