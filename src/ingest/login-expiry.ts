@@ -10,7 +10,7 @@ import { safeTimeZone } from "../util/tz.ts";
 const WARN_BEFORE_MS = 10 * 60 * 1000;
 /* The clock is checked once a minute rather than with one long timer: a timer doesn't run while
    the computer sleeps, so it would fire late after a sleep (maybe past the end), and nothing else
-   reliably says the computer woke (a busy link sends no pongs). */
+   reliably says the computer woke (a busy link pongs only hourly). */
 const CHECK_EVERY_MS = 60 * 1000;
 const NOTICE_ID = "login-expiry";
 
