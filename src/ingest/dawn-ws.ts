@@ -1,17 +1,22 @@
 /*
- * DawnIngest: the REAL DAWN source. The one file that replaces StubIngest to go
- * from fake data to live. It implements the same `Ingest` interface, writing to
- * the same four sinks, so nothing above this boundary changes (brief S7.4).
+ * DawnIngest: the real DAWN source. It implements the `Ingest` interface StubIngest does,
+ * writing to the same sinks, so nothing above this boundary changes.
  *
- * Two responsibilities:
- *   1. Auth + transport - log in over /api/auth, open the /ws WebSocket with the
- *      mandatory `dawn-1.0` subprotocol, own its lifecycle.
- *   2. Frame routing - translate DAWN's { type, payload } frames into sink calls.
+ * What stays here: auth and the link (log in over /api/auth, open the /ws WebSocket with
+ * the mandatory `dawn-1.0` subprotocol, reconnect, the heartbeat), routing DAWN's
+ * { type, payload } frames, matching replies and refusals to the requests that asked for
+ * them, and loading the conversation on screen. Those four are coupled both ways: what
+ * send() tags depends on the load in flight, the session frame decides between a re-anchor
+ * and a full reload, and a refused request settles the load or model change it named. So
+ * they stay in one place rather than being split across modules that reach into each other.
  *
- * SCOPE (slice 1): connection + auth + the reactor's state machine + live reply
- * streaming + a connection status readout. Every frame we do not yet consume is
- * logged once (see UNHANDLED) so the real traffic tells us what to wire next.
- * Panels (attention/scheduler/jobs/music/HA) are later slices.
+ * Most of the rest lives in its own module, reached through a small accessor object or
+ * callbacks: the turn (turn.ts), voice input (voice-input.ts), the model selection
+ * (model-feed.ts), forgetting what a conversation taught (forget-learned.ts), the panels'
+ * feeds (*-feed.ts), phone calls (phone-wire.ts) and mail (email-wire.ts). The core still
+ * lists their frames in its switch. What stays here besides the four above is small:
+ * privacy, new chats, conversation deletes. A frame nothing consumes is logged once (the
+ * switch's default case).
  *
  * WRITES: everything this client sends that changes DAWN starts from a deliberate user
  * gesture (a typed message, a panel action, a confirm). A received frame may complete or
@@ -27,28 +32,23 @@
 
 import { LocalUserPrefs, type UserPrefs } from "./prefs.ts";
 import type {
-   ActivityStatus,
    LinkStatus,
    HAServiceCall,
    Ingest,
    IngestSinks,
    NoticeAction,
    NoticeOpen,
-   OutDocument,
-   OutImage,
    ConversationItem,
-   TurnWait,
    UploadedDoc,
    UploadedImage,
    WatchFields
 } from "./ingest.ts";
 import { TtsPlayback } from "../audio/tts.ts";
 import type { MusicAudio } from "../audio/music.ts";
-import { MicCapture, type MicCaptureState, type MicControl } from "../audio/mic.ts";
-import { RecordingDing } from "../audio/ding.ts";
+import type { MicControl } from "../audio/mic.ts";
 import { AlarmChime } from "../audio/alarm-chime.ts";
 import { collectToolNotes } from "./tool-notes.ts";
-import type { EmailRef, EmailSource } from "./email.ts";
+import type { EmailSource } from "./email.ts";
 import { PhoneCalls, PHONE_NOTICE_ID } from "./phone-wire.ts";
 import { DawnEmail } from "./email-wire.ts";
 import { APP_NAME, setAppLogins, tagDawnUrl } from "../util/dawn-app.ts";
@@ -73,16 +73,17 @@ import { JobsFeed } from "./jobs-feed.ts";
 import { AttentionFeed } from "./attention-feed.ts";
 import { MusicFeed } from "./music-feed.ts";
 import { ModelFeed } from "./model-feed.ts";
+import { VoiceInput } from "./voice-input.ts";
+import { Turn } from "./turn.ts";
+import { ForgetLearned, FORGET_NOTICE_ID } from "./forget-learned.ts";
+import { LoginExpiry } from "./login-expiry.ts";
 import { CONV_PAGE, ConversationListFeed } from "./conversation-list-feed.ts";
 import { safeTimeZone } from "../util/tz.ts";
 import { CLIENT_PROTOCOL } from "./contract.ts";
 import { TelemetryFeed } from "./telemetry-feed.ts";
-import { toActivity, toReactorState } from "./state-map.ts";
 import {
-   displayCut,
    interpretMessage,
    parseToolCalls,
-   titleFromMessage,
    toEmailRef,
    type ReloadedToolResult
 } from "./history-wire.ts";
@@ -94,10 +95,6 @@ import { formatCtx } from "./telemetry-format.ts";
    dawn-music socket (the legacy main-socket music path was removed server-side), but
    it still carries the 0x20 opcode there - the daemon prepends WS_BIN_MUSIC_DATA to
    every dedicated-socket frame, so the payload is [0x20][uint16-LE len][opus]. */
-const BIN_AUDIO_IN = 0x01; // mic audio to DAWN ([0x01][raw Int16 PCM] or [0x01][len-prefixed opus])
-const BIN_AUDIO_IN_END = 0x02; // end of a push-to-talk utterance (no payload); triggers ASR
-const TYPED_ECHO_TTL_MS = 15000; // window to match a typed turn's echo before it's stale
-const MIC_MUTE_COOLDOWN_MS = 800; // hold the continuous mute this long after DAWN stops speaking
 const BIN_AUDIO_OUT = 0x11; // a TTS PCM chunk
 const BIN_AUDIO_SEGMENT_END = 0x12; // play the accumulated segment now
 /* Cap the main-socket reconnect backoff (retries indefinitely): low, so the link is back within a
@@ -135,18 +132,15 @@ const OPTIONAL_PREFIXES = [
    we have seen at least one pong, so an older DAWN that ignores `ping` degrades to the old
    onclose-only behavior instead of a false-dead reconnect loop. */
 const PING_IDLE_MS = 8000; // only ping after this much inbound silence (active traffic already proves life)
+/* But ping at least this often, whatever the traffic: DAWN moves an "always on" login's end on only
+   when it answers a ping, and the pong brings the login's current end (another tab's use may have
+   moved it). A link that's never quiet for PING_IDLE_MS (a Watches panel's readings every second)
+   would otherwise never ping. A ping isn't use, so it never extends any other login. */
+const PING_MAX_GAP_MS = 60 * 60 * 1000;
 const PING_INTERVAL_MS = 10000; // heartbeat tick cadence (well under DAWN's 1800s idle expiry)
 const PONG_TIMEOUT_MS = 6000; // a ping unanswered this long counts as one miss
 const MAX_MISSED_PONGS = 2; // consecutive misses -> the link is dead, force a reconnect
 const MAX_UNSUPPORTED_PROBES = 3; // no pong EVER -> assume an older DAWN, stop probing (no false dead)
-/* Forget-what-was-learned (conversation_learned / forget_conversation_memories). DAWN counts
-   and forgets one request per user at a time and answers `busy` meanwhile: re-ask the count
-   every 5s, up to 12 times (DAWN's own client's limits). A forget waits up to ~120s for an
-   in-flight memory save server-side; past 150s with no reply the outcome is unknown. */
-const LEARNED_RETRY_MS = 5000;
-const LEARNED_RETRY_MAX = 12;
-const FORGET_REPLY_TIMEOUT_MS = 150000;
-const FORGET_NOTICE_ID = "memory-forget";
 /* Per-turn frames that must not render into the view when they belong to a conversation other
    than the one on screen (see isForeignConv). Global/untagged frames are never foreign. */
 const FOREIGN_GATED_FRAMES = new Set([
@@ -168,13 +162,6 @@ const KEEPALIVE_KEY = "dawn.hero.sessionKeepalive"; // persisted "Always on (thi
 /* Why a load_conversation went out: an open the user made, the boot resume, a reconnect's
    restore of the conversation on screen (no redraw), or a reload that redraws it (a reclaim). */
 type LoadPurpose = "user" | "resume" | "reanchor" | "reload";
-
-/* How long a stopped turn's leftover frames may be dropped at most (a safety net: DAWN always ends
-   the turn with its tagged idle). */
-const STOP_DRAIN_MAX_MS = 180_000;
-/* When to offer to stop the other reply, if DAWN's turn_waiting doesn't say (stop_after_ms). */
-const TURN_WAIT_STOP_AFTER_MS = 5000;
-const TURN_WAIT_STOP_AFTER_MAX_MS = 600_000;
 
 type StatusHandler = (status: LinkStatus, detail?: string) => void;
 
@@ -241,6 +228,7 @@ export class DawnIngest implements Ingest {
    private lastInboundAt = 0; // performance.now() of the last received frame, any type
    private pingSeq = 0; // increments per ping
    private pendingPingSeq = 0; // seq of an outstanding ping (0 = none in flight)
+   private lastPingAt = 0; // performance.now() of the last ping sent
    private missedPongs = 0; // consecutive unanswered pings, once pong is known-supported
    private pongSupported = false; // DAWN answered a ping at least once (the watchdog's feature gate)
    private unsupportedProbes = 0; // unanswered pings before any pong (an older DAWN that ignores ping)
@@ -252,14 +240,6 @@ export class DawnIngest implements Ingest {
    );
    private pendingDeleteId = 0; // a conversation delete awaiting its (id-less) response
    private convId = 0; // the active conversation id (turns are tagged to it; DAWN persists them)
-   /* Texts submitted from the composer, awaiting DAWN's user-transcript echo. DAWN echoes
-      every user turn (typed AND voice); we append typed turns locally on submit, so these
-      let us dedupe the echo of our own typing. What is left unmatched is spoken input. Each
-      carries a timestamp so a stale entry (echo that never arrived) can't later swallow an
-      identical spoken turn. */
-   private readonly typedEchoes: Array<{ text: string; at: number; ref?: string }> = [];
-   /* When a TURN_QUEUE_FULL arrived (its trailing PROCESSING_ERROR is swallowed). */
-   private queueFullAt = 0;
    /* Client-side chime/loop for scheduled events (the daemon tone is daemon-local). Initial
       enabled state from the persisted "Alarm sounds" preference; the System-menu toggle flips it. */
    private readonly alarmChime = new AlarmChime(localStorage.getItem(ALARM_SOUNDS_KEY) !== "false");
@@ -326,11 +306,8 @@ export class DawnIngest implements Ingest {
          mic stays muted through the whole reply - sentence gaps and tail. No-op outside
          continuous mode, so PTT is unaffected. */
       onActive: (on: boolean) => {
-         this.updateMicMute();
-         if (!on && this.speechTail) {
-            this.speechTail = false; // the reply's speech has played out
-            if (!this.ownTurn) this.sinks.conversation.setTurnActive(false);
-         }
+         this.voiceInput.updateMicMute();
+         this.turn.speechPlayed(on);
       }
    });
    /* Music: the dedicated stream socket, the player's state and transport (music-feed.ts). */
@@ -341,55 +318,21 @@ export class DawnIngest implements Ingest {
       () => localStorage.getItem(TOKEN_KEY),
       (path) => this.dawnUrl(path)
    );
-   /* The always-on "ready" ding: a short synthesized tone played on entry into
-      always_on_state:recording, replacing DAWN's dropped spoken greeting. Its own lazy,
-      isolated AudioContext; purely cosmetic (error-swallowed). */
-   private readonly ding = new RecordingDing();
-   /* Microphone capture (voice input). Constructed here so the composer's mic button can
-      bind to it before ingest.start() runs; its AudioContext stays lazy until first use.
-      onLevels feeds the reactor bar ring with the user's voice while speaking (the same
-      hook TTS uses), onState drives the button chrome, onFrame/onEnd carry the AUDIO_IN
-      payload and the utterance-end marker to DAWN (both gated on the session handshake). */
-   private readonly mic = new MicCapture({
-      onLevels: (bins) => this.sinks.reactor.setLevels(bins),
-      onFrame: (payload) => this.sendAudioIn(payload),
-      /* Gate the end marker on the same capsSynced check as the frames, so a reconnect
-         mid-utterance can't ship a bare AUDIO_IN_END whose audio was all dropped. */
-      onEnd: () => {
-         if (this.capsSynced) this.sendBinary(new Uint8Array([BIN_AUDIO_IN_END]));
-      },
-      onState: (s) => this.emitMicState(s),
-      onError: (msg) => {
-         console.warn("[mic]", msg);
-         /* A mic failure/revoke (acquire denied, wrong rate, unplugged) while continuous is
-            latched: disable it server-side instead of leaving DAWN armed with no audio. */
-         if (this.continuousOn) {
-            this.continuousOn = false;
-            this.resumeContinuous = false;
-            this.send({ type: "always_on_disable" });
-         }
-      }
+   /* Voice input: the mic, push-to-talk, continuous listening (voice-input.ts). */
+   private readonly voiceInput: VoiceInput = new VoiceInput({
+      send: (msg) => this.send(msg),
+      sendBinary: (bytes) => this.sendBinary(bytes),
+      sinks: () => this.sinks,
+      ws: () => this.ws,
+      capsSynced: () => this.capsSynced,
+      wantConnected: () => this.wantConnected,
+      dawnSpeaking: () => this.turn.dawnSpeaking,
+      tts: () => this.tts
    });
-   private micStateListener: (s: MicCaptureState) => void = () => {};
-   private lastMicState: MicCaptureState = "idle";
    /* True once DAWN has processed our init/reconnect (the `session` frame confirms it), so
       use_opus is set and it is safe to ship Opus. Reset on close: after a drop, Opus sent
       before the new session frame would be decoded as PCM (garbage). */
    private capsSynced = false;
-   /* Continuous-listening (always-on) state. `continuousOn` is the current session's latch;
-      `resumeContinuous` survives a reconnect so the always-on mode is re-enabled from the new
-      session's handshake (DAWN destroys the always-on context on socket close). */
-   private continuousOn = false;
-   private resumeContinuous = false;
-   private dawnSpeaking = false; // DAWN's `state` is "speaking" (persists across TTS sentence gaps)
-   /* DAWN's always-on FSM is in "recording" (capturing the user's command), so the mic must
-      stay OPEN here regardless of dawnSpeaking - muting would blank the command window. (DAWN
-      dropped the spoken "Hello" greeting that used to play here with a concurrent
-      state:speaking; a client-side ding replaces it. The mic-open override remains as the
-      command-capture guarantee, and any concurrent TTS is handled AEC-side, not by muting.) */
-   private alwaysOnRecording = false;
-   private voiceWake: (() => void) | null = null; // fired on a wake-word match (standby wake-on-voice)
-   private micMuteCooldown = 0; // timer: reopen the mic a beat after DAWN goes fully quiet
    private ttsEnabled = localStorage.getItem(TTS_KEY) !== "false"; // default on
    /* "Always on (this browser)" session keepalive: the daemon slides this session's login
       expiry forward on heartbeat (capped at 30 days) so the ambient dashboard stays connected
@@ -410,12 +353,42 @@ export class DawnIngest implements Ingest {
       () => this.sinks,
       () => this.modelFeed.llm
    );
-   /* Tool-use latch. DAWN pings `tool_call` then flips straight back to `thinking`
-      while the tool runs and its results are processed, so the tool_call state alone
-      flickers past unseen. We latch "using tools" from the ping until the turn leaves
-      the thinking phase (speaking/idle/etc), so even a fast tool call stays visible. */
-   private toolActive = false;
-   private toolName: string | undefined;
+   /* The turn: this session's turn and its replies, Stop and turn_wait, typed turns and their
+      refusals, the activity chip (turn.ts). */
+   private readonly turn: Turn = new Turn({
+      send: (msg) => this.send(msg),
+      sinks: () => this.sinks,
+      hasFeature: (flag) => this.hasFeature(flag),
+      isLinkLive: () => this.isLinkLive(),
+      notifyUser: (message) => this.notifyUser(message),
+      spikeNotice: (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts),
+      convId: () => this.convId,
+      sessionId: () => this.sessionId,
+      ws: () => this.ws,
+      tts: () => this.tts,
+      setPendingTitle: (title) => (this.pendingNewConvTitle = title),
+      supportsStructuredDocs: () => this.supportsStructuredDocs(),
+      supportsEmailRefs: () => this.supportsEmailRefs(),
+      conversationListFeed: () => this.conversationListFeed,
+      telemetryFeed: () => this.telemetryFeed,
+      modelFeed: () => this.modelFeed,
+      voiceInput: () => this.voiceInput
+   });
+   /* Forgetting what a conversation taught memory: the offer and the forget (forget-learned.ts). */
+   private readonly forgetLearned = new ForgetLearned({
+      send: (msg) => this.send(msg),
+      sinks: () => this.sinks,
+      isLinkLive: () => this.isLinkLive(),
+      spikeNotice: (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts),
+      convId: () => this.convId,
+      isPrivate: () => this.isPrivate,
+      assistantName: () => this.assistantName
+   });
+   /* The warning before this login ends (login-expiry.ts). */
+   private readonly loginExpiry = new LoginExpiry({
+      sinks: () => this.sinks,
+      timeZone: () => this.userTz
+   });
    /* The model selection (the MODEL panel and the HUD's model rows): model-feed.ts. */
    private readonly modelFeed = new ModelFeed({
       send: (msg) => this.send(msg),
@@ -521,54 +494,7 @@ export class DawnIngest implements Ingest {
       promise: Promise<boolean>;
    } | null = null;
    private discardNextCreate = false;
-   /* The conversation a tool reset just left, whose in-flight reply still renders here until
-      that turn goes idle (see conversation_reset); 0 = none. */
-   private resetTurnConv = 0;
-   private lastState = "idle"; // last applied DAWN machine state (settleTurnOnSwitch)
-   /* Stop. DAWN acks a cancel at once (an untagged `idle` written straight to the socket), AHEAD of
-      what the stopped turn had already queued (text, speech, tool steps, states), so the ack ends
-      nothing. The turn's own end is its worker's conversation-tagged `idle` (DAWN's cancel exit),
-      (untagged when the stop came before DAWN created a fresh chat's conversation: then it is the
-      second idle), and DAWN starts no other turn of this session before it, so everything between belongs to the
-      stopped turn and is dropped. `afterReply`: the reply had finished (only its speech was
-      left), so nothing is marked stopped and DAWN keeps the reply. */
-   private stopped: {
-      afterReply: boolean;
-      timer: number;
-      idles: number;
-      conv: number;
-      /* DAWN said it will save the stopped reply (will_persist): its row comes to redraw it. */
-      saving: boolean;
-   } | null = null;
-   private ownTurn = false; // this session's own turn is running (it saw `thinking`): Stop applies
-   private liveStreamId = 0; // the reply streaming now (stream_start), 0 between replies
-   private replyEnded = false; // this turn's reply finished (terminal stream_end); speech may remain
-   /* This session's turn waiting for another on the same conversation (turn_wait), and that
-      conversation: shown on the held bubble, with the offer to stop the other reply. */
-   private turnWait: (TurnWait & { conversationId: number }) | null = null;
-   /* The same wait kept across a link loss: DAWN keeps the turn waiting but doesn't say so again
-      after a reconnect, so a reconnect to the same session shows it again (and its draft is kept). */
-   private keptWait: (TurnWait & { conversationId: number }) | null = null;
-   /* This session's speech still playing after its turn ended: Stop stops it here. */
-   private speechTail = false;
-   /* A stopped reply DAWN saves in the conversation a reset tool left: its row may still redraw
-      the bubble on screen. */
-   private stoppedSave: { conv: number; streamId: number } | null = null;
-   /* A waiting turn the user took back (Stop / Esc): its turn_unsent comes back quietly, since the
-      user asked for it. The ref, or "" for a voice turn. */
-   private unsentAsked: string | null = null;
    private assistantName = "DAWN"; // config ai_name, for the forget-learned prompt's wording
-   /* Busy re-asks of conversation_learned so far, per conversation, and their pending timers. */
-   private readonly learnedRetries = new Map<number, number>();
-   private readonly learnedRetryTimers = new Set<number>();
-   /* The forget THIS client sent and is awaiting (0 = none), its no-reply timer, and the id a
-      failure's Retry re-sends (always one this client sent after the user confirmed it). */
-   private pendingForgetId = 0;
-   private forgetTimer = 0;
-   /* A forget that hit the no-reply timeout: its late reply is still the only confirmation of
-      what happened, so it is accepted while nothing newer is pending. */
-   private timedOutForgetId = 0;
-   private forgetRetryId = 0;
    /* Who this page is signed in as ("" until known), and whether a deliberate logout is under way. */
    private signedInAs = "";
    /* DAWN's advertised behaviour flags (config.features); null = an older DAWN that sends none,
@@ -700,7 +626,7 @@ export class DawnIngest implements Ingest {
       if (this.loggingOut) return; // already under way (a double activation)
       this.loggingOut = true; // revokeSession / a 4002 close during this just record the end
       this.logoutEnded = false;
-      const resumeContinuous = this.resumeContinuous; // a drop in the window would clear it
+      const resumeContinuous = this.voiceInput.resumeContinuous; // a drop in the window would clear it
       this.wantConnected = false; // DAWN closes the socket on success: don't auto-reconnect
       window.clearTimeout(this.wsReconnectTimer);
       /* An older DAWN (no `logout_closes_sockets`) stalls ~30 s freeing a session a live
@@ -744,7 +670,7 @@ export class DawnIngest implements Ingest {
             over meanwhile (then stay backed off - re-stealing it restarts the takeover fight). */
          if (!this.superseded) {
             this.wantConnected = true;
-            this.resumeContinuous = resumeContinuous;
+            this.voiceInput.resumeContinuous = resumeContinuous;
             if (!this.ws) this.openSocket();
          }
          this.notifyUser("Couldn't log out: DAWN didn't confirm. Try again.");
@@ -876,8 +802,8 @@ export class DawnIngest implements Ingest {
             both TTS out and mic in), so advertise `opus` only if we can BOTH encode the mic
             AND decode TTS - otherwise DAWN would send Opus TTS we can't play (static). Lock
             both audio paths to the same codec so nothing is misframed. */
-         const useOpus = this.mic.opusSupported && this.tts.opusSupported;
-         this.mic.setEncoding(useOpus);
+         const useOpus = this.voiceInput.mic.opusSupported && this.tts.opusSupported;
+         this.voiceInput.mic.setEncoding(useOpus);
          this.tts.setOpus(useOpus);
          const caps = {
             capabilities: { audio_codecs: useOpus ? ["opus", "pcm"] : ["pcm"] },
@@ -980,14 +906,7 @@ export class DawnIngest implements Ingest {
             leaving it playing would echo into a re-armed mic (and double-drive the reactor)
             after the reconnect. disconnect() already does this; the drop path must too. */
          this.tts.stop();
-         /* Release the mic on a drop; the session-frame resume re-enables continuous with a
-            fresh always-on context. A deliberate disconnect (wantConnected false) clears the
-            resume so it does NOT auto-re-arm. */
-         if (this.continuousOn) {
-            this.continuousOn = false;
-            this.mic.continuousStop();
-         }
-         if (!this.wantConnected) this.resumeContinuous = false;
+         this.voiceInput.linkDown();
          /* Silence a ringing-alarm loop on the drop like the other audio producers: the tone
             belongs to the dead connection, and if the alarm is dismissed/times-out during the
             outage that terminal frame is lost (DAWN won't re-broadcast it on reconnect), so it
@@ -997,15 +916,7 @@ export class DawnIngest implements Ingest {
          /* No turn survives the link for this view: Stop goes away until one runs again, and a
             waiting turn's frames aren't re-sent after a reconnect (DAWN keeps it; its own frames
             follow when it starts). */
-         this.endStop();
-         this.ownTurn = false;
-         this.liveStreamId = 0;
-         this.replyEnded = false;
-         this.speechTail = false;
-         this.unsentAsked = null;
-         this.stoppedSave = null; // a reload after the reconnect draws the row
-         this.sinks.conversation.setTurnActive(false);
-         this.setTurnWait(null, true); // kept: DAWN still holds the turn
+         this.turn.linkDown();
          this.memoryFeed.linkDown(); // their replies can't come now
          this.stopMetrics();
          this.musicFeed.linkDown();
@@ -1130,7 +1041,8 @@ export class DawnIngest implements Ingest {
       if (
          this.missedPongs === 0 &&
          !recovering &&
-         performance.now() - this.lastInboundAt < PING_IDLE_MS
+         performance.now() - this.lastInboundAt < PING_IDLE_MS &&
+         performance.now() - this.lastPingAt < PING_MAX_GAP_MS
       )
          return;
       this.sendPing();
@@ -1139,6 +1051,7 @@ export class DawnIngest implements Ingest {
    private sendPing(): void {
       if (this.ws?.readyState !== WebSocket.OPEN) return;
       this.pendingPingSeq = ++this.pingSeq;
+      this.lastPingAt = performance.now();
       this.send({ type: "ping", payload: { seq: this.pendingPingSeq } });
       window.clearTimeout(this.pongTimer);
       this.pongTimer = window.setTimeout(
@@ -1391,20 +1304,20 @@ export class DawnIngest implements Ingest {
             idle) is never foreign to the drain waiting for it. */
          const stoppedEnd =
             (type === "state" || type === "stream_end") &&
-            this.stopped !== null &&
-            this.stopped.conv > 0 &&
-            Number(src.conversation_id ?? 0) === this.stopped.conv;
+            this.turn.stopped !== null &&
+            this.turn.stopped.conv > 0 &&
+            Number(src.conversation_id ?? 0) === this.turn.stopped.conv;
          if (
             !stoppedEnd &&
             !(type === "transcript" && p.role === "__llm_state__") &&
-            this.isForeignConv(src)
+            this.turn.isForeignConv(src)
          ) {
             /* A foreign turn's voice still plays here: DAWN keeps sending the origin a turn's audio
                after it switches away (conn_is_audio_target), so that turn's speaking/idle state
                still drives the echo-mute; only the visuals are skipped. */
             if (type === "state") {
-               this.dawnSpeaking = p.state === "speaking";
-               this.updateMicMute();
+               this.turn.dawnSpeaking = p.state === "speaking";
+               this.voiceInput.updateMicMute();
             }
             return;
          }
@@ -1445,6 +1358,7 @@ export class DawnIngest implements Ingest {
                const zone = (p as { timezone?: unknown }).timezone;
                this.zoneFromSession = typeof zone === "string" && zone !== "";
                if (typeof zone === "string") this.applyTimezone(zone);
+               this.loginExpiry.note(p.expires_at);
             }
             /* DAWN has processed our handshake (and its audio_codecs): use_opus is set, so
                shipping Opus is now safe. */
@@ -1468,20 +1382,7 @@ export class DawnIngest implements Ingest {
                this.keepaliveServerOn = false;
             /* A turn that waited when the link went: still waiting in the same session (DAWN sends
                its frames when it starts), gone with a fresh one (the reload shows what was saved). */
-            if (this.keptWait) {
-               const k = this.keptWait;
-               if (
-                  (p as { reconnected?: boolean }).reconnected === true &&
-                  k.conversationId === this.convId
-               ) {
-                  this.setTurnWait({ ...k, stopping: false });
-                  this.ownTurn = true;
-                  this.sinks.conversation.setTurnActive(true);
-               } else {
-                  this.keptWait = null;
-                  this.sinks.conversation.releaseTurns();
-               }
-            }
+            this.turn.onSession((p as { reconnected?: boolean }).reconnected === true);
             if (this.keepaliveOn !== this.keepaliveServerOn) {
                this.send({
                   type: this.keepaliveOn ? "session_keepalive_enable" : "session_keepalive_disable"
@@ -1491,7 +1392,7 @@ export class DawnIngest implements Ingest {
             /* Re-establish continuous listening after a reconnect: DAWN destroyed the
                always-on context on the drop, so re-enable from HERE (never before the
                handshake, or the enable targets the throwaway connection and is lost). */
-            if (this.resumeContinuous && !this.continuousOn) this.startContinuous();
+            this.voiceInput.resumeIfWanted();
             /* Re-anchor the active conversation. convId is only >0 on a RECONNECT (a fresh
                page load starts at 0 and list_conversations_response resumes via a full
                load_conversation). `reconnected` (added to the session frame server-side) tells
@@ -1579,7 +1480,8 @@ export class DawnIngest implements Ingest {
             this.musicFeed.configured(p);
             /* Mic capture chunks at the server's configured cadence (falls back to a
                default until this arrives). Matches the TTS-out audio_chunk_ms. */
-            if (typeof p.audio_chunk_ms === "number") this.mic.setChunkMs(p.audio_chunk_ms);
+            if (typeof p.audio_chunk_ms === "number")
+               this.voiceInput.mic.setChunkMs(p.audio_chunk_ms);
             break;
          }
 
@@ -1589,90 +1491,28 @@ export class DawnIngest implements Ingest {
             if (typeof p.version === "string") this.dawnVersion = p.version;
             break;
 
-         case "turn_waiting": {
-            /* turn_wait: this session's turn waits for another on the same conversation, or now
-               starts (waiting:false; its own frames follow). Only for the conversation on screen. */
-            if (!this.hasFeature("turn_wait")) break;
-            const conv = Number(p.conversation_id ?? 0);
-            if (!conv || conv !== this.convId) break;
-            if (p.waiting === false) {
-               this.setTurnWait(null);
-               break;
-            }
-            const ref = typeof p.client_ref === "string" ? p.client_ref : undefined;
-            /* Bounded: a timer longer than ~24.8 days fires at once in browsers. */
-            const after =
-               typeof p.stop_after_ms === "number" && p.stop_after_ms >= 0
-                  ? Math.min(p.stop_after_ms, TURN_WAIT_STOP_AFTER_MAX_MS)
-                  : TURN_WAIT_STOP_AFTER_MS;
-            /* The same wait said again keeps its state (a stop already asked for, its timer). */
-            if (this.turnWait && this.turnWait.ref === ref && this.turnWait.conversationId === conv)
-               break;
-            this.setTurnWait({
-               conversationId: conv,
-               ref,
-               holder: p.holder === "job" || p.holder === "channel" ? p.holder : "turn",
-               stopAfterMs: after,
-               stopping: false
-            });
-            /* DAWN says this session's turn waits: it is ours to stop, whatever state came before
-               (another app's reply may be speaking here). */
-            if (!this.stopped) {
-               this.ownTurn = true;
-               this.sinks.conversation.setTurnActive(true);
-            }
+         case "turn_waiting":
+         case "turn_unsent":
+         case "stop_other_reply_response":
+         case "state":
+         case "stream_start":
+         case "stream_delta":
+         case "stream_end":
+         case "tool_step":
+         case "transcript":
+         case "message_appended":
+            this.turn.onFrame(type, p);
             break;
-         }
-
-         case "turn_unsent": {
-            /* turn_wait: the waiting turn stopped before it started (the user's Stop, its
-               connection gone too long, a shutdown); nothing of it was saved. A typed one comes
-               back to the composer, merged ahead of any draft; a voice one is just said so. */
-            if (!this.hasFeature("turn_wait")) break;
-            const ref = typeof p.client_ref === "string" ? p.client_ref : undefined;
-            /* A voice turn's (no ref) is said only for the conversation on screen: one that waited
-               here, or (DAWN #125) one stopped before it ran, waiting or not. A typed one is matched
-               by its ref, which also covers a new chat's (conversation_id 0). */
-            const unsentConv = Number(p.conversation_id ?? 0);
-            if (ref === undefined && unsentConv !== (this.turnWait?.conversationId ?? this.convId))
-               break;
-            this.setTurnWait(null);
-            /* Taken back by the user: the words returning are the answer, no alert. */
-            const asked = this.unsentAsked !== null && this.unsentAsked === (ref ?? "");
-            this.unsentAsked = null;
-            const returned =
-               ref !== undefined ? this.sinks.conversation.rejectTurn({ ref }, false) : null;
-            if (returned !== null && ref !== undefined) {
-               this.dropTypedEchoRef(ref); // it will never echo
-               if (!asked)
-                  this.sinks.conversation.noteRefusal(
-                     "Your message wasn't sent. It's back in the message box."
-                  );
-            } else if (ref === undefined && !asked) {
-               this.sinks.conversation.noteRefusal("Your voice message wasn't sent.");
-            }
-            break;
-         }
-
-         case "stop_other_reply_response": {
-            if (!this.turnWait) break;
-            if (p.success === true) break; // the grant (turn_waiting false) follows when it's ended
-            this.setTurnWait({ ...this.turnWait, stopping: false });
-            this.spikeNotice(
-               "turn-wait-stop",
-               "conversation",
-               p.error === "NOT_RUNNING"
-                  ? "That reply already finished."
-                  : "Couldn't stop the other reply.",
-               { hold: 5 }
-            );
-            break;
-         }
 
          case "pong":
             /* Heartbeat reply (a live, authed session). Confirms the link. */
             this.unconfirmedRevokes = 0; // DAWN accepted this login: refusals before it were a passing state
             this.onPong(typeof p.seq === "number" ? p.seq : 0);
+            this.loginExpiry.note(p.expires_at);
+            break;
+
+         case "login_expiry":
+            this.loginExpiry.note(p.expires_at); // the user's own action moved the end on
             break;
 
          case "force_logout":
@@ -1801,7 +1641,7 @@ export class DawnIngest implements Ingest {
             if (!this.reanchoring) break; // not our in-flight re-anchor
             this.reanchoring = false;
             if ((p as { success?: boolean }).success === false) {
-               this.settleTurnOnSwitch();
+               this.turn.settleTurnOnSwitch();
                this.convId = 0;
                this.showConversation(0);
                localStorage.removeItem(CONV_KEY);
@@ -1859,101 +1699,10 @@ export class DawnIngest implements Ingest {
             break;
          }
 
-         case "conversation_learned": {
-            /* Unsolicited after a set_private{true}: what memory had already learned from the
-               conversation. Busy = another count/forget is running for this user -> re-ask. Only
-               OFFERS a forget; the delete itself fires solely from the dialog's Forget button. */
-            const lp = p as {
-               conversation_id?: number;
-               success?: boolean;
-               busy?: boolean;
-               memories?: number;
-               outdated?: number;
-               relations?: number;
-            };
-            const cid = Number(lp.conversation_id ?? 0);
-            if (!cid) break;
-            if (lp.success !== true && lp.busy === true) {
-               const tries = (this.learnedRetries.get(cid) ?? 0) + 1;
-               if (tries <= LEARNED_RETRY_MAX) {
-                  this.learnedRetries.set(cid, tries);
-                  const timer = window.setTimeout(() => {
-                     this.learnedRetryTimers.delete(timer);
-                     /* Link down: the re-ask would be dropped and never answered, so end the chain
-                        and drop its count (a later busy chain starts with the full budget). */
-                     if (!this.isLinkLive()) {
-                        this.learnedRetries.delete(cid);
-                        return;
-                     }
-                     this.send({
-                        type: "conversation_learned_request",
-                        payload: { conversation_id: cid }
-                     });
-                  }, LEARNED_RETRY_MS);
-                  this.learnedRetryTimers.add(timer);
-                  break;
-               }
-            }
-            this.learnedRetries.delete(cid);
-            if (lp.success !== true) {
-               /* Fail toward not asking; the user can still forget from the picker. */
-               console.warn("[dawn] conversation_learned: could not count learned memories", cid);
-               break;
-            }
-            /* Only for the conversation on screen, and only while it is still private: the
-               prompt says "this conversation", so an offer for one the user has since left (or
-               made public again) would be ambiguous. The picker's Forget covers those. */
-            if (cid !== this.convId || !this.isPrivate) break;
-            const counts = {
-               memories: Math.max(0, Number(lp.memories ?? 0) || 0),
-               outdated: Math.max(0, Number(lp.outdated ?? 0) || 0),
-               relations: Math.max(0, Number(lp.relations ?? 0) || 0)
-            };
-            if (counts.memories + counts.outdated + counts.relations > 0) {
-               this.sinks.memoryForget.offerForgetLearned(
-                  cid,
-                  counts,
-                  this.assistantName,
-                  () => cid === this.convId && this.isPrivate
-               );
-            }
+         case "conversation_learned":
+         case "forget_conversation_memories_response":
+            this.forgetLearned.onFrame(type, p);
             break;
-         }
-
-         case "forget_conversation_memories_response": {
-            /* The forget's outcome replaces the sticky "Forgetting..." card. DAWN's error strings
-               are user-ready (busy, too many continuations, "nothing was changed"). */
-            const fp = p as {
-               conversation_id?: number;
-               success?: boolean;
-               error?: string;
-               memories?: number;
-               outdated?: number;
-               relations?: number;
-            };
-            /* Only the reply to the forget this client is awaiting: a late reply to an older
-               request (or one for a forget another tab sent before a takeover) must not clear the
-               pending card or arm a Retry for something not confirmed here. */
-            const replyId = Number(fp.conversation_id ?? 0);
-            const awaited = this.pendingForgetId || this.timedOutForgetId;
-            if (!awaited || replyId !== awaited) break;
-            this.timedOutForgetId = 0;
-            this.clearForgetPending();
-            if (fp.success === true) {
-               const n = Math.max(0, Number(fp.memories ?? 0) || 0);
-               const rest = (Number(fp.outdated ?? 0) || 0) + (Number(fp.relations ?? 0) || 0);
-               const summary =
-                  n + rest === 0
-                     ? "Nothing left to forget"
-                     : n > 0
-                       ? `Forgot ${n} ${n === 1 ? "memory" : "memories"}`
-                       : "Forgot older versions and connections";
-               this.spikeNotice(FORGET_NOTICE_ID, "memory", summary, { hold: 5 });
-            } else {
-               this.forgetFailed(replyId, String(fp.error ?? "") || "Could not forget memories");
-            }
-            break;
-         }
 
          case "delete_conversation_response": {
             if ((p as { success?: boolean }).success === false) {
@@ -1972,12 +1721,12 @@ export class DawnIngest implements Ingest {
             /* Deleted the open conversation: DAWN cleared the session server-side, so
                reset our surface + id to a fresh chat so the transcript doesn't strand. */
             if (this.pendingDeleteId > 0 && this.pendingDeleteId === this.convId) {
-               this.settleTurnOnSwitch(); // its live turn (if any) is now foreign; don't strand the visuals
+               this.turn.settleTurnOnSwitch(); // its live turn (if any) is now foreign; don't strand the visuals
                this.convId = 0;
                this.showConversation(0);
                localStorage.removeItem(CONV_KEY); // the resumed conversation is gone
                this.sinks.conversation.clear();
-               this.setTurnWait(null); // the held bubble it showed on is gone
+               this.turn.setTurnWait(null); // the held bubble it showed on is gone
                this.sinks.context.clear();
                this.setActiveTitle(""); // fresh chat
                this.sinks.conversationList.setActive(0);
@@ -2032,12 +1781,12 @@ export class DawnIngest implements Ingest {
                NEXT message opens a fresh one (mirrors the old WebUI's startNewChat),
                preserving the previous conversation instead of appending to it. */
             this.sinks.conversation.clear();
-            this.setTurnWait(null); // the held bubble it showed on is gone
+            this.turn.setTurnWait(null); // the held bubble it showed on is gone
             this.sinks.context.clear();
             /* The reset arrives MID-turn (the tool returns and the model still replies), and that
                reply stays tagged with the old conversation. Keep it on screen until the turn
                ends, rather than gating it as foreign and stranding the reactor mid-reply. */
-            if (this.convId > 0) this.resetTurnConv = this.convId;
+            if (this.convId > 0) this.turn.resetTurnConv = this.convId;
             this.convId = 0;
             this.showConversation(0);
             this.setActiveTitle(""); // fresh chat -> HUD shows "New conversation"
@@ -2127,22 +1876,6 @@ export class DawnIngest implements Ingest {
             this.phone.onFrame(p);
             break;
 
-         case "state": {
-            const st = str(p.state, "idle");
-            if (this.stopped) {
-               /* Draining a stopped turn: DAWN's ack is an UNTAGGED idle written ahead of the
-                  turn's queued frames; the turn's own end is its worker's conversation-TAGGED
-                  idle. Its leftover thinking / speaking in between are ignored. */
-               if (st !== "idle") break;
-               /* A stop before DAWN created a fresh chat's conversation ends untagged: then the
-                  turn's idle is the second one (the ack being the other, in either order). */
-               if (Number(p.conversation_id ?? 0) > 0 || ++this.stopped.idles >= 2)
-                  this.endStop(true);
-            }
-            this.applyState(st, typeof p.detail === "string" ? p.detail : undefined, p.tools);
-            break;
-         }
-
          case "error": {
             /* Route on `severity` (§9.1b): info = benign notice, warning/error = a real
                problem. Fall back to the
@@ -2177,47 +1910,7 @@ export class DawnIngest implements Ingest {
                void this.onUnauthorized(typeof p.message === "string" ? p.message : undefined);
                break;
             }
-            /* turn_refs: an error naming one of OUR turns that hasn't echoed yet means that turn never
-               ran (refused on receipt, or before it started), whatever the code: give its draft back.
-               A ref'd error for a turn that already echoed (LLM_ERROR mid-reply, PERSIST_ERROR after
-               it) finds nothing held and falls through to the normal handling below. Info/warning
-               frames are never refusals. */
-            const errRef = typeof p.client_ref === "string" ? p.client_ref : "";
-            const errSeverity = typeof p.severity === "string" ? p.severity : "error";
-            const refusalCode =
-               code === "IMAGE_UNAVAILABLE" ||
-               code === "IMAGE_LIMIT" ||
-               code === "IMAGE_ERROR" ||
-               code === "EMPTY_MESSAGE" ||
-               code === "TURN_QUEUE_FULL" ||
-               code === "ATTACHMENT_INVALID" ||
-               code === "EMAIL_REF_LIMIT" ||
-               code === "EMAIL_UNAVAILABLE";
-            const refusalText = (): string =>
-               typeof p.message === "string" && p.message
-                  ? p.message
-                  : code === "TURN_QUEUE_FULL"
-                    ? "DAWN is busy. Try again in a moment."
-                    : "it couldn't be sent.";
-            if (errRef && errSeverity === "error") {
-               const refused = this.sinks.conversation.rejectTurn(
-                  { ref: errRef },
-                  code === "IMAGE_UNAVAILABLE"
-               );
-               if (refused !== null) {
-                  this.dropTypedEchoRef(errRef); // by ref: two turns can share their text
-                  if (this.lastState === "idle") this.sinks.conversation.setThinking(false);
-                  this.sinks.conversation.noteRefusal(`Message not sent: ${refusalText()}`);
-                  break;
-               }
-            }
-            /* With turn_refs, never GUESS which turn a refusal means: one that names no held turn (its
-               hold was dropped by a link loss or a switch, or it's a voice turn's) only gets a notice. */
-            if (this.hasFeature("turn_refs") && refusalCode) {
-               if (this.lastState === "idle") this.sinks.conversation.setThinking(false);
-               this.sinks.conversation.noteRefusal(`A message wasn't sent: ${refusalText()}`);
-               break;
-            }
+            if (this.turn.onRefNamedError(code, p)) break;
             /* DAWN couldn't check the login just now (its database busy, or down for a restart;
                login_unavailable). A typed turn it refused this way already came back above (it
                names the turn); otherwise it's passing, never a sign-out or an error flash. The
@@ -2227,76 +1920,12 @@ export class DawnIngest implements Ingest {
                console.debug("[dawn] DAWN couldn't check the login just now; retrying");
                break;
             }
-            if (code === "INVALID_CLIENT_REF") {
-               console.warn("[dawn] DAWN refused this client's turn reference:", p.message);
-               this.dropTypedEcho(this.sinks.conversation.rejectTurn("newest", false));
-               this.sinks.conversation.noteRefusal("Message not sent - please try again.");
-               break;
-            }
             /* Always-on enable failures arrive as ordinary error frames (there is no
                always_on_error). Clear the latch and don't flash the reactor red - a second
                tab (ALREADY_ACTIVE), a mid-PTT enable (PTT_ACTIVE), or an init failure just
                means continuous didn't start. */
-            if (
-               code === "ALREADY_ACTIVE" ||
-               code === "PTT_ACTIVE" ||
-               code === "INVALID_SAMPLE_RATE" ||
-               code === "INIT_FAILED"
-            ) {
-               console.warn("[dawn] continuous listening rejected:", code, p.message);
-               if (this.continuousOn) {
-                  this.continuousOn = false;
-                  this.resumeContinuous = false;
-                  this.mic.continuousStop();
-               }
-               break;
-            }
-            /* A turn refused for its images (DAWN image_turns_by_id): it never ran and nothing was
-               saved. Give the draft back (text + attachments) and say why; not a reactor error. */
-            if (code === "IMAGE_UNAVAILABLE" || code === "IMAGE_LIMIT" || code === "IMAGE_ERROR") {
-               const message =
-                  typeof p.message === "string" && p.message
-                     ? p.message
-                     : "The attached images couldn't be sent.";
-               /* Only one image turn is ever held, so this names exactly that one. Re-upload its
-                  images on IMAGE_UNAVAILABLE (an expired upload), so a retry gets fresh ids. */
-               this.dropTypedEcho(
-                  this.sinks.conversation.rejectTurn("image", code === "IMAGE_UNAVAILABLE")
-               );
-               if (this.lastState === "idle") this.sinks.conversation.setThinking(false); // another turn may still be running
-               this.sinks.conversation.noteRefusal(`Message not sent: ${message}`);
-               break;
-            }
-            /* DAWN's turn queue was full and a turn was refused. Which one (a typed turn, push-to-talk,
-               or always-on) the frame doesn't say, so no draft is taken back on a guess; say so plainly.
-               DAWN follows a refused text turn with a generic PROCESSING_ERROR: swallow that one. */
-            if (code === "TURN_QUEUE_FULL") {
-               this.queueFullAt = performance.now();
-               /* Without turn refs, which turn was refused is unknown and it never echoes: stop holding
-                  them all (a held image turn would otherwise block every later image send). With
-                  turn_refs a ref-less TURN_QUEUE_FULL is a voice turn's, so typed holds stay. */
-               if (!this.hasFeature("turn_refs")) this.sinks.conversation.releaseTurns();
-               if (this.lastState === "idle") this.sinks.conversation.setThinking(false);
-               this.sinks.conversation.noteRefusal(
-                  "DAWN is busy - a message wasn't sent. Try again in a moment."
-               );
-               break;
-            }
-            /* (An older DAWN follows a refused text turn's TURN_QUEUE_FULL with this generic error;
-               d226e575+ doesn't, so this is a no-op there.) */
-            if (code === "PROCESSING_ERROR" && performance.now() - this.queueFullAt < 2000) {
-               this.queueFullAt = 0;
-               break;
-            }
-            /* A turn with neither text nor images (`image_only_turns`). Aurora never sends one; if it
-               ever does, say so plainly rather than flashing the reactor. */
-            if (code === "EMPTY_MESSAGE") {
-               /* Refused on receipt, so it names the newest typed turn: give it back. */
-               this.dropTypedEcho(this.sinks.conversation.rejectTurn("newest", false));
-               if (this.lastState === "idle") this.sinks.conversation.setThinking(false);
-               this.sinks.conversation.noteRefusal("Message not sent: it was empty.");
-               break;
-            }
+            if (this.voiceInput.onAlwaysOnRefusal(code, p)) break;
+            if (this.turn.onTurnRefusal(code, p)) break;
             /* A push-to-talk hold that exceeds DAWN's ~10s recording cap: the server keeps
                what it buffered and processes it on release, so this is a soft limit, not a
                failure - log it, don't flash the reactor red. */
@@ -2466,320 +2095,9 @@ export class DawnIngest implements Ingest {
             this.telemetryFeed.onFrame(type, p);
             break;
 
-         case "stream_start":
-            if (this.dropsStoppedReply()) break; // the stopped reply's late start
-            this.liveStreamId = Number(p.stream_id ?? 0);
-            this.replyEnded = false;
-            this.setTurnWait(null); // our turn runs (a grant lost to a link loss says no more)
-            this.sinks.conversation.startReply();
+         case "always_on_state":
+            this.voiceInput.onFrame(type, p);
             break;
-
-         case "stream_delta": {
-            if (this.dropsStoppedReply()) break; // text still in flight from the reply stopped
-            this.sinks.conversation.appendDelta(str(p.delta));
-            break;
-         }
-
-         case "stream_end": {
-            if (this.dropsStoppedReply()) {
-               /* Already sealed as stopped. will_persist: DAWN will save it, as far as it got
-                  (reason "stopped", stopped_replies_saved) or whole (the Stop landed as it
-                  finished); without it nothing is saved. Register the stopped bubble so the row's
-                  message_appended adopts onto it and redraws it from what was saved. */
-               const conv = Number(p.conversation_id ?? this.convId);
-               if (p.will_persist === true) {
-                  /* Saved even in a conversation a reset tool left (the turn's own, still on
-                     screen): its row is let in to redraw the bubble (stoppedSave). */
-                  const own = this.stopped !== null && conv === this.stopped.conv;
-                  if (own && this.stopped) this.stopped.saving = true;
-                  if (conv === this.convId || own) {
-                     const streamId = Number(p.stream_id ?? 0);
-                     this.sinks.conversation.linkStream(conv, streamId, this.sessionId);
-                     if (conv !== this.convId) this.stoppedSave = { conv, streamId };
-                  }
-                  this.conversationListFeed.scheduleListRefresh(); // the picker's row gained a reply
-               }
-               break;
-            }
-            this.sinks.conversation.endReply();
-            /* A tool_iteration end is a mid-turn bubble seal (the tool loop re-issues
-               stream_start/end per iteration); only a TERMINAL end carries the final answer. */
-            const reason = typeof p.reason === "string" ? p.reason : "";
-            if (reason !== "tool_iteration") {
-               this.telemetryFeed.turnEnded(); // the next idle metrics_update carries this turn's cache figures
-               /* DAWN is the sole writer of the turn (server-authoritative persistence): the
-                  client no longer saves the reply. Register the finalized bubble under
-                  (conv, streamId) so the fanned message_appended adopts onto it instead of
-                  re-rendering. A real streamed reply always has streamId > 0; warn if not, since a
-                  0 can't correlate the fan-out (it would double-render). Active conversation only. */
-               const conv = Number(p.conversation_id ?? this.convId); // wire int64; coerce like the rest of the file
-               const streamId = Number(p.stream_id ?? 0);
-               if (conv === this.convId) {
-                  if (!(streamId > 0)) {
-                     console.warn(
-                        "[dawn] terminal stream_end with no stream_id - fan-out may double-render",
-                        conv
-                     );
-                  }
-                  this.sinks.conversation.linkStream(conv, streamId, this.sessionId);
-               }
-               /* Settle the UI to idle when no voice is (or will be) playing. A reinvoke
-                  re-engagement drives no state:idle and carries no TTS, so without this the reactor
-                  hangs in its last state (thinking/speaking). Guard on dawnSpeaking + the live TTS
-                  tail so a NORMAL spoken turn keeps its voice animation until DAWN's real state:idle
-                  arrives (which handles the TTS-tail timing). */
-               this.replyEnded = true;
-               this.liveStreamId = 0;
-               if (!this.dawnSpeaking && !this.tts.isSpeaking()) {
-                  this.lastState = "idle";
-                  this.resetTurnConv = 0;
-                  /* Nothing to stop now; the turn stays this session's own, so speech that follows
-                     the text (it can start after it) still offers Stop. */
-                  this.sinks.conversation.setTurnActive(false);
-                  this.sinks.reactor.setState("idle");
-                  this.sinks.conversation.setThinking(false);
-                  this.sinks.conversation.setStatus(this.activityFor("idle", undefined, undefined));
-               }
-               /* Refresh the picker for our OWN just-finished turn: its `bumped` frames are
-                  self-echo-filtered in conversation_list_changed, so without this the active row's
-                  count/time/position would stay stale until some other interface changed something.
-                  Debounced + coalesced with the terminal end (one fetch per turn, not per tool
-                  iteration), and invisible while the picker is collapsed. */
-               this.conversationListFeed.scheduleListRefresh();
-            }
-            break;
-         }
-
-         case "tool_step": {
-            /* Live tool use, fanned to every viewer of the active conversation - the ORIGIN too,
-               since Aurora advertised `tool_step_origin` (it has no stream-derived tool render, so
-               this is its ONLY live tool signal; the server includes us). Ephemeral: NOT persisted,
-               NOT message_appended-fanned - a reload rebuilds the same pills from the `tool_calls`
-               column, so a missed frame loses nothing. Renders ordered per-call pills: a `tool_call`
-               opens/updates a pill keyed on `tool_call_id`; a `tool_result` attaches its result to
-               that pill. stream_id is informational - key nothing on it. See the frozen contract in
-               docs/DAWN_UI_SIGNAL_MAP.md and [[living-tool-pills-plan]]. */
-            const conv = Number(p.conversation_id ?? 0);
-            if (!conv || conv !== this.convId) break; // not the conversation on screen (or none) -> ignore
-            if (this.dropsStoppedReply()) break; // a step of the reply the user stopped
-            /* The inner `payload` is an opaque, redacted JSON string - untrusted. tool_call_id
-               rides INSIDE it (same place `tool` does), byte-identical to load_conversation's key
-               so live + reload pair on one implementation; omitted when the provider gave none. All
-               fields reach the DOM via textContent (never innerHTML). */
-            let obj: {
-               tool?: unknown;
-               args?: unknown;
-               result?: unknown;
-               tool_call_id?: unknown;
-               iter?: unknown;
-               error?: unknown;
-            } = {};
-            try {
-               obj = JSON.parse(str(p.payload)) as typeof obj;
-            } catch {
-               /* garbled / non-JSON payload -> treat as empty (generic label, no detail) */
-            }
-            const id = typeof obj.tool_call_id === "string" ? obj.tool_call_id : "";
-            const detailStr = (v: unknown): string | undefined =>
-               v == null ? undefined : typeof v === "string" ? v : JSON.stringify(v);
-            if (p.kind === "tool_result") {
-               const result = detailStr(obj.result);
-               /* `error:true` = confirmed hard failure (DAWN derives it at execute time, never from
-                  result text, so it's not attacker-forceable); omitted = success or unknown -> neutral. */
-               const error = obj.error === true;
-               if (id) this.sinks.conversation.toolResult(id, result ?? "", error);
-               break;
-            }
-            /* default: a tool_call (open/update the pill). `iter` seals the group at a tool-loop
-               iteration boundary (present when >= 0, omitted otherwise); acted on for tool_call only. */
-            const name = typeof obj.tool === "string" && obj.tool ? obj.tool : "tool";
-            const iter = typeof obj.iter === "number" ? obj.iter : undefined;
-            this.sinks.conversation.toolCall({ id, name, args: detailStr(obj.args), iter });
-            break;
-         }
-
-         case "transcript":
-            /* DAWN smuggles llm_state_update inside a transcript with this role
-               (webui_server.c). Intercept it - it is not a message. */
-            if (p.role === "__llm_state__" && typeof p.text === "string") {
-               this.modelFeed.applyLlmState(p.text);
-               break;
-            }
-            /* A user turn echoed by DAWN. It fires for typed AND voice input; we already
-               appended the typed bubble locally (recorded in typedEchoes), so dedupe that
-               and display only what has no local counterpart - i.e. spoken input. */
-            if (p.role === "user" && typeof p.text === "string") {
-               const ref =
-                  typeof (p as { client_ref?: unknown }).client_ref === "string"
-                     ? (p as { client_ref: string }).client_ref
-                     : undefined;
-               const messageId = Number((p as { message_id?: number }).message_id ?? 0);
-               /* First the echo bookkeeping (it consumes our typed echo while the id is still new),
-                  then the held turn's confirm, which gives its bubble the id: the other way round,
-                  the id would already be known and the echo left behind, hiding a later turn of the
-                  same words. */
-               this.handleIncomingUser(p.text.trim(), messageId, p.replay === true, ref);
-               /* Confirm our held turn: by its ref when DAWN echoes one (turn_refs), else the oldest
-                  held turn with this text. */
-               if (p.replay !== true && (ref !== undefined || !this.hasFeature("turn_refs")))
-                  this.sinks.conversation.confirmTurn(p.text, ref, messageId);
-               if (ref !== undefined && this.keptWait?.ref === ref) this.setTurnWait(null); // it started
-               break;
-            }
-            /* A visual the render_visual tool just drew (DAWN sends the tool's whole result live; the
-               saved reply carries it too, which is how a reload shows it). Keyed on the role DAWN
-               sets for that tool only, never on content. Replays come back with the saved rows. */
-            if (p.role === "visual" && typeof p.text === "string") {
-               /* A stopped reply's chart: a saved partial carries it, and its row draws it when it
-                  comes (stopped_replies_saved); otherwise it isn't kept, so it isn't drawn. */
-               if (p.replay !== true && !this.dropsStoppedReply())
-                  this.sinks.conversation.addVisual(p.text);
-               break;
-            }
-            /* A complete (non-streamed or replayed) assistant message. DAWN persists it itself
-               (server-authoritative); the client only renders it, stamping the row's message_id
-               so the fanned message_appended dedups against this bubble. A live non-streamed reply
-               must carry a message_id (> 0) - warn if not, since a 0 can't dedup the fan-out. */
-            if (p.role === "assistant" && typeof p.text === "string") {
-               const info = interpretMessage(p.text);
-               const messageId = Number((p as { message_id?: number }).message_id ?? 0);
-               if (info?.text) {
-                  if (p.replay !== true && !(messageId > 0)) {
-                     console.warn(
-                        "[dawn] assistant transcript with no message_id - fan-out may double-render"
-                     );
-                  }
-                  this.sinks.conversation.showReply(info.text, messageId);
-               }
-               if (info?.tools) for (const c of info.tools) this.sinks.conversation.toolCall(c);
-            }
-            break;
-
-         case "message_appended": {
-            const cid = Number((p as { conversation_id?: number }).conversation_id ?? 0);
-            /* A NON-active conversation's message: mark its row unread; it renders on open, and a
-               job answer also surfaces via its job_notification toast. */
-            if (cid && cid !== this.convId) {
-               /* The stopped reply saved in the conversation a reset tool left: it redraws the
-                  bubble still on screen (only that row, matched by its stream; nothing else of
-                  that conversation is drawn here, and the view stays unbound). */
-               const save = this.stoppedSave;
-               const sid = Number((p as { stream_id?: number }).stream_id ?? 0);
-               if (save && cid === save.conv && sid === save.streamId) {
-                  this.stoppedSave = null;
-                  this.sinks.conversation.adoptId(
-                     cid,
-                     sid,
-                     Number((p as { message_id?: number }).message_id ?? 0),
-                     interpretMessage(String((p as { text?: string }).text ?? ""))?.text ??
-                        undefined,
-                     typeof (p as { session_id?: unknown }).session_id === "number"
-                        ? (p as { session_id: number }).session_id
-                        : undefined,
-                     (p as { stopped?: unknown }).stopped === true
-                  );
-               }
-               this.sinks.conversationList.markAppended(cid);
-               break;
-            }
-            if (!cid) break;
-            /* The ACTIVE conversation (server-authoritative-persistence, Phase 0 cross-viewer
-               render). Correlate on (conv, stream_id):
-               - our OWN streamed reply's save-echo -> adopt the DB id onto the bubble we already
-                 rendered (no duplicate); this also confirms the server persisted it.
-               - a turn we did NOT stream (another open viewer's turn, or a server-side turn with
-                 stream_id 0) -> render it inline, deduped on message_id. This is what fixes the
-                 two-viewers-on-one-conversation gap: the second viewer now sees the reply. */
-            const messageId = Number((p as { message_id?: number }).message_id ?? 0);
-            const streamId = Number((p as { stream_id?: number }).stream_id ?? 0);
-            const role = (p as { role?: string }).role === "user" ? "user" : "assistant";
-            /* An assistant row's text as the transcript shows it (as a reload would). */
-            const info =
-               role === "assistant"
-                  ? interpretMessage(String((p as { text?: string }).text ?? ""))
-                  : null;
-            if (
-               streamId &&
-               this.sinks.conversation.adoptId(
-                  cid,
-                  streamId,
-                  messageId,
-                  info?.text ?? undefined,
-                  typeof (p as { session_id?: unknown }).session_id === "number"
-                     ? (p as { session_id: number }).session_id
-                     : undefined,
-                  (p as { stopped?: unknown }).stopped === true
-               )
-            )
-               break; // our streamed reply's echo (redrawn if it streamed only in part)
-            /* User fan-out (stream_id 0): route through the same order-independent handler as the
-               transcript echo, so the origin's optimistic bubble is recognized (dedup) and a
-               non-origin viewer renders it as a user bubble. */
-            if (role === "user") {
-               /* Our own turn's fan-out may carry its client_ref (turn_refs): needed to recognize a
-                  structured-attachments turn whose echo was lost, since its server-built text can't
-                  match what we sent. */
-               const fanRef =
-                  typeof (p as { client_ref?: unknown }).client_ref === "string"
-                     ? (p as { client_ref: string }).client_ref
-                     : undefined;
-               this.handleIncomingUser(
-                  String((p as { text?: string }).text ?? "").trim(),
-                  messageId,
-                  false,
-                  fanRef,
-                  toEmailRef((p as { email_ref?: unknown }).email_ref)
-               );
-               break;
-            }
-            const text = info?.text ?? "";
-            if (text)
-               this.sinks.conversation.renderAppended({
-                  role,
-                  text,
-                  messageId,
-                  stopped: (p as { stopped?: unknown }).stopped === true
-               });
-            if (info?.tools) for (const c of info.tools) this.sinks.conversation.toolCall(c);
-            break;
-         }
-
-         case "always_on_state": {
-            /* The ONLY always-on push (states: listening | wake_check | wake_pending |
-               recording | processing | disabled). These are DAWN's internal VAD
-               micro-states; we don't map them to the reactor (they'd thrash the busy
-               channel), the normal `state` frames still drive it during an always-on turn. */
-            const st = typeof p.state === "string" ? p.state : "";
-            /* "recording" = DAWN is capturing the user's command; everything else is not.
-               Drives the keep-mic-open override in updateMicMute. `entering` = the once-per-
-               wake transition INTO recording, which triggers the ready ding. */
-            const enteringRecording = st === "recording" && !this.alwaysOnRecording;
-            this.alwaysOnRecording = st === "recording";
-            if (st === "disabled") {
-               /* Server turned us off (60s no-audio auto-disable, or the echo of our own
-                  disable). If our latch is still up it was unsolicited -> tear down + clear
-                  the resume so we don't fight it on reconnect. */
-               if (this.continuousOn) {
-                  this.continuousOn = false;
-                  this.resumeContinuous = false;
-                  this.mic.continuousStop();
-               }
-            } else if (this.continuousOn) {
-               /* Ready ding: replaces DAWN's dropped spoken greeting. Once per wake (guarded
-                  by the transition), and safe to play into the open mic - a pure tone isn't
-                  VAD-scored as speech, so it can't re-trigger the echo stall. */
-               if (enteringRecording) {
-                  this.ding.play();
-                  this.voiceWake?.(); // a wake-word match: wake the standby screensaver
-               }
-               /* Re-evaluate the mute on every micro-state transition: unmute entering
-                  "recording" (capture the command), and let the speaking/tail logic re-mute
-                  for "processing" + the reply. The cooldown means this can't reopen mid-reply
-                  the way a bare unmute would. */
-               this.updateMicMute();
-            }
-            break;
-         }
 
          default:
             /* The mail panel's replies (email_*_response), matched by req in email-wire.ts. */
@@ -2791,38 +2109,6 @@ export class DawnIngest implements Ingest {
                console.debug("[dawn] unhandled frame:", type, p);
             }
       }
-   }
-
-   /* Resolve the activity chip for a `state` frame, applying the tool-use latch.
-      A tool_call ping or a running tool in `tools[]` opens the latch; it holds
-      "Using tools" through the thinking frames DAWN emits while the tool runs and
-      its results are processed, and closes when the turn leaves the thinking phase
-      (speaking / idle / listening / error). Without this a fast tool is invisible. */
-   private activityFor(
-      st: string,
-      detail: string | undefined,
-      toolsRaw: unknown
-   ): ActivityStatus | null {
-      const tools = Array.isArray(toolsRaw)
-         ? (toolsRaw as Array<{ name?: string; status?: string }>)
-         : [];
-      const runningTool = tools.find((t) => t.status === "running");
-      const inToolPhase = st === "tool_call" || Boolean(runningTool);
-
-      if (inToolPhase) {
-         this.toolActive = true;
-         this.toolName =
-            runningTool?.name ??
-            tools[0]?.name ??
-            detail?.match(/^Calling\s+(.+?)\.{0,3}\s*$/i)?.[1] ??
-            this.toolName;
-      } else if (st !== "thinking" && st !== "summarizing") {
-         this.toolActive = false;
-         this.toolName = undefined;
-      }
-
-      if (this.toolActive) return { label: "Using tools", detail: this.toolName };
-      return toActivity(st, detail);
    }
 
    /* Deterministic "New Chat" (not routed through DAWN's LLM tool): reset the
@@ -2843,9 +2129,9 @@ export class DawnIngest implements Ingest {
       /* Finalize any in-flight streamed bubble before wiping (both the menu New Chat and the
          picker "+ New" arrive here). */
       this.sinks.conversation.endReply();
-      this.settleTurnOnSwitch();
+      this.turn.settleTurnOnSwitch();
       this.sinks.conversation.clear();
-      this.setTurnWait(null); // the held bubble it showed on is gone
+      this.turn.setTurnWait(null); // the held bubble it showed on is gone
       this.sinks.context.clear();
       this.sinks.conversationList.setActive(0);
       this.pendingNewConvTitle = "";
@@ -2875,7 +2161,7 @@ export class DawnIngest implements Ingest {
          a text sent before the response is tagged to the right conversation (M2);
          load_conversation_response confirms it. */
       this.sinks.conversation.endReply();
-      if (id !== this.convId) this.settleTurnOnSwitch();
+      if (id !== this.convId) this.turn.settleTurnOnSwitch();
       if (this.privateCreate) {
          this.settlePrivateCreate(false);
          this.discardNextCreate = true; // its new_conversation_response must not steal the view
@@ -2974,76 +2260,9 @@ export class DawnIngest implements Ingest {
       return this.memoryFeed.forgetMemoryFact(factId);
    }
 
-   /* Forget what a conversation (and its continuations) taught memory. DESTRUCTIVE: reached
-      only from a confirm dialog's Forget button (the post-private offer or the picker) or a
-      failure card's Retry, never a frame handler. DAWN needs only ownership, not privacy. A
-      sticky "Forgetting..." card stands in until the reply (up to ~2 min server-side). */
+   /* Forget what a conversation taught memory: confirm-gated in the dialogs (forget-learned.ts). */
    forgetConversationMemories(id: number): void {
-      if (id <= 0) return;
-      /* DAWN runs one forget per user at a time and answers a second with "busy", which would
-         be taken as the first one's failure (and drop its real result). Hold it client-side. */
-      if (this.pendingForgetId) {
-         this.spikeNotice(
-            "memory-forget-busy",
-            "memory",
-            "A forget is already running; try again when it finishes",
-            {
-               hold: 5
-            }
-         );
-         return;
-      }
-      this.timedOutForgetId = 0;
-      this.clearForgetPending();
-      if (!this.isLinkLive()) {
-         this.forgetFailed(id, "Cannot forget memories: not connected");
-         return;
-      }
-      this.pendingForgetId = id;
-      this.sinks.notifications.notify({
-         id: FORGET_NOTICE_ID,
-         kind: "memory",
-         summary: "Forgetting\u2026",
-         sticky: true
-      });
-      this.forgetTimer = window.setTimeout(() => {
-         this.clearForgetPending();
-         this.timedOutForgetId = id;
-         this.spikeNotice(
-            FORGET_NOTICE_ID,
-            "memory",
-            "No reply to the forget request; check the Memory panel before retrying",
-            { tone: "attention", persist: true }
-         );
-      }, FORGET_REPLY_TIMEOUT_MS);
-      this.send({ type: "forget_conversation_memories", payload: { conversation_id: id } });
-   }
-
-   /* Drop the in-flight forget's timer and card. The card is removed (not replaced in place)
-      because a notice's controls + sticky-ness are fixed at mount. */
-   private clearForgetPending(): void {
-      window.clearTimeout(this.forgetTimer);
-      this.forgetTimer = 0;
-      this.pendingForgetId = 0;
-      this.forgetRetryId = 0;
-      this.sinks.notifications.remove(FORGET_NOTICE_ID);
-   }
-
-   /* A forget that didn't happen: show why, with Retry (re-sends for the same conversation). */
-   private forgetFailed(id: number, message: string): void {
-      this.sinks.notifications.remove(FORGET_NOTICE_ID);
-      this.forgetRetryId = id;
-      this.spikeNotice(FORGET_NOTICE_ID, "memory", message, {
-         tone: "attention",
-         persist: true,
-         actions:
-            id > 0
-               ? [
-                    { id: "retry", label: "Retry" },
-                    { id: "dismiss", label: "Dismiss" }
-                 ]
-               : undefined
-      });
+      this.forgetLearned.forgetConversationMemories(id);
    }
 
    /* --- Library (Ingest): see library-feed.ts. */
@@ -3162,7 +2381,7 @@ export class DawnIngest implements Ingest {
       /* Muted: drop the audio. DAWN applies set_tts_enabled from the next turn, so a reply
          already being spoken when the user mutes keeps sending audio until it ends. */
       /* Speech DAWN had already queued for a turn the user stopped: never played. */
-      if (this.stopped && (op === BIN_AUDIO_OUT || op === BIN_AUDIO_SEGMENT_END)) return;
+      if (this.turn.stopped && (op === BIN_AUDIO_OUT || op === BIN_AUDIO_SEGMENT_END)) return;
       if (op === BIN_AUDIO_OUT) {
          if (this.ttsEnabled) this.tts.queue(bytes.subarray(1));
       } else if (op === BIN_AUDIO_SEGMENT_END) {
@@ -3188,112 +2407,13 @@ export class DawnIngest implements Ingest {
       this.musicFeed.musicControl(action, params);
    }
 
-   /* Stop this session's turn (DAWN's `cancel`, scoped to this session: other tabs and users are
-      untouched). A reply in progress stays on screen, marked stopped, and its speech stops at
-      once; a turn still waiting for another comes back unsent (turn_unsent). */
+   /* Stop this session's turn, or the other reply a waiting turn waits for (turn.ts). */
    cancelTurn(): void {
-      /* Only the speech of a finished turn is left: stop it here (DAWN has nothing to cancel). */
-      if (this.speechTail && !this.ownTurn) {
-         this.speechTail = false;
-         this.tts.stop();
-         this.sinks.conversation.setTurnActive(false);
-         return;
-      }
-      if (this.ws?.readyState !== WebSocket.OPEN || this.stopped) return;
-      if (!this.ownTurn && !this.turnWait) return;
-      this.send({ type: "cancel" });
-      if (this.turnWait) {
-         this.unsentAsked = this.turnWait.ref ?? ""; // DAWN answers with turn_unsent
-         return; // nothing streamed yet
-      }
-      /* After the reply finished only its speech is left: stop that, and DAWN keeps the reply. */
-      const afterReply = this.replyEnded && this.liveStreamId === 0;
-      /* Safety net only (DAWN always ends a turn with its tagged idle, even after a long tool):
-         never drop frames forever if that frame were lost. */
-      const timer = window.setTimeout(() => this.endStop(true), STOP_DRAIN_MAX_MS);
-      /* The turn's conversation: after a reset tool the view has none, and the turn's own idle
-         (tagged with it) must still reach the drain. */
-      this.stopped = {
-         afterReply,
-         timer,
-         idles: 0,
-         conv: this.convId || this.resetTurnConv,
-         saving: false
-      };
-      this.sinks.conversation.setTurnActive(false);
-      this.tts.stop();
-      if (!afterReply) this.sinks.conversation.markStopped();
+      this.turn.cancelTurn();
    }
 
-   /* Stop the turn this session's turn waits for (turn_wait). Its grant (turn_waiting false)
-      follows once that turn has ended. */
    stopOtherReply(): void {
-      const w = this.turnWait;
-      if (!w || w.stopping || !this.hasFeature("turn_wait")) return;
-      if (!this.send({ type: "stop_other_reply", payload: { conversation_id: w.conversationId } }))
-         return;
-      this.setTurnWait({ ...w, stopping: true });
-   }
-
-   /* `ended`: the stopped turn ended (not a link loss or a switch away from it). A reply DAWN
-      said nothing of saving (no will_persist: no text yet, a tool was running, or an older DAWN
-      that saves no stopped reply) is then marked not saved, as a reload won't show it. */
-   private endStop(ended = false): void {
-      const s = this.stopped;
-      if (!s) return;
-      window.clearTimeout(s.timer);
-      this.stopped = null;
-      if (ended && !s.afterReply && !s.saving) this.sinks.conversation.stoppedUnsaved();
-   }
-
-   /* A frame of a reply the user stopped (dropped while its turn drains). */
-   private dropsStoppedReply(): boolean {
-      return this.stopped !== null && !this.stopped.afterReply;
-   }
-
-   private setTurnWait(w: (TurnWait & { conversationId: number }) | null, keep = false): void {
-      if (!keep) this.keptWait = w;
-      if (w === null && this.turnWait === null) return;
-      this.turnWait = w;
-      this.sinks.conversation.setTurnWait(
-         w
-            ? { ref: w.ref, holder: w.holder, stopAfterMs: w.stopAfterMs, stopping: w.stopping }
-            : null
-      );
-   }
-
-   /* Stop is offered only for this session's own running turn: a bystander tab sees DAWN speak
-      (the fanned `speaking`) but never its `thinking`, and Stop there would cancel nothing. While
-      a stopped turn's leftovers drain, Stop stays off. */
-   private syncTurnActive(st: string, prev: string): void {
-      if (this.stopped) {
-         this.sinks.conversation.setTurnActive(false);
-         if (st === "idle" || st === "error") this.ownTurn = false;
-         return;
-      }
-      /* This session's turn opens with thinking from rest (a typed turn, or a voice one after
-         listening). One that opens speaking is a job's answer re-engaging the conversation, which
-         may never send its idle (DAWN sends it only with speech on), or another tab's voice: no
-         Stop for either, even when a tool later says thinking. */
-      const opens = prev === "idle" || prev === "listening" || prev === "error";
-      if ((st === "thinking" || st === "summarizing") && (this.ownTurn || opens)) {
-         if (!this.ownTurn) {
-            /* A turn begins: nothing of the last one's reply carries over. */
-            this.replyEnded = false;
-            this.liveStreamId = 0;
-         }
-         this.ownTurn = true;
-      } else if (st === "idle" || st === "error") {
-         /* Its speech can still be playing here (DAWN runs ahead of what's heard). */
-         if (this.ownTurn && st === "idle" && this.tts.isSpeaking()) this.speechTail = true;
-         this.ownTurn = false;
-         this.replyEnded = false;
-         this.liveStreamId = 0;
-      }
-      this.sinks.conversation.setTurnActive(
-         (this.ownTurn && (st === "thinking" || st === "summarizing" || st === "speaking")) ||
-            (this.speechTail && st === "idle")
-      );
+      this.turn.stopOtherReply();
    }
 
    /* Reads for the player's queue and library section (music-feed.ts). */
@@ -3358,172 +2478,7 @@ export class DawnIngest implements Ingest {
       continuous listening are deliberate, user-initiated writes (voice input, in the same
       sanctioned class as chat submit). */
    getMicControl(): MicControl {
-      return {
-         available: () => this.mic.available,
-         pttStart: () => this.mic.pttStart(),
-         pttCommit: () => this.mic.pttCommit(),
-         pttEnd: () => this.mic.pttEnd(),
-         pttCancel: () => this.mic.pttCancel(),
-         toggleContinuous: () => this.toggleContinuous(),
-         onState: (cb) => {
-            this.micStateListener = cb;
-            cb(this.lastMicState);
-         },
-         listDevices: () => this.mic.listDevices(),
-         currentDevice: () => this.mic.getDevice(),
-         setDevice: (id) => {
-            this.mic.setDevice(id);
-            /* Apply immediately if continuous is latched: re-latch on the new device (a
-               fresh always-on context) so the switch takes effect without a manual toggle. */
-            if (this.continuousOn) {
-               this.stopContinuous(true);
-               this.startContinuous();
-            }
-         }
-      };
-   }
-
-   private emitMicState(s: MicCaptureState): void {
-      this.lastMicState = s;
-      this.micStateListener(s);
-   }
-
-   /* Tap-to-latch continuous listening. A deliberate, user-initiated write (same sanctioned
-      class as chat submit): it turns on DAWN's server-side VAD + wake word. */
-   private toggleContinuous(): void {
-      if (this.continuousOn) this.stopContinuous(true);
-      else this.startContinuous();
-   }
-
-   private startContinuous(): void {
-      if (this.continuousOn || !this.mic.available || this.ws?.readyState !== WebSocket.OPEN)
-         return;
-      this.continuousOn = true;
-      /* Never inherit a stale recording flag across a re-arm/reconnect: a stale-true errs
-         UNSAFE (it force-holds the mic open -> DAWN's own voice echoes) until the next
-         always_on_state frame resets it. A fresh latch always starts not-recording. */
-      this.alwaysOnRecording = false;
-      this.resumeContinuous = true; // survive a reconnect
-      /* Enable BEFORE streaming so DAWN sets up its always-on context first; sample_rate is
-         the constant 48000 (its VAD decimation divides by it - reporting the ctx rate would
-         degrade wake detection). */
-      this.send({ type: "always_on_enable", payload: { sample_rate: 48000 } });
-      /* Seed the echo mute: latching while DAWN is mid-reply (speaking or audio still
-         playing) must not capture its voice. updateMicMute drives it after this. */
-      this.mic
-         .continuousStart(this.dawnSpeaking || this.tts.isSpeaking())
-         .catch((e: unknown) => console.warn("[dawn] continuous listening failed to start:", e));
-   }
-
-   /* userInitiated: a tap-off / auto-unlatch clears the resume flag; a transient teardown
-      (server auto-disable, error) leaves it so a reconnect can re-establish. */
-   private stopContinuous(userInitiated: boolean): void {
-      if (!this.continuousOn) return;
-      this.continuousOn = false;
-      this.alwaysOnRecording = false;
-      if (userInitiated) this.resumeContinuous = false;
-      window.clearTimeout(this.micMuteCooldown);
-      this.micMuteCooldown = 0;
-      this.mic.continuousStop(); // synchronous: releases the mic and emits idle
-      this.send({ type: "always_on_disable" });
-   }
-
-   /* Apply one DAWN machine state to the reactor, echo-mute and conversation chip. */
-   private applyState(st: string, detail?: string, tools?: unknown): void {
-      const prev = this.lastState;
-      this.lastState = st;
-      if (st === "idle") this.resetTurnConv = 0; // the reset turn (if any) has finished
-      /* Drive the continuous echo-mute off DAWN's speaking state: it stays "speaking"
-         across TTS sentence gaps, so muting on it (not on per-segment TTS playback)
-         keeps the mic from hearing DAWN's own voice between sentences. */
-      this.dawnSpeaking = st === "speaking";
-      this.updateMicMute();
-      this.sinks.reactor.setState(toReactorState(st));
-      this.sinks.conversation.setThinking(st === "thinking" || st === "summarizing");
-      this.syncTurnActive(st, prev);
-      /* Keep the window upright while DAWN speaks (persists across sentence gaps), so it
-         doesn't recede-then-raise between spoken bursts. Self-clears when state leaves
-         "speaking" (the next frame passes false -> normal idle recede). */
-      this.sinks.conversation.setSpeaking(this.dawnSpeaking);
-      this.sinks.conversation.setStatus(this.activityFor(st, detail, tools));
-      /* No client-side persist on idle (or anywhere): DAWN is the sole writer of the turn
-         (server-authoritative persistence); the client only renders + reconciles the fanned
-         message_appended. `state` here just drives the reactor / activity chip. */
-   }
-
-   /* True when a frame is tagged with a conversation other than the one on screen (mirrors
-      DAWN's own client, isForeignConvFrame). Untagged frames (global / control) never are. A
-      tagged frame while no conversation is bound (a fresh chat) is foreign too: DAWN always
-      delivers new_conversation_response (ours, or the server-initiated voice bind) BEFORE that
-      conversation's turn streams, so a legitimate turn's frames find convId already set. */
-   private isForeignConv(src: Record<string, unknown>): boolean {
-      const c = Number(src.conversation_id ?? 0);
-      return c > 0 && c !== this.convId && c !== this.resetTurnConv;
-   }
-
-   /* Leaving a conversation mid-turn: its remaining frames (including its terminal idle) are
-      now foreign and dropped, so settle the turn visuals here or the reactor/chip would hang in
-      thinking/speaking. Called from every path that switches or unbinds the conversation. */
-   private settleTurnOnSwitch(): void {
-      this.resetTurnConv = 0;
-      /* The turn (and any stopped reply, or a turn waiting for another) belonged to the
-         conversation just left. */
-      this.endStop();
-      this.ownTurn = false;
-      this.liveStreamId = 0;
-      this.replyEnded = false;
-      this.unsentAsked = null;
-      this.stoppedSave = null;
-      this.sinks.conversation.setTurnActive(false);
-      this.setTurnWait(null);
-      /* A typed turn's echo from the conversation just left is now dropped as foreign; don't
-         let its entry absorb a same-text message here. */
-      this.typedEchoes.length = 0;
-      this.sinks.conversation.releaseTurns();
-      /* "listening" here is the ASR phase of a turn (conversation-tagged); always-on's armed
-         state rides always_on_state, so settling it is safe. */
-      if (
-         this.lastState === "thinking" ||
-         this.lastState === "speaking" ||
-         this.lastState === "summarizing" ||
-         this.lastState === "listening"
-      ) {
-         this.applyState("idle");
-      }
-   }
-
-   /* Single echo-mute decision for continuous listening. Muted while DAWN is speaking OR its
-      voice is still audibly playing (the buffered tail after state:idle); when both settle,
-      a short cooldown holds the mute a beat longer, then reopens the mic. Using DAWN's
-      speaking state - which spans the whole reply - closes the inter-sentence gaps that
-      per-segment TTS playback alone would leave open. No-op outside continuous mode. */
-   private updateMicMute(): void {
-      if (!this.continuousOn) {
-         window.clearTimeout(this.micMuteCooldown);
-         this.micMuteCooldown = 0;
-         return;
-      }
-      /* Always-on RECORDING overrides the speaking-mute: nothing may gag the user's command.
-         DAWN speaks no greeting while it records (it dropped the "Hello." that once echoed
-         into the capture); the only sound here is Aurora's ready ding, a tone DAWN's speech
-         detector doesn't take for speech. The browser's echo cancellation stays on for
-         anything else. */
-      if (this.alwaysOnRecording) {
-         window.clearTimeout(this.micMuteCooldown);
-         this.micMuteCooldown = 0;
-         this.mic.setMuted(false);
-         return;
-      }
-      if (this.dawnSpeaking || this.tts.isSpeaking()) {
-         window.clearTimeout(this.micMuteCooldown);
-         this.micMuteCooldown = 0;
-         this.mic.setMuted(true);
-      } else if (this.micMuteCooldown === 0) {
-         this.micMuteCooldown = window.setTimeout(() => {
-            this.micMuteCooldown = 0;
-            this.mic.setMuted(false);
-         }, MIC_MUTE_COOLDOWN_MS);
-      }
+      return this.voiceInput.getMicControl();
    }
 
    /* Mirror the active conversation's title into the HUD readout (empty -> a fresh chat).
@@ -3549,7 +2504,7 @@ export class DawnIngest implements Ingest {
             /* The persisted conversation is gone or inaccessible: silently fall
                back to a fresh chat - no error notice for an auto-resume. */
             this.resumingStored = false;
-            this.settleTurnOnSwitch();
+            this.turn.settleTurnOnSwitch();
             this.convId = 0;
             this.showConversation(0);
             localStorage.removeItem(CONV_KEY);
@@ -3561,7 +2516,7 @@ export class DawnIngest implements Ingest {
                away: drop to a fresh chat so the next turn opens a new one via the
                convId===0 path, rather than tagging turns to a dead id. Silent. */
             this.reanchoring = false;
-            this.settleTurnOnSwitch();
+            this.turn.settleTurnOnSwitch();
             this.convId = 0;
             this.showConversation(0);
             localStorage.removeItem(CONV_KEY);
@@ -3673,12 +2628,15 @@ export class DawnIngest implements Ingest {
       }
       /* A reload of the conversation our message waits in (a takeover reclaim, a reconnect)
          keeps that unsaved message, and its wait; any other load lets it go. */
-      const kept = this.keptWait && this.keptWait.conversationId === cid ? this.keptWait : null;
+      const kept =
+         this.turn.keptWait && this.turn.keptWait.conversationId === cid
+            ? this.turn.keptWait
+            : null;
       this.sinks.conversation.loadHistory(items, kept?.ref);
       if (kept) {
-         this.setTurnWait(null);
-         this.setTurnWait({ ...kept, stopping: false });
-      } else this.setTurnWait(null);
+         this.turn.setTurnWait(null);
+         this.turn.setTurnWait({ ...kept, stopping: false });
+      } else this.turn.setTurnWait(null);
       for (const rid of consumedIds) this.sinks.conversation.noteMessageId(rid);
       this.convId = cid; // authoritative confirm of the optimistic set in loadConversation()
       this.showConversation(cid); // after loadHistory drew the transcript the marks go in
@@ -3869,119 +2827,9 @@ export class DawnIngest implements Ingest {
       }
    }
 
-   /* User typed a message. This DOES drive a real DAWN turn (costs budget); it is
-      the one intentional user-initiated action on an otherwise read-only client. */
-   submit(
-      text: string,
-      attachments?: {
-         turnRef?: string;
-         documents?: OutDocument[];
-         images?: OutImage[];
-         imageIds?: string[];
-         fromVisual?: boolean;
-         emailRefs?: EmailRef[];
-      }
-   ): void {
-      /* Don't let a message vanish into a dead/half-open link: tell the user instead of
-         silently dropping it (the old `readyState !== OPEN` guard swallowed it). */
-      if (!this.isLinkLive()) {
-         this.notifyUser("Not connected to DAWN - message not sent.");
-         return;
-      }
-      /* No active conversation (fresh start after a reset): open one BEFORE the text so the
-         daemon tags this turn with the new id and preserves the old thread. Derive a title from
-         the first message (DAWN doesn't echo it back, so remember it to set the HUD readout on the
-         response - otherwise it renders the "New conversation" placeholder until the auto-title). */
-      if (this.convId === 0) {
-         const title = titleFromMessage(text);
-         this.pendingNewConvTitle = title;
-         this.send({ type: "new_conversation", payload: { save_current: true, title } });
-      }
-      /* Do NOT persist the user turn here. With an active conversation the daemon
-         persists the user message itself (text_input_dispatch.c: conv_db_add on
-         conversation_id > 0); saving it again produced double user rows. We only own
-         the FINAL ANSWER, saved on the idle transition. */
-      /* Tag the turn with our conversation so it can't run orphaned. DAWN's active
-         conversation is per-CONNECTION and resets to 0 on a reconnect; without this
-         tag the daemon would fall back to that stale id and stream the turn against
-         conv=0 - answered but never persisted, lost on the next reload. The `text`
-         handler validates ownership and heals its active id from this field (the
-         reconnect/multi-tab path it was built for). Omit it while convId is 0: the
-         new_conversation above will mint and back-fill the id server-side. */
-      const payload: {
-         text: string;
-         conversation_id?: number;
-         images?: OutImage[];
-         image_ids?: string[];
-         client_ref?: string;
-         from_visual?: boolean;
-         email_refs?: Array<{
-            account_id: number;
-            message_id: string;
-            from: string;
-            subject: string;
-         }>;
-         attachments?: Array<{ filename: string; size: number; content: string; blob_id?: string }>;
-      } = { text };
-      /* document_attachments (+ turn_refs): documents as a structured field; DAWN builds the
-         markers itself (the composer only sends `documents` when supportsStructuredDocs()). */
-      if (attachments?.documents?.length && this.supportsStructuredDocs()) {
-         payload.attachments = attachments.documents.map((d) => ({
-            filename: d.filename,
-            size: d.size,
-            content: d.content,
-            ...(d.blobId ? { blob_id: d.blobId } : {})
-         }));
-      }
-      /* turn_refs: tag the turn so its echo and any refusal name it exactly. */
-      if (attachments?.turnRef && this.hasFeature("turn_refs"))
-         payload.client_ref = attachments.turnRef;
-      if (this.convId > 0) payload.conversation_id = this.convId;
-      /* A rendered visual's prompt, not the person: DAWN lets no confirm count in this turn (a
-         model-written script calling sendPrompt("yes") must not approve a staged action). */
-      if (attachments?.fromVisual) payload.from_visual = true;
-      /* P1.4: the email the turn asks about. The model reads it itself through the email tool; `from`
-         and `subject` are the chip's display strings, stored for display only (never sent to the
-         model). The id goes back exactly as the mail panel received it. */
-      if (attachments?.emailRefs?.length && this.supportsEmailRefs()) {
-         payload.email_refs = attachments.emailRefs.slice(0, 1).map((r) => ({
-            account_id: r.accountId,
-            message_id: r.messageId,
-            from: displayCut(r.sender),
-            subject: displayCut(r.subject)
-         }));
-      }
-      /* Image attachments: the MANDATORY image_ids (the /api/images upload ids, order-matched),
-         which the daemon reads, sends to the model, and persists as [IMAGE:<id>] markers. A DAWN
-         advertising `image_turns_by_id` takes images ONLY that way (it ignores base64); an older
-         one still needs the base64 images[] for the live model call, so it gets both. */
-      if (attachments?.imageIds?.length) {
-         payload.image_ids = attachments.imageIds;
-         if (!this.hasFeature("image_turns_by_id") && attachments.images?.length)
-            payload.images = attachments.images;
-      }
-      this.send({ type: "text", payload });
-      /* DAWN will echo this as a user `transcript` (it drives its own WebUI's typed
-         bubble). We already showed it locally, so remember it to dedupe that echo; a
-         voice transcript has no local counterpart and displays. Bounded so a dropped
-         echo cannot grow the list without limit. */
-      this.typedEchoes.push({ text: text.trim(), at: performance.now(), ref: payload.client_ref });
-      if (this.typedEchoes.length > 8) this.typedEchoes.shift();
-      this.sinks.conversation.setThinking(true);
-   }
-
-   /* A refused turn named by its ref will never echo: drop exactly its dedup entry. */
-   private dropTypedEchoRef(ref: string): void {
-      const i = this.typedEchoes.findIndex((e) => e.ref === ref);
-      if (i >= 0) this.typedEchoes.splice(i, 1);
-   }
-
-   /* A refused turn will never echo: drop ITS dedup entry (by text, not the newest), so it can't
-      swallow a later same-text message. */
-   private dropTypedEcho(text: string | null): void {
-      if (text === null) return;
-      const i = this.typedEchoes.findIndex((e) => e.text === text.trim());
-      if (i >= 0) this.typedEchoes.splice(i, 1);
+   /* A typed turn (turn.ts). */
+   submit(text: string, attachments?: Parameters<Turn["submit"]>[1]): void {
+      this.turn.submit(text, attachments);
    }
 
    /* A dismissed notice: a ringing alarm's close silences it at DAWN (alarms-feed.ts). */
@@ -3993,12 +2841,8 @@ export class DawnIngest implements Ingest {
       loop and send the matching scheduler_action to DAWN (snooze re-fires it later; dismiss
       ends it). Only fires for a tracked ringing alarm; other notices have no action buttons. */
    noticeAction(id: string, action: string, value?: string): void {
-      /* A failed forget's Retry: a deliberate click on the card, re-sending the SAME forget
-         the user already confirmed. Dismiss just closes the card (the layer removed it). */
       if (id === FORGET_NOTICE_ID) {
-         const retryId = this.forgetRetryId;
-         this.forgetRetryId = 0;
-         if (action === "retry" && retryId > 0) this.forgetConversationMemories(retryId);
+         this.forgetLearned.onNoticeAction(action);
          return;
       }
       if (id === PHONE_NOTICE_ID) {
@@ -4019,7 +2863,7 @@ export class DawnIngest implements Ingest {
    /* Register a callback fired at a wake-word match (the always-on VAD entering "recording"),
       so the ambient-standby screensaver can wake on a real voice match. Read-only observer. */
    onVoiceWake(cb: () => void): void {
-      this.voiceWake = cb;
+      this.voiceInput.onVoiceWake(cb);
    }
 
    /* "Alarm sounds" preference (the System-menu toggle): gates the client chime + ringing
@@ -4066,7 +2910,7 @@ export class DawnIngest implements Ingest {
       this.wantConnected = false;
       window.clearTimeout(this.loginWatchTimer);
       this.musicFeed.dropHeld(); // nothing left to show it on
-      this.endStop();
+      this.turn.endStop();
       window.clearTimeout(this.wsReconnectTimer); // cancel any pending auto-reconnect
       this.wsFails = 0;
       this.stopMetrics();
@@ -4075,13 +2919,8 @@ export class DawnIngest implements Ingest {
       this.alarmsFeed.linkDown();
       this.phone.reset();
       this.tts?.stop();
-      window.clearTimeout(this.micMuteCooldown);
-      this.micMuteCooldown = 0;
-      this.dawnSpeaking = false;
-      /* Drop any in-flight utterance: the server's accumulated audio dies with the
-         connection, so there is nothing to salvage. Reset the button to idle. */
-      this.mic.stop();
-      this.emitMicState("idle");
+      this.turn.dawnSpeaking = false;
+      this.voiceInput.stop();
       this.conversationListFeed.cancelRefresh(); // no live picker refresh should fire post-teardown
       this.ws?.close();
       this.ws = null;
@@ -4119,17 +2958,12 @@ export class DawnIngest implements Ingest {
       this.disconnect();
       this.prefs.dispose();
       window.clearTimeout(this.wsStableTimer);
-      /* The forget-learned timers: busy re-asks of the count and the forget's no-reply timeout. */
-      for (const t of this.learnedRetryTimers) window.clearTimeout(t);
-      this.learnedRetryTimers.clear();
-      this.learnedRetries.clear();
-      window.clearTimeout(this.forgetTimer);
-      this.forgetTimer = 0;
+      this.forgetLearned.dispose();
+      this.loginExpiry.dispose();
       this.libraryFeed.dispose();
       this.tts?.dispose();
       this.musicFeed.dispose();
-      this.mic.dispose();
-      this.ding.dispose();
+      this.voiceInput.dispose();
       this.phone.dispose();
       this.email.dispose();
       this.alarmChime.dispose();
@@ -4204,7 +3038,7 @@ export class DawnIngest implements Ingest {
       /* Link down: an unechoed turn's fate can't be learned now; stop holding drafts for them. Not on
          "stale" (one missed heartbeat): the socket is still open and refusals still arrive. */
       if (status !== "connected" && status !== "stale" && this.sinks)
-         this.sinks.conversation.releaseTurns(this.keptWait?.ref);
+         this.sinks.conversation.releaseTurns(this.turn.keptWait?.ref);
       if (status !== "connected") this.settlePrivateCreate(false); // a pending private create can't complete now
       this.status(status, detail);
    }
@@ -4293,7 +3127,7 @@ export class DawnIngest implements Ingest {
       if (!OPTIONAL_PREFIXES.some((p) => requestType.startsWith(p))) {
          if (requestType === "text") {
             /* A typed turn that never ran: its draft comes back (UNKNOWN_TYPE names no client_ref). */
-            this.dropTypedEcho(this.sinks.conversation.rejectTurn("newest", false));
+            this.turn.dropTypedEcho(this.sinks.conversation.rejectTurn("newest", false));
             this.sinks.conversation.noteRefusal(
                "Message not sent: this DAWN doesn't accept it (it may be older than this Aurora)."
             );
@@ -4332,19 +3166,6 @@ export class DawnIngest implements Ingest {
       guarded so a frame that arrives after a drop is dropped, not thrown. */
    private sendBinary(bytes: Uint8Array<ArrayBuffer>): void {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(bytes);
-   }
-
-   /* One mic capture chunk -> an AUDIO_IN frame ([0x01][payload]). Voice input is a
-      deliberate, user-initiated write, in the same sanctioned class as chat submit. */
-   private sendAudioIn(payload: Uint8Array): void {
-      /* Hold audio until the session is confirmed: Opus shipped before use_opus is set on
-         the (re)connection would be decoded as PCM. In practice a hold is always long
-         after `session`, so this only guards the reconnect-mid-utterance edge. */
-      if (!this.capsSynced) return;
-      const frame = new Uint8Array(1 + payload.byteLength);
-      frame[0] = BIN_AUDIO_IN;
-      frame.set(payload, 1);
-      this.sendBinary(frame);
    }
 
    private stopMetrics(): void {
@@ -4388,60 +3209,5 @@ export class DawnIngest implements Ingest {
          hold: opts.hold,
          open: opts.open
       });
-   }
-
-   /* Persist a turn to the DB. DAWN keeps webui text turns in memory only - the
-      client owns the user turn and the final answer rows (webui_history.c message-
-      ownership map); without this our conversations never survive a reconnect. */
-   /* A user turn from the server. In Phase 0 it arrives BOTH as the transcript echo AND as the
-      message_appended fan-out, in an unspecified order, so dedup order-independently on message
-      id: already in the transcript -> skip (the other frame handled it); matches a locally-typed
-      echo -> it's our own optimistic bubble, so just record its id (so the other frame dedups)
-      and consume the echo; otherwise -> a spoken turn or another viewer's turn, rendered as a
-      user bubble (unless a history replay, which loadHistory owns).
-      INVARIANT (DAWN contract): when a user turn produces TWO frames (transcript echo +
-      message_appended fan-out) they MUST carry the SAME POSITIVE message_id. The first frame
-      consumes the text-based typedEcho, so the second can only dedup via hasMessage(messageId) -
-      a 0/absent id on either would double the user's own message. DAWN guards the fan-out on
-      message_id > 0 on BOTH the text and voice paths (verified), so a save-failure/id-0 turn
-      emits only the echo (single frame - the splice handles it), never a doubling second frame. */
-   private handleIncomingUser(
-      text: string,
-      messageId: number,
-      replay: boolean,
-      ref?: string,
-      email?: EmailRef
-   ): void {
-      if (this.sinks.conversation.hasMessage(messageId)) return;
-      /* turn_refs: our own echo names its turn, so dedup by the ref (a structured-attachments
-         turn's echo carries server-built text that can't match what we showed). */
-      if (ref !== undefined) {
-         const i = this.typedEchoes.findIndex((e) => e.ref === ref);
-         if (i >= 0) {
-            this.typedEchoes.splice(i, 1);
-            this.sinks.conversation.noteMessageId(messageId);
-            return;
-         }
-      }
-      /* An image-only turn's own echo has empty text (image_only_turns): it can only be ours (the
-         local bubble already shows the attached images), so adopt its id and draw nothing. */
-      if (!text) {
-         const i = this.typedEchoes.findIndex((e) => e.text === "");
-         if (i >= 0) {
-            this.typedEchoes.splice(i, 1);
-            this.sinks.conversation.noteMessageId(messageId);
-         }
-         return;
-      }
-      const now = performance.now();
-      const echoIdx = this.typedEchoes.findIndex(
-         (e) => e.text === text && now - e.at < TYPED_ECHO_TTL_MS
-      );
-      if (echoIdx >= 0) {
-         this.typedEchoes.splice(echoIdx, 1);
-         this.sinks.conversation.noteMessageId(messageId);
-         return;
-      }
-      if (!replay) this.sinks.conversation.showUser(text, messageId, email);
    }
 }

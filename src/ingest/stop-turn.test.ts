@@ -66,7 +66,7 @@ function client(features: string[] = ["turn_wait"], convId = 7) {
 
 /* What the socket's close does for a waiting turn (dawn-ws.ts onclose, then the link status). */
 function linkDown(c: ReturnType<typeof client>): void {
-   c.ing.setTurnWait(null, true);
+   c.ing.turn.setTurnWait(null, true);
    (DawnIngest.prototype as any).emit.call(c.ing, "disconnected");
 }
 

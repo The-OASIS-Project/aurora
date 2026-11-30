@@ -297,7 +297,7 @@ describe("the Learned list over the wire", () => {
          showUser: (_t: string, id: number) => shown.push(id),
          setMemoryMarks: () => {}
       });
-      c.ing.typedEchoes.push({ text: "lights on", at: performance.now(), ref: "1" });
+      c.ing.turn.typedEchoes.push({ text: "lights on", at: performance.now(), ref: "1" });
       c.frame("transcript", { role: "user", text: "lights on", message_id: 14, client_ref: "1" });
       /* A spoken turn with the same words a moment later (another viewer's, or the voice path). */
       c.frame("transcript", { role: "user", text: "lights on", message_id: 20 });
