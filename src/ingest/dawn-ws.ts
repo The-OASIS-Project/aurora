@@ -132,6 +132,11 @@ const OPTIONAL_PREFIXES = [
    we have seen at least one pong, so an older DAWN that ignores `ping` degrades to the old
    onclose-only behavior instead of a false-dead reconnect loop. */
 const PING_IDLE_MS = 8000; // only ping after this much inbound silence (active traffic already proves life)
+/* But ping at least this often, whatever the traffic: DAWN moves an "always on" login's end on only
+   when it answers a ping, and the pong brings the login's current end (another tab's use may have
+   moved it). A link that's never quiet for PING_IDLE_MS (a Watches panel's readings every second)
+   would otherwise never ping. A ping isn't use, so it never extends any other login. */
+const PING_MAX_GAP_MS = 60 * 60 * 1000;
 const PING_INTERVAL_MS = 10000; // heartbeat tick cadence (well under DAWN's 1800s idle expiry)
 const PONG_TIMEOUT_MS = 6000; // a ping unanswered this long counts as one miss
 const MAX_MISSED_PONGS = 2; // consecutive misses -> the link is dead, force a reconnect
@@ -223,6 +228,7 @@ export class DawnIngest implements Ingest {
    private lastInboundAt = 0; // performance.now() of the last received frame, any type
    private pingSeq = 0; // increments per ping
    private pendingPingSeq = 0; // seq of an outstanding ping (0 = none in flight)
+   private lastPingAt = 0; // performance.now() of the last ping sent
    private missedPongs = 0; // consecutive unanswered pings, once pong is known-supported
    private pongSupported = false; // DAWN answered a ping at least once (the watchdog's feature gate)
    private unsupportedProbes = 0; // unanswered pings before any pong (an older DAWN that ignores ping)
@@ -1035,7 +1041,8 @@ export class DawnIngest implements Ingest {
       if (
          this.missedPongs === 0 &&
          !recovering &&
-         performance.now() - this.lastInboundAt < PING_IDLE_MS
+         performance.now() - this.lastInboundAt < PING_IDLE_MS &&
+         performance.now() - this.lastPingAt < PING_MAX_GAP_MS
       )
          return;
       this.sendPing();
@@ -1044,6 +1051,7 @@ export class DawnIngest implements Ingest {
    private sendPing(): void {
       if (this.ws?.readyState !== WebSocket.OPEN) return;
       this.pendingPingSeq = ++this.pingSeq;
+      this.lastPingAt = performance.now();
       this.send({ type: "ping", payload: { seq: this.pendingPingSeq } });
       window.clearTimeout(this.pongTimer);
       this.pongTimer = window.setTimeout(
