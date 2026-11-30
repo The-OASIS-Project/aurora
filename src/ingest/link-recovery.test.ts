@@ -149,7 +149,7 @@ describe("SERVICE_UNAVAILABLE", () => {
             setThinking: () => {}
          }
       };
-      t.ing.dropTypedEchoRef = () => {};
+      t.ing.turn.dropTypedEchoRef = () => {};
       t.ing.onFrame(
          JSON.stringify({
             type: "error",
