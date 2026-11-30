@@ -26,6 +26,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
 import { PALETTE } from "../design/tokens.ts";
+import type { CoreState } from "./memory-core.ts";
 
 /* One gimbal gauge: a comet-trail arc on a fixed tilt that spins about its normal.
    The trail (arcMat, a gradient shader) and the bright orbiting head (headMat, a solid
@@ -62,7 +63,7 @@ const BAR_AMP_H = 0.42;
 
 /* The reactor's conversation state (matches DAWN's state machine). Drives which
    elements are active, so the reactor always shows what DAWN is doing now. */
-export type ReactorState = "idle" | "listening" | "thinking" | "speaking" | "error";
+export type ReactorState = CoreState;
 
 /* What the composition root drives: the Anchor, or reactor.ts's stand-in when the browser has no
    WebGL2. */

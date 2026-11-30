@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import { ContextGauge, SEGMENTS, SegmentKind } from "./context-gauge.ts";
+
+/* The context window gauge: DAWN's reading, this turn's recalled memories and the reply, in
+   order from 12 o'clock; only the track when there's no reading. */
+
+const kinds = (g: ContextGauge): number[] => {
+   const out = new Uint8Array(SEGMENTS);
+   g.segments(out);
+   return [...out];
+};
+const count = (k: number[], kind: number): number => k.filter((x) => x === kind).length;
+
+describe("the context gauge", () => {
+   it("shows only the track with no reading (0 of 0, or nothing yet)", () => {
+      const g = new ContextGauge();
+      expect(g.total()).toBeNull();
+      expect(count(kinds(g), SegmentKind.Unused)).toBe(SEGMENTS);
+      g.setReading(0, 0);
+      expect(g.total()).toBeNull();
+   });
+
+   it("rises from rest, through recall, to the end of the reply", () => {
+      const g = new ContextGauge();
+      g.setReading(40_000, 200_000); // 20% at rest
+      const rest = g.total()!;
+      g.startTurn();
+      g.setRecalled(12, 6_000); // DAWN's estimate: 3%
+      const thinking = g.total()!;
+      g.setReply(0.01);
+      const early = g.total()!;
+      g.setReply(0.04);
+      const end = g.total()!;
+      expect(rest).toBeCloseTo(0.2);
+      expect(thinking).toBeCloseTo(0.23);
+      expect(early).toBeGreaterThan(thinking);
+      expect(end).toBeGreaterThan(early);
+   });
+
+   it("sizes the recall slice by item count when DAWN sends no estimate", () => {
+      const g = new ContextGauge();
+      g.setReading(20_000, 100_000);
+      g.startTurn();
+      g.setRecalled(10);
+      expect(g.total()).toBeCloseTo(0.2 + 10 * 0.011);
+   });
+
+   it("draws conversation, recalled, cited and reply in order, cited inside the recall slice", () => {
+      const g = new ContextGauge();
+      g.setReading(30_000, 100_000);
+      g.startTurn();
+      g.setRecalled(0, 12_000);
+      g.setCited(1, 4); // a quarter of the recall slice
+      g.setReply(0.06);
+      const k = kinds(g);
+      const order = k.filter((x, i) => i === 0 || x !== k[i - 1]);
+      expect(order).toEqual([
+         SegmentKind.Conversation,
+         SegmentKind.Recalled,
+         SegmentKind.Cited,
+         SegmentKind.Reply,
+         SegmentKind.Unused
+      ]);
+      expect(Math.abs(count(k, SegmentKind.Cited) - SEGMENTS * 0.03)).toBeLessThanOrEqual(1);
+   });
+
+   it("carves this turn's parts out of DAWN's reading once it includes them", () => {
+      const g = new ContextGauge();
+      g.setReading(30_000, 100_000);
+      g.startTurn();
+      g.setRecalled(0, 10_000);
+      g.setReply(0.05);
+      expect(g.total()).toBeCloseTo(0.45);
+      g.setReading(46_000, 100_000); // DAWN reads again after the turn
+      expect(g.total()).toBeCloseTo(0.46);
+      const k = kinds(g);
+      expect(count(k, SegmentKind.Conversation)).toBe(Math.round(SEGMENTS * 0.31));
+   });
+
+   it("settles on DAWN's reading once it comes, even below the turn's estimate", () => {
+      const g = new ContextGauge();
+      g.startTurn(); // a new chat: nothing read yet
+      g.setRecalled(5);
+      g.setReply(0.01);
+      expect(g.total()).toBeNull();
+      g.setReading(8_000, 200_000); // the turn's reading
+      expect(g.total()).toBeCloseTo(0.04);
+      /* A turn that compacted: the reading drops. */
+      const h = new ContextGauge();
+      h.setReading(160_000, 200_000);
+      h.startTurn();
+      h.setRecalled(0, 2_000);
+      h.setReply(0.01);
+      h.setReading(40_000, 200_000);
+      expect(h.total()).toBeCloseTo(0.2);
+   });
+
+   it("never fills past the whole window", () => {
+      const g = new ContextGauge();
+      g.setReading(95_000, 100_000);
+      g.startTurn();
+      g.setRecalled(40);
+      g.setReply(0.2);
+      expect(g.total()).toBe(1);
+      expect(count(kinds(g), SegmentKind.Unused)).toBe(0);
+   });
+});

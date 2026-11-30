@@ -52,6 +52,13 @@ export interface Palette {
    cool: string;
    coolGlow: string;
 
+   /* The reactor's memory core: its one core color (a warm, muted yellow), from which the
+      reactor computes its other shades (src/anchor/core-palette.ts), and the white that marks a
+      memory recalled into context. Inside the reactor only; not mirrored to CSS. Cited memories
+      use warnGlow, errors alert, whatever the core color is. */
+   reactorCore: string;
+   recalled: string;
+
    /* Text: low-luminance off-white with a faint teal cast, so it belongs to the
       same light as the accent rather than sitting on top as plain white. The
       three tiers stay above the contrast floor on pure black: `faint` is the
@@ -96,6 +103,9 @@ export const PALETTE: Palette = {
 
    cool: "#2FB4D6",
    coolGlow: "#97D9EA",
+
+   reactorCore: "#C8AD55",
+   recalled: "#E8FFFB",
 
    text: "#CAD7D5",
    textDim: "#8AA09C",
