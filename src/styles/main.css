@@ -554,6 +554,11 @@ body.engaged #docks {
    border-radius: 50%;
    background: var(--accent);
 }
+/* A slider whose track is drawn (the Core Color spectrum): taller, so the colours read. */
+.menu-slider-track {
+   height: 6px;
+   border-radius: 3px;
+}
 .menu-slider:focus-visible {
    outline: 2px solid var(--accent);
    outline-offset: 3px;

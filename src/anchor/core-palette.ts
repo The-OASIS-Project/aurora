@@ -74,6 +74,23 @@ export const FIXED = {
    frame: hexToRgb(PALETTE.accentSoft) // the outer instrument frame stays teal
 } as const;
 
+/* The core colour is chosen by hue (the Display menu's Core Color bar), at the default colour's
+   saturation and lightness. The hues offered keep every derived shade at least ALERT_CLEARANCE
+   degrees from the alert red, which means an error: the voice ring drifts from 10 below to 30
+   above the core hue, and relations sit 28 above it. */
+const ALERT_CLEARANCE = 25;
+const ALERT_HUE = rgbToHsl(FIXED.alert)[0];
+export const CORE_HUE_MIN = Math.ceil(ALERT_HUE + 10 + ALERT_CLEARANCE);
+export const CORE_HUE_MAX = Math.floor(ALERT_HUE + 360 - 30 - ALERT_CLEARANCE);
+const DEFAULT_HSL = rgbToHsl(hexToRgb(PALETTE.reactorCore));
+export const CORE_HUE_DEFAULT = Math.round(DEFAULT_HSL[0]);
+
+/* The core colour at a hue, as "#rrggbb". */
+export function coreColorAt(hue: number): string {
+   const c = hslToRgb(hue, DEFAULT_HSL[1], DEFAULT_HSL[2]);
+   return `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
+}
+
 /* The shades derived from one core colour (before any error tint). */
 export interface CoreShades {
    hsl: [number, number, number];

@@ -203,6 +203,18 @@ export class MemoryReactor implements ReactorCore {
       this.model.gauge.setReplyTokens(tokens);
    }
 
+   /* The core colour (sRGB hex): every derived shade, the quiet graph and the field grid follow it
+      at once; lit items take it from the next frame. */
+   setCoreColor(hex: string): void {
+      this.shades = coreShades(hex);
+      const g = this.graph;
+      if (g) {
+         for (let i = 0; i < this.baseSize.length; i++) this.quietNode(i, g.kind[i]);
+         for (let l = 0; l < this.linkHot.length; l++) this.quietLink(l, g.linkKind[l]);
+      }
+      if (this.gridLatitudes > 0) this.buildGrid(this.gridLatitudes);
+   }
+
    /* Design pixels to world units, and the text's device pixels per design pixel. */
    setScale(worldPerPx: number, devicePxPerPx: number): void {
       this.root.userData.unit = worldPerPx * CORE_SCALE;
@@ -624,10 +636,12 @@ export class MemoryReactor implements ReactorCore {
          const sp = this.project(g, i, R);
          const sx = sp[0];
          const sy = sp[1];
+         let size: number;
          if (k === NodeKind.Fact) {
             /* DAWN recalls facts, not whole entities, so a recalled or cited fact carries the
                light itself: a larger dot and a soft glow of its own. */
             const born = m.born[i];
+            size = 1.2 + glowAmt * 1.0 + (1 - born) * 3;
             const fc = mix(
                mix(this.cBody, this.cWhite, lit * 0.85, this.s1),
                this.cGold,
@@ -636,7 +650,7 @@ export class MemoryReactor implements ReactorCore {
             );
             this.nodes.style(
                i,
-               1.2 + glowAmt * 1.0 + (1 - born) * 3,
+               size,
                fc,
                (0.4 + lift * 0.6) * Math.max(0.3, born) * light,
                Own.Full
@@ -646,7 +660,7 @@ export class MemoryReactor implements ReactorCore {
                this.glows.add(sx, sy, 13, specColor(hc, 0.7 * glowAmt * light, this.lin));
             }
          } else {
-            const size = this.baseSize[i] + 0.6 + lit * 1.6 + heat * 3;
+            size = this.baseSize[i] + 0.6 + lit * 1.6 + heat * 3;
             const ec = mix(
                mix(this.cEntity, this.cWhite, lift, this.s1),
                this.cGold,
@@ -658,18 +672,19 @@ export class MemoryReactor implements ReactorCore {
                const hc = cite > lit * 0.6 ? this.cGold : this.cWhite;
                this.glows.add(sx, sy, 16, specColor(hc, 0.5 * glowAmt * light, this.lin));
             }
-            if (cite > 0.3) {
-               const rr = size + 4 + (1 - cite) * 6;
-               this.ringArcs(
-                  this.flat,
-                  sx,
-                  sy,
-                  rr,
-                  1,
-                  specColor(this.cGold, cite * 0.9 * light, this.lin),
-                  24
-               );
-            }
+         }
+         /* Anything the reply cited wears a gold ring (a reply cites only a few). */
+         if (cite > 0.3) {
+            const rr = size + 4 + (1 - cite) * 6;
+            this.ringArcs(
+               this.flat,
+               sx,
+               sy,
+               rr,
+               1,
+               specColor(this.cGold, cite * 0.9 * light, this.lin),
+               24
+            );
          }
          /* Its links light with it, except an entity raised only by its recalled facts (each
             fact lights its own line) and the user's own entity, whose thousands of lines would

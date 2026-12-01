@@ -27,6 +27,7 @@ const NO_REACTOR: Reactor = {
    onLiveChange: () => {},
    setStyle: () => {},
    setMemoryGraph: () => {},
+   setCoreColor: () => {},
    setRecall: () => {},
    setCitations: () => {},
    noteLearned: () => {},

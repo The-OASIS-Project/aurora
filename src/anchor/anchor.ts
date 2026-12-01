@@ -80,6 +80,8 @@ export interface Reactor {
    onLiveChange(listener: (live: boolean) => void): void;
    /* Which reactor to draw: the classic one, or the memory core. */
    setStyle(style: ReactorStyle): void;
+   /* The memory core's colour (sRGB hex, from core-palette.ts's coreColorAt). */
+   setCoreColor(hex: string): void;
    /* The memory graph the memory core draws (null: none yet). */
    setMemoryGraph(data: MemoryGraphData | null): void;
    /* What DAWN's turns do to memory, for the memory core while it shows: this turn's recall, the
@@ -121,6 +123,7 @@ export class Anchor implements Reactor {
    /* Design pixels (the 1280x880 design size) to world units, and to device pixels. */
    private worldPerPx = 0.009;
    private devicePxPerPx = 1;
+   private coreColor: string | null = null; // null: the core's default
    private reading: { current: number | undefined; max: number | undefined } = {
       current: undefined,
       max: undefined
@@ -378,6 +381,7 @@ export class Anchor implements Reactor {
          if (!this.memory) {
             this.memory = new MemoryReactor(this.reducedMotion);
             this.memory.setScale(this.worldPerPx, this.devicePxPerPx);
+            if (this.coreColor) this.memory.setCoreColor(this.coreColor);
             if (this.memoryGraph) this.memory.setGraph(this.memoryGraph);
          }
          this.core = this.memory;
@@ -420,6 +424,11 @@ export class Anchor implements Reactor {
       );
       u.uFeather.value = CONVO_PANEL.blurPx * dpr;
       u.uActive.value = 1;
+   }
+
+   setCoreColor(hex: string): void {
+      this.coreColor = hex;
+      this.memory?.setCoreColor(hex);
    }
 
    /* DAWN's turns reach the memory core only while it shows; the context reading is kept, so the

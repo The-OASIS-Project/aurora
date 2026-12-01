@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+   CORE_HUE_DEFAULT,
+   CORE_HUE_MAX,
+   CORE_HUE_MIN,
    FIXED,
+   coreColorAt,
    coreShades,
    eqBandColor,
    hexToRgb,
+   hslToRgb,
    luminance,
    luminanceCap,
    rgbToHsl,
@@ -75,5 +80,34 @@ describe("the brightness cap behind a panel", () => {
 
    it("is none at all when the text can't reach the ratio even over black", () => {
       expect(luminanceCap(hexToRgb(PALETTE.textFaint), hexToRgb(PALETTE.groundRaise), 0.6)).toBe(0);
+   });
+});
+
+describe("the core colour bar", () => {
+   const hueGap = (a: number, b: number): number => {
+      const d = Math.abs((((a - b) % 360) + 360) % 360);
+      return Math.min(d, 360 - d);
+   };
+   const alertHue = rgbToHsl(FIXED.alert)[0];
+
+   it("offers only hues whose shades all stay clear of the alert red", () => {
+      for (let hue = CORE_HUE_MIN; hue <= CORE_HUE_MAX; hue++) {
+         const s = coreShades(coreColorAt(hue));
+         const [h, sat, l] = s.hsl;
+         /* The voice ring's two ends: eqBandColor drifts from 10 below to 30 above the core. */
+         const eqEnds = [h - 10, h + 30].map((e) =>
+            hslToRgb(e, Math.min(1, sat * 1.05), Math.min(0.68, l + 0.04))
+         );
+         for (const c of [s.body, s.entity, s.relation, s.field, ...eqEnds]) {
+            expect(hueGap(rgbToHsl(c)[0], alertHue), `core hue ${hue}`).toBeGreaterThanOrEqual(25);
+         }
+      }
+   });
+
+   it("starts at the default gold, and gives it back", () => {
+      expect(CORE_HUE_DEFAULT).toBeGreaterThanOrEqual(CORE_HUE_MIN);
+      const [r, g, b] = hexToRgb(coreColorAt(CORE_HUE_DEFAULT));
+      const [r0, g0, b0] = hexToRgb(PALETTE.reactorCore);
+      expect(Math.max(Math.abs(r - r0), Math.abs(g - g0), Math.abs(b - b0))).toBeLessThanOrEqual(2);
    });
 });
