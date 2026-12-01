@@ -19,9 +19,12 @@ export class ContextGauge {
    private usage: number | null = null; // DAWN's reading, 0 to 1, or unknown
    private max = 0; // the window's size in tokens, when known
    private base: number | null = null; // the reading when this turn started
-   private recalled = 0; // share of the window
+   /* This turn's parts, kept as counts so they're measured against the window as it is now (a
+      model switch changes its size). */
+   private recalledItems = 0;
+   private recalledTokens: number | undefined; // DAWN's estimate, when it sends one
    private citedShare = 0; // of the recalled slice
-   private reply = 0; // share of the window
+   private replyTokens = 0;
    /* DAWN has read again since the turn started: its reading includes this turn's parts. */
    private included = false;
 
@@ -38,31 +41,36 @@ export class ContextGauge {
    startTurn(): void {
       this.base = this.usage;
       this.included = false;
-      this.recalled = 0;
+      this.recalledItems = 0;
+      this.recalledTokens = undefined;
       this.citedShare = 0;
-      this.reply = 0;
+      this.replyTokens = 0;
    }
 
    /* This turn's recalled memories: DAWN's token estimate when it sends one, else by item count. */
    setRecalled(items: number, memoryTokens?: number): void {
-      this.recalled =
-         memoryTokens !== undefined && this.max > 0
-            ? clamp01(memoryTokens / this.max)
-            : clamp01(items * PER_ITEM);
+      this.recalledItems = items;
+      this.recalledTokens = memoryTokens;
+   }
+
+   private get recalled(): number {
+      return this.recalledTokens !== undefined && this.max > 0
+         ? clamp01(this.recalledTokens / this.max)
+         : clamp01(this.recalledItems * PER_ITEM);
+   }
+
+   /* The reply so far, as a share of the window (none until the window's size is known). */
+   private get reply(): number {
+      return this.max > 0 ? clamp01(this.replyTokens / this.max) : 0;
    }
 
    setCited(cited: number, recalled: number): void {
       this.citedShare = recalled > 0 ? clamp01(cited / recalled) : 0;
    }
 
-   /* The reply so far, as a share of the window (its streamed text's tokens over the window). */
-   setReply(share: number): void {
-      this.reply = clamp01(share);
-   }
-
-   /* The reply so far in tokens (none counted until the window's size is known). */
+   /* The reply so far, in tokens (its streamed text's). */
    setReplyTokens(tokens: number): void {
-      this.setReply(this.max > 0 ? tokens / this.max : 0);
+      this.replyTokens = Math.max(0, tokens);
    }
 
    /* The whole fill, 0 to 1, or null when there's no reading. */

@@ -368,6 +368,9 @@ export class Turn {
                   arrives (which handles the TTS-tail timing). */
                this.replyEnded = true;
                this.liveStreamId = 0;
+               /* The next turn's reply counts from nothing, even when no idle follows (a job's
+                  re-engagement); the gauge keeps this one's slice until then. */
+               this.replyChars = 0;
                if (!this.dawnSpeaking && !this.tts.isSpeaking()) {
                   this.lastState = "idle";
                   /* resetTurnConv stays until the reset turn's own idle (applyState clears it):

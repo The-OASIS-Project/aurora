@@ -695,9 +695,9 @@ export class MemoryReactor implements ReactorCore {
          for (let t = 0; t < touching.length; t++) this.hotLink(g, touching[t], R, mt, light);
       }
       this.prevHotCount = n;
-      /* A relation lit by itself (injected as a relation), even if neither end is hot. */
+      /* A relation lit or cited by itself (injected as a relation), even if neither end is hot. */
       for (let l = 0; l < m.edgeLit.length; l++) {
-         if (m.edgeLit[l] > 0.04) this.hotLink(g, l, R, mt, light);
+         if (m.edgeLit[l] > 0.04 || m.edgeCite[l] > 0.04) this.hotLink(g, l, R, mt, light);
       }
       this.nodes.commitState();
       this.links.commitStyle();

@@ -269,6 +269,7 @@ function sliderRow(s: MenuSlider): HTMLElement {
    const range = document.createElement("input");
    range.type = "range";
    range.className = s.track ? "menu-slider menu-slider-track" : "menu-slider";
+   range.setAttribute("aria-label", s.label);
    if (s.track) range.style.background = s.track;
    range.min = "0";
    range.max = String(s.steps.length - 1);

@@ -27,9 +27,9 @@ describe("the context gauge", () => {
       g.startTurn();
       g.setRecalled(12, 6_000); // DAWN's estimate: 3%
       const thinking = g.total()!;
-      g.setReply(0.01);
+      g.setReplyTokens(2_000);
       const early = g.total()!;
-      g.setReply(0.04);
+      g.setReplyTokens(8_000);
       const end = g.total()!;
       expect(rest).toBeCloseTo(0.2);
       expect(thinking).toBeCloseTo(0.23);
@@ -51,7 +51,7 @@ describe("the context gauge", () => {
       g.startTurn();
       g.setRecalled(0, 12_000);
       g.setCited(1, 4); // a quarter of the recall slice
-      g.setReply(0.06);
+      g.setReplyTokens(6_000);
       const k = kinds(g);
       const order = k.filter((x, i) => i === 0 || x !== k[i - 1]);
       expect(order).toEqual([
@@ -69,7 +69,7 @@ describe("the context gauge", () => {
       g.setReading(30_000, 100_000);
       g.startTurn();
       g.setRecalled(0, 10_000);
-      g.setReply(0.05);
+      g.setReplyTokens(5_000);
       expect(g.total()).toBeCloseTo(0.45);
       g.setReading(46_000, 100_000); // DAWN reads again after the turn
       expect(g.total()).toBeCloseTo(0.46);
@@ -81,7 +81,7 @@ describe("the context gauge", () => {
       const g = new ContextGauge();
       g.startTurn(); // a new chat: nothing read yet
       g.setRecalled(5);
-      g.setReply(0.01);
+      g.setReplyTokens(2_000);
       expect(g.total()).toBeNull();
       g.setReading(8_000, 200_000); // the turn's reading
       expect(g.total()).toBeCloseTo(0.04);
@@ -90,7 +90,7 @@ describe("the context gauge", () => {
       h.setReading(160_000, 200_000);
       h.startTurn();
       h.setRecalled(0, 2_000);
-      h.setReply(0.01);
+      h.setReplyTokens(2_000);
       h.setReading(40_000, 200_000);
       expect(h.total()).toBeCloseTo(0.2);
    });
@@ -100,7 +100,7 @@ describe("the context gauge", () => {
       g.setReading(95_000, 100_000);
       g.startTurn();
       g.setRecalled(40);
-      g.setReply(0.2);
+      g.setReplyTokens(20_000);
       expect(g.total()).toBe(1);
       expect(count(kinds(g), SegmentKind.Unused)).toBe(0);
    });
@@ -115,5 +115,19 @@ describe("the reply counted in tokens", () => {
       expect(g.total()).toBeCloseTo(0.2);
       g.setReplyTokens(4_000);
       expect(g.total()).toBeCloseTo(0.22);
+   });
+});
+
+describe("a model with another window size", () => {
+   it("measures the turn's parts against the window as it is now", () => {
+      const g = new ContextGauge();
+      g.setReading(30_000, 100_000);
+      g.startTurn();
+      g.setRecalled(10, 10_000);
+      g.setReplyTokens(5_000);
+      g.setReading(60_000, 200_000); // a model with twice the window
+      const k = kinds(g);
+      expect(count(k, SegmentKind.Recalled)).toBe(6); // 5% of 120
+      expect(count(k, SegmentKind.Reply)).toBe(3); // 2.5%
    });
 });
