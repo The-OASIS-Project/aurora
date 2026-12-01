@@ -64,7 +64,7 @@ import type { ModelControl } from "../model/model.ts";
 import { str } from "./wire.ts";
 import { MemoryFeed } from "./memory-feed.ts";
 import { MemoryGraphFeed } from "./memory-graph-feed.ts";
-import { parseRecall } from "./memory-graph-wire.ts";
+import { parseContextItems, parseRecall } from "./memory-graph-wire.ts";
 import { HAFeed } from "./ha-feed.ts";
 import { WatchesFeed } from "./watches-feed.ts";
 import { StocksFeed } from "./stocks-feed.ts";
@@ -222,6 +222,7 @@ export class DawnIngest implements Ingest {
    private sessionId: number | undefined;
    private superseded = false; // another tab took over (WS close 4001); we backed off, awaiting a reclaim() gesture
    private reclaiming = false; // this reconnect is a reclaim() takeover -> full reload so the display catches up
+   private reanchorAtConfig = false; // a re-anchor owed, chosen once the config frame says the flags
    private reanchoring = false; // a reconnect re-anchor in flight (restore server active-conv, do NOT re-render the transcript)
    private reanchorVerbSupported = false; // DAWN answered set_active_conversation at least once (skip the fallback after)
    private reanchorFallbackTimer = 0; // no response -> fall back to the load_conversation re-anchor (older DAWN)
@@ -782,6 +783,7 @@ export class DawnIngest implements Ingest {
 
    private openSocket(): void {
       this.serverFeatures = null; // re-learned from this connection's config (a different build may answer)
+      this.reanchorAtConfig = false;
       this.configSeen = false;
       this.emit("connecting");
       const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -1414,7 +1416,8 @@ export class DawnIngest implements Ingest {
                    conversation (images included). Do a full load_conversation, which rebuilds
                    the server-side session history (webui_restore_conversation_context).
                  - true / absent (older DAWN) -> we reconnected to our OWN session, history
-                   intact, so the lightweight re-anchor is correct.
+                   intact, so the lightweight re-anchor is correct; with context_items, a reload
+                   instead (chosen at the config frame), so the carried set is read again.
                reanchoring suppresses the transcript re-render either way (we already show it).
                EXCEPT a reclaim (takeover): the other tab may have advanced this conversation
                while we were backed off, so do a FULL load_conversation with reanchoring LEFT
@@ -1446,7 +1449,9 @@ export class DawnIngest implements Ingest {
                         payload: { conversation_id: this.convId }
                      });
                   } else {
-                     this.reanchorActiveConversation();
+                     /* Which re-anchor depends on this DAWN's flags, which its config frame (next
+                        in the same batch) brings. */
+                     this.reanchorAtConfig = true;
                   }
                }
             }
@@ -1481,6 +1486,20 @@ export class DawnIngest implements Ingest {
                changed while away comes from a fresh first page. */
             this.memoryFeed.configured();
             this.memoryGraphFeed.configured(); // the reactor's memory core, on a DAWN that has it
+            if (this.reanchorAtConfig) {
+               this.reanchorAtConfig = false;
+               /* With context_items the reload runs on every reconnect: DAWN doesn't re-send a
+                  change to what the conversation carries that was missed while disconnected, and
+                  only load_conversation_response carries the set. It costs the message list on
+                  each reconnect; if that proves heavy, ask DAWN to add context_items to
+                  set_active_conversation_response and go back to the re-anchor here. */
+               if (this.hasFeature("context_items"))
+                  this.send({
+                     type: "load_conversation",
+                     payload: { conversation_id: this.convId }
+                  });
+               else this.reanchorActiveConversation();
+            }
             /* On-connect config. Advertises the dedicated music-stream server as of
                signal-map §9.1c: skip the socket entirely when music is disabled, else
                open it now with the token `session` just stored. Older servers omit
@@ -1808,6 +1827,7 @@ export class DawnIngest implements Ingest {
             if (this.convId > 0) this.turn.resetTurnConv = this.convId;
             this.convId = 0;
             this.showConversation(0, true);
+            this.sinks.reactor.setCarried([]); // the reset empties what the context carries
             this.setActiveTitle(""); // fresh chat -> HUD shows "New conversation"
             localStorage.removeItem(CONV_KEY); // context was reset; the next message opens a fresh one
             this.sinks.conversationList.setActive(0);
@@ -2090,12 +2110,26 @@ export class DawnIngest implements Ingest {
                   count: Number(r.count ?? 0)
                }))
             });
-            /* The reactor lights the same items in its memory core. */
+            /* The reactor lights the same items in its memory core, and what the conversation now
+               carries (only on a turn this session ran: another tab's has no context_items). */
             const memTokens = root.memory_tokens;
             this.sinks.reactor.setRecall(
                parseRecall(items),
                typeof memTokens === "number" && memTokens >= 0 ? memTokens : undefined
             );
+            const carried = parseContextItems(root.context_items);
+            if (carried) this.sinks.reactor.setCarried(carried);
+            break;
+         }
+
+         case "context_items_changed": {
+            /* What the conversation carries changed without a turn (a forget, a compaction).
+               Fields at the root, and not gated by conversation: only the one on screen counts. */
+            const root = msg as Record<string, unknown>;
+            const carried = parseContextItems(root.context_items);
+            const conv = Number(root.conversation_id ?? 0);
+            if (carried && conv > 0 && conv === this.drawnConvId)
+               this.sinks.reactor.setCarried(carried);
             break;
          }
 
@@ -2278,6 +2312,12 @@ export class DawnIngest implements Ingest {
       return this.memoryFeed.listMemoryBatches(before);
    }
 
+   /* The loaded conversation's carried memories (DAWN's context_items); absent: keep what's known. */
+   private applyLoadedCarried(p: Record<string, unknown>): void {
+      const carried = parseContextItems(p.context_items);
+      if (carried) this.sinks.reactor.setCarried(carried);
+   }
+
    /* The transcript on screen is now this conversation's: its memory marks follow it. */
    private showConversation(id: number, keepRecall = false): void {
       /* The memory core lets go of what a conversation recalled and cited once another is shown
@@ -2286,6 +2326,7 @@ export class DawnIngest implements Ingest {
       if (!keepRecall) {
          if (id !== this.recallFrom && this.recallFrom !== 0) {
             this.sinks.reactor.conversationChanged();
+            this.sinks.reactor.setCarried([]); // the next load (if any) sets the new one's
             if (id === 0) this.sinks.reactor.setContextReading(undefined, undefined);
          }
          this.recallFrom = id;
@@ -2596,6 +2637,7 @@ export class DawnIngest implements Ingest {
          this.reanchoring = false;
          this.convId = cid;
          this.showConversation(cid);
+         this.applyLoadedCarried(p); // a reconnect's reload: the set may have changed meanwhile
          localStorage.setItem(CONV_KEY, String(cid));
          this.sinks.conversationList.setActive(cid);
          this.isPrivate = Boolean((p as { is_private?: boolean }).is_private);
@@ -2686,6 +2728,7 @@ export class DawnIngest implements Ingest {
       for (const rid of consumedIds) this.sinks.conversation.noteMessageId(rid);
       this.convId = cid; // authoritative confirm of the optimistic set in loadConversation()
       this.showConversation(cid); // after loadHistory drew the transcript the marks go in
+      this.applyLoadedCarried(p); // after showConversation, whose reset would clear it
       this.resumingStored = false; // a successful load ends any in-flight resume
       localStorage.setItem(CONV_KEY, String(cid)); // remember it for the next reload
       this.sinks.conversationList.setActive(cid);

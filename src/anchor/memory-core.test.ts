@@ -277,3 +277,65 @@ describe("another conversation opening", () => {
       expect(lit(c)).toEqual([]);
    });
 });
+
+describe("what the conversation carries", () => {
+   const facts = (g: MemoryGraph): string[] => g.ids.filter((id) => id.startsWith("fact:"));
+
+   it("is mapped once the graph arrives, and again through a new graph", () => {
+      const c = new MemoryCore(hashRandom("carry"));
+      const g = new MemoryGraph(standInGraphData(scaledShape(40)));
+      const id = facts(g)[3];
+      c.setCarried([id, "fact:99999999"]);
+      c.setGraph(g);
+      expect(c.carried[g.nodeOf(id)]).toBe(1);
+      const g2 = new MemoryGraph(standInGraphData(scaledShape(40)));
+      c.setGraph(g2);
+      expect(c.carried[g2.nodeOf(id)]).toBe(1);
+      expect([...c.carried].filter(Boolean).length).toBe(1); // the id the graph lacks is skipped
+   });
+
+   it("stays apart from recall: carried isn't lit, and a recalled one fades to the carried layer", () => {
+      const { c, g } = setup(scaledShape(40));
+      const [a, b] = facts(g);
+      c.setCarried([a, b]);
+      run(c, "thinking", 0.2);
+      c.setRecall([{ itemId: a, score: 0.9, state: "referenced" }]);
+      run(c, "thinking", 3);
+      expect(c.lit[g.nodeOf(a)]).toBeGreaterThan(0.4);
+      expect(c.lit[g.nodeOf(b)]).toBe(0);
+      run(c, "idle", 4);
+      expect(c.lit[g.nodeOf(a)]).toBeLessThan(0.05);
+      expect(c.carried[g.nodeOf(a)]).toBe(1);
+   });
+
+   it("weighs recall by state: left out not lit nor normalized, carried partway, wave only when fresh", () => {
+      const { c, g } = setup(scaledShape(40));
+      const [a, b, d] = facts(g);
+      run(c, "thinking", 0.2);
+      c.setRecall([
+         { itemId: a, score: 0.5, state: "new" },
+         { itemId: b, score: 0.5, state: "in_context" },
+         { itemId: d, score: 2, state: "left_out" }
+      ]);
+      expect(c.wave).toBe(0);
+      run(c, "thinking", 3, true);
+      expect(c.lit[g.nodeOf(a)]).toBeCloseTo(1, 1); // the left-out item didn't dim it
+      expect(c.lit[g.nodeOf(b)]).toBeCloseTo(0.6, 1);
+      expect(c.lit[g.nodeOf(d)]).toBe(0);
+      const { c: c2, g: g2 } = setup(scaledShape(40));
+      run(c2, "thinking", 0.2);
+      c2.setRecall([{ itemId: facts(g2)[0], score: 1, state: "referenced" }]);
+      expect(c2.wave).toBe(-1); // nothing sent this turn: no query wave
+   });
+
+   it("turns a carried memory gold when the reply cites it, though this turn didn't recall it", () => {
+      const { c, g } = setup(scaledShape(40));
+      const [a, b] = facts(g);
+      c.setCarried([b]);
+      run(c, "thinking", 0.2);
+      c.setRecall([{ itemId: a, score: 1 }]);
+      c.setCitations([b]);
+      run(c, "idle", 3, true);
+      expect(c.cite[g.nodeOf(b)]).toBeCloseTo(1, 1);
+   });
+});

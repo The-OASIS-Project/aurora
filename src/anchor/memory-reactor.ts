@@ -59,6 +59,10 @@ const BAND_ALPHA = new THREE.Vector3(0.22, 0.45, 0.8); // the graph's depth band
 const GRID_ALPHA = new THREE.Vector3(0.022, 0.05, 0.12); // the field grid, face-on to edge-on
 const RING_ARCS = 96; // a full circle drawn as this many arcs
 const MAX_LINKS = 40_000;
+/* A memory the conversation carries, at rest: about half of recall's brightness once the core's
+   intensity (about 0.55 at rest) scales it, and no glow. */
+const CARRIED_ALPHA = 0.8;
+const CARRIED_LINK_ALPHA = 0.3;
 const MAX_NODES = 12_000;
 
 export class MemoryReactor implements ReactorCore {
@@ -115,6 +119,7 @@ export class MemoryReactor implements ReactorCore {
    private hotLinks = new Int32Array(0);
    private hotLinkCount = 0;
    private graphR = GRAPH_RADIUS_PX; // this frame's graph radius (it breathes)
+   private styledCarried = -1; // the carried set the quiet style was drawn for
    private prevHot = new Int32Array(0);
    private prevHotCount = 0;
    private readonly rot = new THREE.Matrix3();
@@ -189,6 +194,9 @@ export class MemoryReactor implements ReactorCore {
    setCitations(itemIds: readonly string[]): void {
       this.model.setCitations(itemIds);
    }
+   setCarried(itemIds: readonly string[]): void {
+      this.model.setCarried(itemIds);
+   }
    noteLearned(items: readonly LearnedItem[]): void {
       this.model.noteLearned(items);
    }
@@ -207,12 +215,18 @@ export class MemoryReactor implements ReactorCore {
       at once; lit items take it from the next frame. */
    setCoreColor(hex: string): void {
       this.shades = coreShades(hex);
-      const g = this.graph;
-      if (g) {
-         for (let i = 0; i < this.baseSize.length; i++) this.quietNode(i, g.kind[i]);
-         for (let l = 0; l < this.linkHot.length; l++) this.quietLink(l, g.linkKind[l]);
-      }
+      this.restyleQuiet();
       if (this.gridLatitudes > 0) this.buildGrid(this.gridLatitudes);
+   }
+
+   /* Every node and link in its quiet style again (the colour or the carried set changed). This
+      frame's hot ones are drawn hot over it, as every frame. */
+   private restyleQuiet(): void {
+      const g = this.graph;
+      if (!g) return;
+      for (let i = 0; i < this.baseSize.length; i++) this.quietNode(i, g.kind[i]);
+      for (let l = 0; l < this.linkHot.length; l++) this.quietLink(l, g.linkKind[l]);
+      this.styledCarried = this.model.carriedVersion;
    }
 
    /* Design pixels to world units, and the text's device pixels per design pixel. */
@@ -538,6 +552,7 @@ export class MemoryReactor implements ReactorCore {
       }
       this.nodeLinks = touching.map((t) => Int32Array.from(t));
       this.links.commit(links);
+      this.styledCarried = this.model.carriedVersion; // the layout drew the carried set
       this.linkHot = new Uint8Array(links);
       this.hotLinks = new Int32Array(links);
       this.hotLinkCount = 0;
@@ -547,8 +562,14 @@ export class MemoryReactor implements ReactorCore {
       return k === NodeKind.Fact ? this.shades.body : this.shades.entity;
    }
 
-   /* A summary and a conversation link take the core's intensity but not the depth's alpha. */
+   /* A summary and a conversation link take the core's intensity but not the depth's alpha. A
+      memory the conversation carries is a soft white dot at any depth, with no glow. */
    private quietNode(i: number, k: number): void {
+      if (this.model.carried[i]) {
+         const size = k === NodeKind.Fact ? 1.6 : this.baseSize[i];
+         this.nodes.style(i, size, FIXED.recalled, CARRIED_ALPHA, Own.Intensity);
+         return;
+      }
       this.nodes.style(
          i,
          this.baseSize[i],
@@ -558,7 +579,20 @@ export class MemoryReactor implements ReactorCore {
       );
    }
 
+   /* A carried fact's line to its entity, and a carried relation, are faint white (no signal dot:
+      that's for recall). */
    private quietLink(l: number, k: number): void {
+      const g = this.graph;
+      const m = this.model;
+      if (
+         g &&
+         (k === LinkKind.Relation
+            ? m.edgeCarried[l]
+            : k === LinkKind.Tether && m.carried[g.linkA[l]]) // from its fact: an entity doesn't light all its lines
+      ) {
+         this.links.style(l, this.linkWidth[l], FIXED.recalled, CARRIED_LINK_ALPHA, Own.Intensity);
+         return;
+      }
       const c =
          k === LinkKind.Relation || k === LinkKind.Similar
             ? this.shades.relation
@@ -606,6 +640,7 @@ export class MemoryReactor implements ReactorCore {
       this.links.setLight(I, hue);
       this.nodes.setLight(I, hue);
       if (!g) return;
+      if (m.carriedVersion !== this.styledCarried) this.restyleQuiet();
 
       /* Last frame's hot nodes and their links go quiet again; this frame's are drawn hot. Only
          what changed is uploaded. */

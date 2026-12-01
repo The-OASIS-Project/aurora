@@ -5,6 +5,7 @@ import { setAppLogins } from "../util/dawn-app.ts";
 import { ANSWERED, FakeDawn, INTERACTIVE, type Delivery } from "../../tests/fake-dawn/fake-dawn.ts";
 import {
    CONVERSATION_ID,
+   CURRENT_FEATURES,
    SCENARIOS,
    TRANSCRIPT,
    USERNAME,
@@ -1393,20 +1394,30 @@ describe("the fake's sessions, keyed by token as in DAWN", () => {
    });
 
    it("the client: a session taken back re-anchors lightly, a new one restores in full", () => {
-      for (const reconnected of [true, false]) {
+      /* Its own session, on a DAWN without context_items: only the pointer is re-set. With it,
+         the conversation reloads to read what its context carries. A new session: in full. */
+      const without = {
+         ...SCENARIOS.signedIn,
+         features: CURRENT_FEATURES.filter((f) => f !== "context_items")
+      };
+      for (const [reconnected, scenario, light] of [
+         [true, without, true],
+         [true, SCENARIOS.signedIn, false],
+         [false, SCENARIOS.signedIn, false]
+      ] as const) {
          const c = client();
          c.ing.showConversation(CONVERSATION_ID); // its transcript on screen
          c.ing.convId = CONVERSATION_ID;
-         c.frame(
-            connectFrames(SCENARIOS.signedIn, {
-               token: "b2".repeat(16),
-               reconnected,
-               sessionId: 2
-            })[0]
-         );
+         const [session, config] = connectFrames(scenario, {
+            token: "b2".repeat(16),
+            reconnected,
+            sessionId: 2
+         });
+         c.frame(session);
+         c.frame(config);
          const types = c.sent.map((m) => m.type);
-         expect(types).toContain(reconnected ? "set_active_conversation" : "load_conversation");
-         expect(types).not.toContain(reconnected ? "load_conversation" : "set_active_conversation");
+         expect(types).toContain(light ? "set_active_conversation" : "load_conversation");
+         expect(types).not.toContain(light ? "load_conversation" : "set_active_conversation");
       }
    });
 

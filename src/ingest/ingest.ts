@@ -37,6 +37,8 @@ export interface ReactorSink {
    setMemoryGraph(data: MemoryGraphData | null): void;
    setRecall(items: readonly RecallItem[], memoryTokens?: number): void;
    setCitations(itemIds: readonly string[]): void;
+   /* Every memory the conversation's context holds (DAWN's context_items; [] = none). */
+   setCarried(itemIds: readonly string[]): void;
    noteLearned(items: readonly LearnedItem[]): void;
    setContextReading(current: number | undefined, max: number | undefined): void;
    conversationChanged(): void;

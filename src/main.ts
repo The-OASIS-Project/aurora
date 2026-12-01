@@ -938,6 +938,9 @@ const reactorSink: ReactorSink = {
    setCitations: (ids) => {
       if (!standIn) anchor.setCitations(ids);
    },
+   setCarried: (ids) => {
+      if (!standIn) anchor.setCarried(ids);
+   },
    noteLearned: (items) => {
       if (!standIn) anchor.noteLearned(items);
    },

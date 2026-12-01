@@ -30,6 +30,7 @@ const NO_REACTOR: Reactor = {
    setCoreColor: () => {},
    setRecall: () => {},
    setCitations: () => {},
+   setCarried: () => {},
    noteLearned: () => {},
    setContextReading: () => {},
    conversationChanged: () => {},

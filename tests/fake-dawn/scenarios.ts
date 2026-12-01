@@ -31,7 +31,8 @@ export const CURRENT_FEATURES = [
    "memory_batches",
    "turn_wait",
    "stopped_replies_saved",
-   "memory_graph"
+   "memory_graph",
+   "context_items"
 ];
 
 export interface Scenario {

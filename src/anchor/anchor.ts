@@ -89,6 +89,9 @@ export interface Reactor {
       opening, and the reply's size so far. */
    setRecall(items: readonly RecallItem[], memoryTokens?: number): void;
    setCitations(itemIds: readonly string[]): void;
+   /* Every memory the conversation's context holds (DAWN's context_items; [] = none). Kept, and
+      given to the memory core whether it shows or not: it's state, not an event. */
+   setCarried(itemIds: readonly string[]): void;
    noteLearned(items: readonly LearnedItem[]): void;
    setContextReading(current: number | undefined, max: number | undefined): void;
    conversationChanged(): void;
@@ -125,6 +128,7 @@ export class Anchor implements Reactor {
    private devicePxPerPx = 1;
    private coreColor: string | null = null; // null: the core's default
    private replyTokens = 0; // the reply so far (or the last one), replayed with the reading
+   private carried: readonly string[] = [];
    private reading: { current: number | undefined; max: number | undefined } = {
       current: undefined,
       max: undefined
@@ -383,6 +387,7 @@ export class Anchor implements Reactor {
             this.memory = new MemoryReactor(this.reducedMotion);
             this.memory.setScale(this.worldPerPx, this.devicePxPerPx);
             if (this.coreColor) this.memory.setCoreColor(this.coreColor);
+            this.memory.setCarried(this.carried);
             if (this.memoryGraph) this.memory.setGraph(this.memoryGraph);
          }
          this.core = this.memory;
@@ -443,6 +448,10 @@ export class Anchor implements Reactor {
    }
    setCitations(itemIds: readonly string[]): void {
       this.shownMemory?.setCitations(itemIds);
+   }
+   setCarried(itemIds: readonly string[]): void {
+      this.carried = [...itemIds];
+      this.memory?.setCarried(this.carried);
    }
    noteLearned(items: readonly LearnedItem[]): void {
       this.shownMemory?.noteLearned(items);
