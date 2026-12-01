@@ -30,6 +30,8 @@ export interface MenuToggle {
    label: string;
    get: () => boolean;
    toggle: () => void;
+   /* Shown only while this says so (checked each time the menu opens). */
+   available?: () => boolean;
 }
 
 /* A stepped slider setting (Display menu): a discrete ladder of values with a live
@@ -105,11 +107,13 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
    );
    const display = displayMenu(
       () =>
-         opts.displayToggles.map((t) => ({
-            label: t.label,
-            checked: t.get(),
-            onChange: () => t.toggle()
-         })),
+         opts.displayToggles
+            .filter((t) => t.available?.() ?? true)
+            .map((t) => ({
+               label: t.label,
+               checked: t.get(),
+               onChange: () => t.toggle()
+            })),
       opts.displaySlider
    );
    /* System: preference toggles (e.g. Alarm sounds) above the Connection, Microphone, and

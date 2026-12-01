@@ -140,6 +140,11 @@ body.boot-anim #stage > #console {
 
 /* Reticle framing the reactor. Transparent SVG (strokes only), so no canvas
    rectangle. Sits above the anchor, below the panels. */
+/* The memory core draws its own frame and ID ring where the reticle would sit. */
+body.reactor-memory #reticle {
+   display: none;
+}
+
 #reticle {
    position: absolute;
    left: 50%;

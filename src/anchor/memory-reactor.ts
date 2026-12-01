@@ -1,0 +1,933 @@
+/* The memory core: the reactor drawn as a live picture of DAWN's memory. Inside out:
+   - a nucleus glow;
+   - the memory graph (entities, facts, relations, summaries), slowly rotating, where recall lights
+     the memories pulled into context, citations turn them gold, and new memories fly in and dock;
+   - the context window gauge;
+   - the voice ring (quiet, in hues from the core colour);
+   - two gimbal gauge orbits (throughput, time to first token);
+   - the force field, whose grid grows finer as memory grows and ripples when something touches it;
+   - the ring of real memory ids, and the outer frame.
+   No text floats over the art except the ids; numbers belong in panels.
+
+   It draws in the Anchor's shell on the reactor's flat plane, in design pixels (the 1280x880
+   design size) scaled to the window; the model (memory-core.ts) decides what's lit and when. */
+
+import * as THREE from "three";
+
+import { PALETTE } from "../design/tokens.ts";
+import type { CoreFrame, ReactorCore } from "./reactor-core.ts";
+import { MemoryCore, type CoreState, type LearnedItem, type RecallItem } from "./memory-core.ts";
+import { LinkKind, NodeKind, type MemoryGraph } from "./memory-graph.ts";
+import { IdRing, SLOTS, SlotKind } from "./id-ring.ts";
+import { SEGMENTS, SegmentKind } from "./context-gauge.ts";
+import {
+   FIELD_RADIUS,
+   GRAPH_RADIUS_PX,
+   LEARN_START_RADIUS,
+   ORBITS,
+   orbitPoint,
+   orbitSpeed,
+   wobbleAt
+} from "./orbit-geometry.ts";
+import {
+   FIXED,
+   coreShades,
+   eqBandColor,
+   hexToRgb,
+   mix,
+   specColor,
+   type Rgb
+} from "./core-palette.ts";
+import { ArcBatch } from "./arc-batch.ts";
+import { RadialGlow } from "./radial-glow.ts";
+import { RingText } from "./ring-text.ts";
+import { DepthMode, SegmentBatch } from "./segment-batch.ts";
+import { NodeBatch } from "./node-batch.ts";
+import { GlowBatch } from "./glow-batch.ts";
+
+const TAU = Math.PI * 2;
+const ID_RING_R = 346;
+const FRAME_R = 372;
+const GAUGE_R = 172;
+const EQ_R = 194;
+const EQ_BANDS = 72;
+const EQ_BLOCKS = 6;
+const BAND_ALPHA = new THREE.Vector3(0.22, 0.45, 0.8); // the graph's depth bands, back to front
+const GRID_ALPHA = new THREE.Vector3(0.022, 0.05, 0.12); // the field grid, face-on to edge-on
+const RING_ARCS = 96; // a full circle drawn as this many arcs
+const MAX_LINKS = 40_000;
+const MAX_NODES = 12_000;
+
+export class MemoryReactor implements ReactorCore {
+   readonly root = new THREE.Group();
+   private readonly model: MemoryCore;
+   private levels: Float32Array | null = null;
+   private strain = 0;
+   private hesitation = 0;
+   private hesitationTarget = 0;
+   private orbitAngle = [0, 2.1];
+   private graph: MemoryGraph | null = null;
+
+   /* Colours: the core's shades (sRGB 0 to 255), and this frame's (tinted toward alert on error). */
+   private shades = coreShades();
+   private readonly teal = hexToRgb(PALETTE.accent);
+   private readonly frameTeal = FIXED.frame;
+   private readonly cBody: Rgb = [0, 0, 0];
+   private readonly cEntity: Rgb = [0, 0, 0];
+   private readonly cRelation: Rgb = [0, 0, 0];
+   private readonly cField: Rgb = [0, 0, 0];
+   private readonly cFieldB: Rgb = [0, 0, 0];
+   private readonly cWhite: Rgb = [0, 0, 0];
+   private readonly cGold: Rgb = [0, 0, 0];
+   private readonly cPeak: Rgb = [0, 0, 0];
+   private readonly cTeal: Rgb = [0, 0, 0];
+   private readonly cOrbit2Glow: Rgb = [0, 0, 0];
+   private readonly s1: Rgb = [0, 0, 0];
+   private readonly s2: Rgb = [0, 0, 0];
+   private readonly lin: Rgb = [0, 0, 0];
+
+   /* Layers. */
+   private readonly flat = new ArcBatch(1600); // frame, gauge, voice ring, outline, wave, rim arcs
+   private readonly ripples = new ArcBatch(32 * 3 * 24, FIELD_RADIUS);
+   private readonly nucleus = new RadialGlow(75);
+   private readonly rim = new RadialGlow(FIELD_RADIUS);
+   private readonly ring = new RingText(SLOTS, ID_RING_R);
+   private readonly links = new SegmentBatch(MAX_LINKS);
+   private readonly nodes = new NodeBatch(MAX_NODES);
+   private readonly glows = new GlowBatch(1200);
+   private readonly grid = new SegmentBatch(4000);
+   private readonly gridOld = new SegmentBatch(4000);
+   private readonly orbitLines = new SegmentBatch(2 * (120 + 44));
+   private readonly gauge = new Uint8Array(SEGMENTS);
+
+   /* Graph bookkeeping. */
+   private baseSize = new Float32Array(0);
+   private baseAlpha = new Float32Array(0);
+   private nodeLinks: Int32Array[] = []; // links touching each node
+   private linkAlpha = new Float32Array(0); // a quiet link's own alpha (before depth and intensity)
+   private linkWidth = new Float32Array(0);
+   private readonly dirtyLinks = new Set<number>();
+   private prevHot = new Int32Array(0);
+   private prevHotCount = 0;
+   private readonly rot = new THREE.Matrix3();
+   private readonly fieldRot = new THREE.Matrix3();
+   private readonly mA = new THREE.Matrix3();
+   private readonly mB = new THREE.Matrix3();
+   private gridLatitudes = 0;
+   private gridFade = 1; // the newest grid's opacity while the old one fades
+   private readonly scratchP = [0, 0, 0];
+   private readonly orbitP: [number, number, number] = [0, 0, 0];
+   private readonly orbitQ: [number, number, number] = [0, 0, 0];
+
+   constructor(private readonly reduced: boolean) {
+      this.model = new MemoryCore();
+      for (const m of [
+         this.rim.mesh,
+         this.gridOld.mesh,
+         this.grid.mesh,
+         this.flat.mesh,
+         this.ring.mesh,
+         this.nucleus.mesh,
+         this.links.mesh,
+         this.nodes.mesh,
+         this.orbitLines.mesh,
+         this.glows.mesh,
+         this.ripples.mesh
+      ]) {
+         this.root.add(m);
+      }
+      for (const b of [this.grid, this.gridOld]) {
+         b.mat.uniforms.uDepthMode.value = DepthMode.Limb;
+         (b.mat.uniforms.uDepthA.value as THREE.Vector3).copy(GRID_ALPHA);
+         b.mat.uniforms.uScale.value = FIELD_RADIUS;
+      }
+      for (const b of [this.links, this.nodes]) {
+         b.mat.uniforms.uDepthMode.value = DepthMode.Bands;
+         (b.mat.uniforms.uDepthA.value as THREE.Vector3).copy(BAND_ALPHA);
+         b.mat.uniforms.uPersp.value = 0.14;
+      }
+   }
+
+   /* --- Inputs ------------------------------------------------------------------------------ */
+
+   setState(state: CoreState): void {
+      this.model.setState(state);
+   }
+   setLevels(bins: Float32Array | null): void {
+      this.levels = bins;
+   }
+   setStrain(load: number): void {
+      this.strain = clamp01(load);
+   }
+   setHesitation(load: number): void {
+      this.hesitationTarget = clamp01(load);
+   }
+
+   setGraph(g: MemoryGraph): void {
+      this.graph = g;
+      this.model.setGraph(g);
+      this.layoutGraph(g);
+   }
+   setRecall(items: readonly RecallItem[], memoryTokens?: number): void {
+      this.model.setRecall(items, memoryTokens);
+   }
+   setCitations(itemIds: readonly string[]): void {
+      this.model.setCitations(itemIds);
+   }
+   noteLearned(items: readonly LearnedItem[]): void {
+      this.model.noteLearned(items);
+   }
+   setContextReading(current: number | undefined, max: number | undefined): void {
+      this.model.gauge.setReading(current, max);
+   }
+   /* Another conversation opened: the gauge starts from its reading. */
+   conversationChanged(): void {
+      this.model.gauge.startTurn();
+   }
+   setReplyShare(share: number): void {
+      this.model.gauge.setReply(share);
+   }
+
+   /* Design pixels to world units, and the text's device pixels per design pixel. */
+   setScale(worldPerPx: number, devicePxPerPx: number): void {
+      this.root.userData.unit = worldPerPx;
+      this.ring.bake(devicePxPerPx);
+      for (const b of [
+         this.flat,
+         this.ripples,
+         this.links,
+         this.grid,
+         this.gridOld,
+         this.orbitLines,
+         this.nodes
+      ]) {
+         b.setDevicePx(devicePxPerPx);
+      }
+   }
+
+   /* --- The frame -------------------------------------------------------------------------- */
+
+   frame(f: CoreFrame): void {
+      const { dt, mt, bootGain, lightGain } = f;
+      const unit = (this.root.userData.unit as number | undefined) ?? 0.009;
+      this.root.scale.setScalar(unit * (0.72 + 0.28 * bootGain));
+
+      /* The voice ring first: its mean level drives the core and the field. */
+      const energy = this.voiceEnergy(mt);
+      this.model.tick(dt, energy, this.reduced);
+      const p = this.model.p;
+      this.hesitation +=
+         (this.hesitationTarget - this.hesitation) * (this.reduced ? 1 : 1 - Math.exp(-2.6 * dt));
+      this.tint(p.hue);
+
+      const breath = 0.5 + 0.5 * Math.sin(mt * 0.9);
+      const pulse = 0.5 + 0.5 * Math.sin(mt * p.rate);
+      const I = (p.core + p.pulse * pulse + 0.1 * energy + p.attend * 0.12 * energy) * lightGain;
+
+      this.flat.begin();
+      this.glows.begin();
+      this.ripples.begin();
+      this.drawFrame(lightGain);
+      this.drawIdRing(lightGain);
+      this.drawGauge(lightGain);
+      this.drawVoiceRing(mt, p.bar, p.hue, lightGain);
+      this.drawNucleus(I);
+      this.drawWave(p.recall, lightGain);
+      this.drawGraph(mt, breath, I, lightGain);
+      this.drawLearning(lightGain);
+      this.drawField(dt, mt, energy, lightGain);
+      this.drawOrbits(dt, mt, lightGain);
+      this.flat.end();
+      this.glows.end();
+      this.ripples.end();
+   }
+
+   dispose(): void {
+      for (const b of [
+         this.flat,
+         this.ripples,
+         this.links,
+         this.nodes,
+         this.glows,
+         this.grid,
+         this.gridOld,
+         this.orbitLines
+      ]) {
+         b.dispose();
+      }
+      this.nucleus.dispose();
+      this.rim.dispose();
+      this.ring.dispose();
+   }
+
+   /* --- Layers ------------------------------------------------------------------------------ */
+
+   /* This frame's colours: the core's shades, all tinted toward alert on error. */
+   private tint(hue: number): void {
+      const s = this.shades;
+      mix(s.body, FIXED.alert, hue, this.cBody);
+      mix(s.entity, FIXED.alertGlow, hue, this.cEntity);
+      mix(s.relation, FIXED.alert, hue * 0.6, this.cRelation);
+      mix(s.field, FIXED.alert, hue, this.cField);
+      mix(s.body, FIXED.alert, hue, this.cFieldB);
+      mix(FIXED.recalled, FIXED.alertGlow, hue, this.cWhite);
+      mix(FIXED.cited, FIXED.alertGlow, hue, this.cGold);
+      mix(FIXED.peak, FIXED.alertGlow, hue, this.cPeak);
+      mix(this.teal, FIXED.alert, hue, this.cTeal);
+      mix(this.cRelation, FIXED.recalled, 0.45, this.cOrbit2Glow);
+   }
+
+   private ringArcs(
+      batch: ArcBatch,
+      cx: number,
+      cy: number,
+      r: number,
+      width: number,
+      c: Rgb,
+      arcs = RING_ARCS
+   ): void {
+      const span = TAU / arcs;
+      for (let i = 0; i < arcs; i++)
+         batch.add(cx, cy, i * span, (i + 1) * span, r - width / 2, r + width / 2, c);
+   }
+
+   private drawFrame(light: number): void {
+      const dash = specColor(this.frameTeal, 0.35 * light, this.lin);
+      const period = 8 / FRAME_R;
+      for (let a = 0; a < TAU; a += period)
+         this.flat.add(0, 0, a, a + 2 / FRAME_R, FRAME_R - 0.5, FRAME_R + 0.5, dash);
+      const tick = specColor(this.frameTeal, 0.6 * light, this.lin);
+      for (let q = 0; q < 4; q++) {
+         const a = (q * Math.PI) / 2;
+         this.flat.add(0, 0, a - 0.5 / 376, a + 0.5 / 376, 366, 386, tick);
+      }
+   }
+
+   private drawIdRing(light: number): void {
+      const ring = this.model.ring;
+      this.ring.setRotation(IdRing.rotation(this.model.clock));
+      for (let s = 0; s < SLOTS; s++) {
+         this.ring.setLabel(s, ring.label[s], (s / SLOTS) * TAU);
+         const k = ring.kind[s];
+         let c: Rgb;
+         let a: number;
+         if (k === SlotKind.Recall) {
+            const on = ring.recallOn(s);
+            c = mix(this.cTeal, this.cWhite, on, this.s1);
+            a = 0.25 + 0.65 * on;
+         } else if (k === SlotKind.Cited) {
+            c = this.cGold;
+            a = 0.9;
+         } else if (k === SlotKind.New) {
+            c = this.cGold;
+            a = 0.95 - Math.min(0.6, ring.age[s] * 0.15);
+         } else {
+            c = this.cTeal;
+            a = 0.3;
+         }
+         this.ring.setColor(s, specColor(c, a * light, this.lin));
+      }
+   }
+
+   private drawGauge(light: number): void {
+      this.model.gauge.segments(this.gauge);
+      const w = TAU / SEGMENTS;
+      for (let i = 0; i < SEGMENTS; i++) {
+         const a0 = -Math.PI / 2 + i * w + 0.006;
+         const a1 = -Math.PI / 2 + (i + 1) * w - 0.006;
+         const k = this.gauge[i];
+         if (k === SegmentKind.Cited) {
+            this.flat.add(
+               0,
+               0,
+               a0,
+               a1,
+               GAUGE_R + 3 - 5,
+               GAUGE_R + 3 + 5,
+               specColor(this.cGold, 0.95 * light, this.lin)
+            );
+            continue;
+         }
+         const [c, a] =
+            k === SegmentKind.Conversation
+               ? [this.cBody, 0.75]
+               : k === SegmentKind.Recalled
+                 ? [this.cWhite, 0.85]
+                 : k === SegmentKind.Reply
+                   ? [this.cEntity, 0.6]
+                   : [this.cBody, 0.08];
+         this.flat.add(
+            0,
+            0,
+            a0,
+            a1,
+            GAUGE_R - 2.5,
+            GAUGE_R + 2.5,
+            specColor(c, a * light, this.lin)
+         );
+      }
+      const mark = specColor(this.frameTeal, 0.7 * light, this.lin);
+      for (let q = 0; q < 4; q++) {
+         const a = -Math.PI / 2 + (q * TAU) / 4;
+         this.flat.add(0, 0, a - 0.5 / 180, a + 0.5 / 180, GAUGE_R + 5, GAUGE_R + 11, mark);
+      }
+   }
+
+   /* The voice ring's mean level (0 to 1): the live spectrum, or an idle shimmer. */
+   private voiceEnergy(mt: number): number {
+      let sum = 0;
+      for (let b = 0; b < EQ_BANDS; b++) sum += this.bandLevel(b, mt);
+      return sum / EQ_BANDS;
+   }
+
+   private bandLevel(b: number, mt: number): number {
+      if (this.levels && this.levels.length)
+         return clamp01(this.levels[b % this.levels.length] ?? 0);
+      const a = mt * 0.05 + (b / EQ_BANDS) * TAU;
+      const s1 = 0.5 + 0.5 * Math.sin(mt * 2.3 + b * 0.55);
+      const s2 = 0.5 + 0.5 * Math.sin(mt * 1.4 - b * 0.37 + 1.3);
+      const s3 = 0.5 + 0.5 * Math.sin(mt * 3.1 + b * 0.9);
+      const band = Math.pow(0.5 + 0.5 * Math.sin(mt * 1.1 - a * 3), 6);
+      return Math.min(1, (0.35 * s1 + 0.35 * s2 + 0.3 * s3) * 0.8 + band * 0.6);
+   }
+
+   private drawVoiceRing(mt: number, bar: number, hue: number, light: number): void {
+      const litA = (0.22 + 0.42 * bar) * light;
+      for (let b = 0; b < EQ_BANDS; b++) {
+         const sh = this.bandLevel(b, mt);
+         const lit = sh * bar * 6 + 0.3;
+         const a = mt * 0.05 + (b / EQ_BANDS) * TAU;
+         const hueC = mix(
+            eqBandColor(this.shades.hsl, b, EQ_BANDS, mt, this.s1),
+            FIXED.alert,
+            hue,
+            this.s1
+         );
+         for (let k = 0; k < EQ_BLOCKS; k++) {
+            const r0 = EQ_R + k * 8;
+            const on = k < lit;
+            const c = on
+               ? k === 5 && sh > 0.82
+                  ? this.cPeak
+                  : mix(hueC, this.cWhite, k * 0.09, this.s2)
+               : hueC;
+            const half = 1 / (r0 + 2.5);
+            this.flat.add(
+               0,
+               0,
+               a - half,
+               a + half,
+               r0,
+               r0 + 5,
+               specColor(c, on ? litA : 0.04 * light, this.lin)
+            );
+         }
+      }
+   }
+
+   private drawNucleus(I: number): void {
+      const s = this.cEntity;
+      this.nucleus.setStop(0, 0, specColor(s, 0.42 * I, this.lin));
+      this.nucleus.setStop(1, 37.5, specColor(this.cBody, 0.1 * I, this.lin));
+      this.nucleus.setStop(2, 75, specColor(this.cBody, 0, this.lin));
+      this.nucleus.setStop(3, 75, specColor(this.cBody, 0, this.lin));
+   }
+
+   private drawWave(recall: number, light: number): void {
+      const w = this.model.wave;
+      if (w < 0) return;
+      const a = 0.55 * Math.pow(1 - w, 1.5) * Math.max(recall, 0.5) * light;
+      this.ringArcs(this.flat, 0, 0, w * FIELD_RADIUS, 1.5, specColor(this.cWhite, a, this.lin));
+   }
+
+   /* --- The graph --------------------------------------------------------------------------- */
+
+   private layoutGraph(g: MemoryGraph): void {
+      const n = Math.min(g.count, MAX_NODES);
+      this.baseSize = new Float32Array(n);
+      this.baseAlpha = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+         this.nodes.pos[i * 3] = g.pos[i * 3];
+         this.nodes.pos[i * 3 + 1] = g.pos[i * 3 + 1];
+         this.nodes.pos[i * 3 + 2] = g.pos[i * 3 + 2];
+         const k = g.kind[i];
+         this.nodes.shape[i] = k === NodeKind.Summary ? 1 : 0;
+         this.baseSize[i] = k === NodeKind.Entity ? g.weight[i] : k === NodeKind.Fact ? 0.75 : 2.5;
+         this.baseAlpha[i] = k === NodeKind.Entity ? 1 : k === NodeKind.Fact ? 0.75 : 0.6;
+         this.quietNode(i, k);
+      }
+      this.nodes.commitLayout(n);
+
+      const links = Math.min(g.linkA.length, MAX_LINKS);
+      this.linkAlpha = new Float32Array(links);
+      this.linkWidth = new Float32Array(links);
+      const touching: number[][] = Array.from({ length: n }, () => []);
+      for (let l = 0; l < links; l++) {
+         const a = g.linkA[l];
+         const b = g.linkB[l];
+         if (a >= n || b >= n) continue;
+         touching[a].push(l);
+         touching[b].push(l);
+         const k = g.linkKind[l];
+         this.linkAlpha[l] =
+            k === LinkKind.Relation
+               ? 0.3
+               : k === LinkKind.Tether
+                 ? 0.15
+                 : k === LinkKind.Conversation
+                   ? 0.3
+                   : 0.12;
+         this.linkWidth[l] = k === LinkKind.Relation ? 0.8 : k === LinkKind.Conversation ? 1 : 0.6;
+         this.quietLink(l, k, g.pos, a, b);
+      }
+      this.nodeLinks = touching.map((t) => Int32Array.from(t));
+      this.links.commit(links);
+      this.dirtyLinks.clear();
+      this.prevHot = new Int32Array(n);
+      this.prevHotCount = 0;
+   }
+
+   private kindColor(k: number): Rgb {
+      return k === NodeKind.Fact ? this.shades.body : this.shades.entity;
+   }
+
+   private quietNode(i: number, k: number): void {
+      this.nodes.size[i] = this.baseSize[i];
+      this.nodes.own[i] = 0;
+      this.nodes.setColor(i, this.kindColor(k), this.baseAlpha[i]);
+   }
+
+   private quietLink(l: number, k: number, pos: Float32Array, a: number, b: number): void {
+      const c =
+         k === LinkKind.Relation || k === LinkKind.Similar
+            ? this.shades.relation
+            : k === LinkKind.Conversation
+              ? this.teal
+              : this.shades.body;
+      this.links.set(
+         l,
+         pos,
+         a * 3,
+         pos,
+         b * 3,
+         this.linkWidth[l],
+         c,
+         this.linkAlpha[l],
+         k === LinkKind.Conversation
+      );
+   }
+
+   /* A point of the graph on screen (design px), through this frame's rotation and perspective. */
+   private project(g: MemoryGraph, i: number, R: number): number[] {
+      const e = this.rot.elements;
+      const x = g.pos[i * 3];
+      const y = g.pos[i * 3 + 1];
+      const z = g.pos[i * 3 + 2];
+      const qx = e[0] * x + e[3] * y + e[6] * z;
+      const qy = e[1] * x + e[4] * y + e[7] * z;
+      const qz = e[2] * x + e[5] * y + e[8] * z;
+      const s = 1 + qz * 0.14;
+      this.scratchP[0] = qx * R * s;
+      this.scratchP[1] = qy * R * s;
+      this.scratchP[2] = qz;
+      return this.scratchP;
+   }
+
+   private drawGraph(mt: number, breath: number, I: number, light: number): void {
+      const g = this.graph;
+      const m = this.model;
+      const wob = wobbleAt(mt);
+      const rx = mt * 0.06 + wob.x;
+      const ry = mt * 0.11 + wob.y;
+      this.mA.set(1, 0, 0, 0, Math.cos(rx), -Math.sin(rx), 0, Math.sin(rx), Math.cos(rx));
+      this.mB.set(Math.cos(ry), 0, Math.sin(ry), 0, 1, 0, -Math.sin(ry), 0, Math.cos(ry));
+      this.rot.multiplyMatrices(this.mB, this.mA);
+      const R = GRAPH_RADIUS_PX * (0.97 + 0.03 * breath);
+      for (const b of [this.links, this.nodes]) {
+         (b.mat.uniforms.uRot.value as THREE.Matrix3).copy(this.rot);
+         b.mat.uniforms.uScale.value = R;
+         b.mat.uniforms.uIntensity.value = I;
+      }
+      if (!g) return;
+
+      /* Last frame's hot nodes and their links go quiet again; this frame's are drawn hot. */
+      for (let j = 0; j < this.prevHotCount; j++) {
+         const i = this.prevHot[j];
+         this.quietNode(i, g.kind[i]);
+      }
+      for (const l of this.dirtyLinks)
+         this.quietLink(l, g.linkKind[l], g.pos, g.linkA[l], g.linkB[l]);
+      this.dirtyLinks.clear();
+
+      const n = Math.min(m.hotCount, this.prevHot.length);
+      for (let j = 0; j < n; j++) {
+         const i = m.hot[j];
+         this.prevHot[j] = i;
+         const k = g.kind[i];
+         const lit = m.lit[i];
+         const cite = m.cite[i];
+         const heat = m.heat[i];
+         const lift = Math.max(lit, heat, m.lift[i]);
+         const glowAmt = Math.max(lit, cite, heat);
+         const sp = this.project(g, i, R);
+         const sx = sp[0];
+         const sy = sp[1];
+         if (k === NodeKind.Fact) {
+            const born = m.born[i];
+            const fc = mix(
+               mix(this.cBody, this.cWhite, lit * 0.85, this.s1),
+               this.cGold,
+               cite,
+               this.s1
+            );
+            this.nodes.size[i] = 1.2 + (1 - born) * 3;
+            this.nodes.own[i] = 1;
+            this.nodes.setColor(i, fc, (0.4 + lift * 0.6) * Math.max(0.3, born) * light);
+         } else {
+            const size = this.baseSize[i] + 0.6 + lit * 1.6 + heat * 3;
+            const ec = mix(
+               mix(this.cEntity, this.cWhite, lift, this.s1),
+               this.cGold,
+               cite,
+               this.s1
+            );
+            this.nodes.size[i] = size;
+            this.nodes.own[i] = 1;
+            this.nodes.setColor(i, ec, (0.5 + glowAmt * 0.5) * light);
+            if (glowAmt > 0.02) {
+               const hc = cite > lit * 0.6 ? this.cGold : this.cWhite;
+               this.glows.add(sx, sy, 16, specColor(hc, 0.5 * glowAmt * light, this.lin));
+            }
+            if (cite > 0.3) {
+               const rr = size + 4 + (1 - cite) * 6;
+               this.ringArcs(
+                  this.flat,
+                  sx,
+                  sy,
+                  rr,
+                  1,
+                  specColor(this.cGold, cite * 0.9 * light, this.lin),
+                  24
+               );
+            }
+         }
+         /* Its links light with it. */
+         const touching = this.nodeLinks[i];
+         for (let t = 0; t < touching.length; t++) this.hotLink(g, touching[t], R, mt, light);
+      }
+      this.prevHotCount = n;
+      /* A relation lit by itself (injected as a relation), even if neither end is hot. */
+      for (let l = 0; l < m.edgeLit.length; l++) {
+         if (m.edgeLit[l] > 0.04 && !this.dirtyLinks.has(l)) this.hotLink(g, l, R, mt, light);
+      }
+      this.nodes.commitState();
+      this.links.commit(this.links.count, true);
+   }
+
+   private hotLink(g: MemoryGraph, l: number, R: number, mt: number, light: number): void {
+      if (l >= this.linkAlpha.length || this.dirtyLinks.has(l)) return;
+      const m = this.model;
+      const a = g.linkA[l];
+      const b = g.linkB[l];
+      const k = g.linkKind[l];
+      this.dirtyLinks.add(l);
+      if (k === LinkKind.Relation) {
+         const on = Math.max(m.edgeLit[l], Math.min(m.lit[a], m.lit[b]));
+         const cit = Math.max(m.edgeCite[l], Math.min(m.cite[a], m.cite[b]));
+         if (on < 0.04 && cit < 0.04) return;
+         const c = mix(mix(this.cRelation, this.cWhite, on, this.s1), this.cPeak, cit, this.s1);
+         this.links.width[l] = 1 + on * 0.6;
+         this.links.own[l] = 1;
+         this.links.setColor(l, c, (0.2 + on * 0.65) * light);
+         /* A signal dot runs along it. */
+         const f = (mt * 0.9 + l * 0.37) % 1;
+         const pa = this.project(g, a, R);
+         const ax = pa[0];
+         const ay = pa[1];
+         const pb = this.project(g, b, R);
+         this.glows.add(
+            ax + (pb[0] - ax) * f,
+            ay + (pb[1] - ay) * f,
+            1.6,
+            specColor(cit > 0.3 ? this.cGold : this.cWhite, on * light, this.lin),
+            true
+         );
+         return;
+      }
+      /* A tether, conversation or meaning link brightens with the hot node it touches. */
+      const node =
+         m.lift[a] + m.lit[a] + m.cite[a] + m.heat[a] >=
+         m.lift[b] + m.lit[b] + m.cite[b] + m.heat[b]
+            ? a
+            : b;
+      const lift = Math.max(m.lit[node], m.heat[node], m.lift[node]);
+      const fc = mix(
+         mix(this.cBody, this.cWhite, m.lit[node] * 0.85, this.s1),
+         this.cGold,
+         m.cite[node],
+         this.s1
+      );
+      this.links.own[l] = 1;
+      this.links.setColor(l, fc, (0.12 + lift * 0.4) * light);
+   }
+
+   /* Learned memories flying in: from outside the field to where they dock, with a gold trail. */
+   private drawLearning(light: number): void {
+      const g = this.graph;
+      const R = GRAPH_RADIUS_PX;
+      for (const inc of this.model.incoming) {
+         if (!inc.active) continue;
+         const sx = Math.cos(inc.angle) * LEARN_START_RADIUS;
+         const sy = Math.sin(inc.angle) * LEARN_START_RADIUS;
+         let tx = 0;
+         let ty = 0;
+         if (g && inc.target >= 0) {
+            const p = this.project(g, inc.target, R);
+            tx = p[0];
+            ty = p[1];
+         }
+         for (let k = 15; k >= 0; k--) {
+            const t = Math.max(0, inc.t - k / 60 / 1.1);
+            const e = 1 - Math.pow(1 - t, 3);
+            const ff = (16 - k) / 16;
+            this.glows.add(
+               sx + (tx - sx) * e,
+               sy + (ty - sy) * e,
+               1 + (15 - k) * 0.12,
+               specColor(this.cGold, ff * 0.6 * light, this.lin),
+               true
+            );
+         }
+      }
+   }
+
+   /* --- The force field --------------------------------------------------------------------- */
+
+   private drawField(dt: number, mt: number, energy: number, light: number): void {
+      const m = this.model;
+      const p = m.p;
+      const flicker = this.reduced ? 0 : Math.random();
+      const Ib =
+         (0.55 + 0.35 * energy * p.bar + 0.25 * m.flash + 0.15 * p.recall) *
+         (1 - p.hue * 0.3 * flicker) *
+         light;
+      const R = FIELD_RADIUS;
+      this.rim.setStop(0, R * 0.55, specColor(this.cFieldB, 0, this.lin));
+      this.rim.setStop(1, R * 0.75, specColor(this.cFieldB, 0.035 * Ib, this.lin));
+      this.rim.setStop(2, R * 0.95, specColor(this.cField, 0.16 * Ib, this.lin));
+      this.rim.setStop(3, R, specColor(this.cField, 0, this.lin));
+      this.ringArcs(this.flat, 0, 0, R, 1, specColor(this.cField, 0.3 * Ib, this.lin));
+
+      /* The grid: rebuilt when its density steps, the old one fading out. */
+      const lat = Math.round(m.gridLatitudes);
+      if (lat !== this.gridLatitudes) {
+         this.swapGrids();
+         this.buildGrid(lat);
+         this.gridLatitudes = lat;
+         this.gridFade = this.reduced ? 1 : 0;
+      }
+      this.gridFade = Math.min(1, this.gridFade + (this.reduced ? 1 : dt)); // about a second
+      const bry = mt * 0.05;
+      const brx = 0.35;
+      this.mA.set(1, 0, 0, 0, Math.cos(brx), -Math.sin(brx), 0, Math.sin(brx), Math.cos(brx));
+      this.mB.set(Math.cos(bry), 0, Math.sin(bry), 0, 1, 0, -Math.sin(bry), 0, Math.cos(bry));
+      this.fieldRot.multiplyMatrices(this.mB, this.mA);
+      for (const [b, k] of [
+         [this.grid, this.gridFade],
+         [this.gridOld, 1 - this.gridFade]
+      ] as const) {
+         (b.mat.uniforms.uRot.value as THREE.Matrix3).copy(this.fieldRot);
+         b.mat.uniforms.uIntensity.value = Ib * k;
+         b.mesh.visible = k > 0.001;
+      }
+
+      /* Ripples where something touched the field. */
+      for (const h of m.hits) {
+         if (h.age >= 1 || h.age < 0) continue;
+         const f = 1 - h.age;
+         const c = h.k >= 1 ? FIXED.alertGlow : this.cWhite;
+         const spread = 0.12 + h.age * 0.45;
+         this.flat.add(
+            0,
+            0,
+            h.angle - spread,
+            h.angle + spread,
+            R - 1,
+            R + 1,
+            specColor(c, f * 0.7 * h.k * light, this.lin)
+         );
+         const hx = Math.cos(h.angle) * R;
+         const hy = Math.sin(h.angle) * R;
+         for (let r = 0; r < 3; r++) {
+            const rad = 8 + h.age * 90 - r * 14;
+            if (rad <= 0) continue;
+            const w = 1.4 - r * 0.3;
+            this.ringArcs(
+               this.ripples,
+               hx,
+               hy,
+               rad,
+               w,
+               specColor(c, f * f * 0.5 * h.k * (1 - r * 0.3) * light, this.lin),
+               24
+            );
+         }
+      }
+   }
+
+   private swapGrids(): void {
+      const old = this.gridOld;
+      old.commit(0);
+      /* Move the current grid's segments to the old batch. */
+      const cur = this.grid;
+      const n = cur.count;
+      old.a.set(cur.a.subarray(0, n * 3));
+      old.b.set(cur.b.subarray(0, n * 3));
+      old.width.set(cur.width.subarray(0, n));
+      old.color.set(cur.color.subarray(0, n * 4));
+      old.dash.fill(0, 0, n);
+      old.own.fill(0, 0, n);
+      old.commit(n);
+   }
+
+   /* Latitudes from -72 to +72 degrees and meridians from -77 to +77, so they never bunch at the
+      poles; meridians are 2.6 per latitude. Unit sphere; the shader scales it to the field. */
+   private buildGrid(lat: number): void {
+      const b = this.grid;
+      const c = this.shades.field;
+      let i = 0;
+      const pt = [0, 0, 0, 0, 0, 0];
+      for (let la = 0; la < lat; la++) {
+         const ph = (-0.4 + (0.8 * la) / Math.max(1, lat - 1)) * Math.PI;
+         const y = Math.sin(ph);
+         const rr = Math.cos(ph);
+         for (let lo = 0; lo < 64; lo++) {
+            const t0 = (lo / 64) * TAU;
+            const t1 = ((lo + 1) / 64) * TAU;
+            pt[0] = Math.cos(t0) * rr;
+            pt[1] = y;
+            pt[2] = Math.sin(t0) * rr;
+            pt[3] = Math.cos(t1) * rr;
+            pt[4] = y;
+            pt[5] = Math.sin(t1) * rr;
+            if (i < b.capacity) b.set(i++, pt, 0, pt, 3, 0.8, c, 1);
+         }
+      }
+      const mer = Math.round(lat * 2.6);
+      for (let mr = 0; mr < mer; mr++) {
+         const th = (mr / mer) * TAU;
+         for (let mi = 0; mi < 24; mi++) {
+            const l0 = (-0.43 + (0.86 * mi) / 24) * Math.PI;
+            const l1 = (-0.43 + (0.86 * (mi + 1)) / 24) * Math.PI;
+            pt[0] = Math.cos(l0) * Math.cos(th);
+            pt[1] = Math.sin(l0);
+            pt[2] = Math.cos(l0) * Math.sin(th);
+            pt[3] = Math.cos(l1) * Math.cos(th);
+            pt[4] = Math.sin(l1);
+            pt[5] = Math.cos(l1) * Math.sin(th);
+            if (i < b.capacity) b.set(i++, pt, 0, pt, 3, 0.8, c, 1);
+         }
+      }
+      b.commit(i);
+   }
+
+   /* --- The gauge orbits -------------------------------------------------------------------- */
+
+   private drawOrbits(dt: number, mt: number, light: number): void {
+      const gauge = Math.max(this.model.p.gauge, this.strain);
+      const wob = wobbleAt(mt);
+      const lines = this.orbitLines;
+      let n = 0;
+      const surgeDepth = Math.min(0.85, 1.4 * Math.max(0, gauge - 0.4) * this.hesitation);
+      const surge = 1 + surgeDepth * Math.sin(mt * 5);
+      for (let o = 0; o < ORBITS.length; o++) {
+         const orbit = ORBITS[o];
+         const c = o === 0 ? this.cBody : this.cRelation;
+         const glow = o === 0 ? this.cEntity : this.cOrbit2Glow;
+         if (!this.reduced)
+            this.orbitAngle[o] += dt * orbitSpeed(orbit, gauge) * (o === 1 ? surge : 1);
+         /* The faint full track. */
+         let prev = orbitPoint(orbit, 0, wob, undefined, this.orbitP);
+         let px = prev[0];
+         let py = prev[1];
+         for (let s = 1; s <= 120; s++) {
+            const cur = orbitPoint(orbit, (s / 120) * TAU, wob, undefined, this.orbitQ);
+            const z = cur[2] / orbit.radius;
+            if (n < lines.capacity) {
+               setFlat(
+                  lines,
+                  n++,
+                  px,
+                  py,
+                  cur[0],
+                  cur[1],
+                  1,
+                  c,
+                  (0.05 + (0.1 * (z + 1)) / 2) * light
+               );
+            }
+            px = cur[0];
+            py = cur[1];
+         }
+         /* The comet's trail and head. */
+         const head = this.orbitAngle[o];
+         const dir = orbit.spin >= 0 ? -1 : 1;
+         prev = orbitPoint(orbit, head, wob, undefined, this.orbitP);
+         px = prev[0];
+         py = prev[1];
+         const hx = px;
+         const hy = py;
+         for (let j = 1; j <= 44; j++) {
+            const ff = 1 - j / 44;
+            const cur = orbitPoint(orbit, head + dir * j * 0.032, wob, undefined, this.orbitQ);
+            const z = cur[2] / orbit.radius;
+            const a =
+               Math.pow(ff, 1.5) * (0.35 + 0.55 * gauge) * (0.6 + (0.4 * (z + 1)) / 2) * light;
+            if (n < lines.capacity)
+               setFlat(
+                  lines,
+                  n++,
+                  px,
+                  py,
+                  cur[0],
+                  cur[1],
+                  0.6 + 2.6 * ff,
+                  mix(c, glow, ff, this.s1),
+                  a
+               );
+            px = cur[0];
+            py = cur[1];
+         }
+         this.glows.add(hx, hy, 16, specColor(glow, 0.9 * light, this.lin));
+         this.glows.add(hx, hy, 3, specColor(glow, light, this.lin), true);
+      }
+      lines.commit(n);
+   }
+}
+
+/* A segment on the flat plane (z 0), drawn with its own alpha. */
+function setFlat(
+   b: SegmentBatch,
+   i: number,
+   x0: number,
+   y0: number,
+   x1: number,
+   y1: number,
+   width: number,
+   c: Rgb,
+   alpha: number
+): void {
+   const p = FLAT;
+   p[0] = x0;
+   p[1] = y0;
+   p[2] = 0;
+   p[3] = x1;
+   p[4] = y1;
+   p[5] = 0;
+   b.set(i, p, 0, p, 3, width, c, alpha, false, true);
+}
+const FLAT = [0, 0, 0, 0, 0, 0];
+
+function clamp01(v: number): number {
+   return v <= 0 ? 0 : v >= 1 ? 1 : v;
+}

@@ -151,8 +151,13 @@ const PANEL_LABELS: Record<string, string> = {
    star field and clouds are cheap but exposed for comparison). Persisted so a chosen
    profile survives a reload; the anchor applies it (below, and on each toggle). */
 const DISPLAY_KEY = "aurora.display";
-const display = ((): { starfield: boolean; clouds: boolean; bloom: boolean } => {
-   const d = { starfield: true, clouds: true, bloom: true };
+const display = ((): {
+   starfield: boolean;
+   clouds: boolean;
+   bloom: boolean;
+   memoryCore: boolean;
+} => {
+   const d = { starfield: true, clouds: true, bloom: true, memoryCore: false };
    try {
       const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? "{}") as Record<
          string,
@@ -172,6 +177,25 @@ const saveDisplay = (): void => localStorage.setItem(DISPLAY_KEY, JSON.stringify
 anchor.setStarfield(display.starfield);
 anchor.setClouds(display.clouds);
 anchor.setBloom(display.bloom);
+/* The memory core draws DAWN's memory graph, so it's offered only once there is one to draw. In
+   development, ?reactor=standin draws a generated graph shaped like a real store instead (loaded
+   only in development builds). */
+let memoryGraphReady = false;
+if (
+   import.meta.env.DEV &&
+   new URLSearchParams(window.location.search).get("reactor") === "standin"
+) {
+   const { standInGraphData } = await import("./anchor/graph-standin.ts");
+   anchor.setMemoryGraph(standInGraphData());
+   memoryGraphReady = true;
+}
+const applyReactorStyle = (): void => {
+   const memory = display.memoryCore && memoryGraphReady;
+   anchor.setStyle(memory ? "memory" : "classic");
+   /* The memory core has its own frame; the classic reactor's reticle would cross it. */
+   document.body.classList.toggle("reactor-memory", memory);
+};
+applyReactorStyle();
 /* TTS toggle is backed by the ingest (DAWN), which exists further down; wired once it
    does. (New Chat now lives in the conversation picker's header, not the System menu.) */
 const ttsControl = { get: (): boolean => false, toggle: (): void => {} };
@@ -593,6 +617,16 @@ const menu = mountMenu(stage, {
          get: () => display.bloom,
          toggle: () => {
             anchor.setBloom((display.bloom = !display.bloom));
+            saveDisplay();
+         }
+      },
+      {
+         label: "Memory Core",
+         get: () => display.memoryCore,
+         available: () => memoryGraphReady,
+         toggle: () => {
+            display.memoryCore = !display.memoryCore;
+            applyReactorStyle();
             saveDisplay();
          }
       }
