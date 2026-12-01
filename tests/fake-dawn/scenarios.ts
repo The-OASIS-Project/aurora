@@ -30,7 +30,8 @@ export const CURRENT_FEATURES = [
    "login_unavailable",
    "memory_batches",
    "turn_wait",
-   "stopped_replies_saved"
+   "stopped_replies_saved",
+   "memory_graph"
 ];
 
 export interface Scenario {
@@ -75,14 +76,13 @@ export const SCENARIOS = {
       features: CURRENT_FEATURES,
       storage: RETURNING
    },
-   /* A DAWN that draws the user's memory (the memory_graph flag), and the reactor's memory core
-      chosen in this browser. */
+   /* Signed in, with the reactor's memory core chosen in this browser. */
    memoryCore: {
       name: "memoryCore",
       authenticated: true,
       username: USERNAME,
       protocol: 1,
-      features: [...CURRENT_FEATURES, "memory_graph"],
+      features: CURRENT_FEATURES,
       storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
    },
    legacyDawn: {

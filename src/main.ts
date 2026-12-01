@@ -45,6 +45,12 @@ import "./styles/standby.css";
 
 import { applyPalette } from "./design/tokens.ts";
 import {
+   CORE_HUE_DEFAULT,
+   CORE_HUE_MAX,
+   CORE_HUE_MIN,
+   coreColorAt
+} from "./anchor/core-palette.ts";
+import {
    applyUiScale,
    formatUiScale,
    getUiScale,
@@ -156,16 +162,31 @@ const display = ((): {
    clouds: boolean;
    bloom: boolean;
    memoryCore: boolean;
+   coreHue: number;
 } => {
-   const d = { starfield: true, clouds: true, bloom: true, memoryCore: false };
+   const d = {
+      starfield: true,
+      clouds: true,
+      bloom: true,
+      memoryCore: false,
+      coreHue: CORE_HUE_DEFAULT
+   };
    try {
       const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? "{}") as Record<
          string,
          unknown
       >;
-      for (const k of Object.keys(d) as (keyof typeof d)[]) {
+      for (const k of ["starfield", "clouds", "bloom", "memoryCore"] as const) {
          if (typeof saved[k] === "boolean") d[k] = saved[k];
       }
+      const hue = saved.coreHue;
+      if (
+         typeof hue === "number" &&
+         Number.isInteger(hue) &&
+         hue >= CORE_HUE_MIN &&
+         hue <= CORE_HUE_MAX
+      )
+         d.coreHue = hue;
    } catch {
       /* corrupt/absent -> defaults (all on) */
    }
@@ -177,6 +198,7 @@ const saveDisplay = (): void => localStorage.setItem(DISPLAY_KEY, JSON.stringify
 anchor.setStarfield(display.starfield);
 anchor.setClouds(display.clouds);
 anchor.setBloom(display.bloom);
+anchor.setCoreColor(coreColorAt(display.coreHue));
 /* The memory core draws DAWN's memory graph, so it's offered only once there is one to draw. In
    development, ?reactor=standin draws a generated graph shaped like a real store instead of
    DAWN's (loaded only in development builds). */
@@ -630,6 +652,27 @@ const menu = mountMenu(stage, {
          }
       }
    ],
+   /* The memory core's colour, by hue: the bar shows the hues offered, computed like the core. */
+   displayColor: {
+      label: "Core Color",
+      steps: Array.from({ length: CORE_HUE_MAX - CORE_HUE_MIN + 1 }, (_, i) => CORE_HUE_MIN + i),
+      get: () => display.coreHue,
+      format: (v) => (v === CORE_HUE_DEFAULT ? "Default" : "Reset"),
+      onChange: (v) => {
+         display.coreHue = v;
+         anchor.setCoreColor(coreColorAt(v));
+         saveDisplay();
+      },
+      reset: () => {
+         display.coreHue = CORE_HUE_DEFAULT;
+         anchor.setCoreColor(coreColorAt(CORE_HUE_DEFAULT));
+         saveDisplay();
+      },
+      track: `linear-gradient(to right, ${Array.from({ length: 10 }, (_, i) =>
+         coreColorAt(CORE_HUE_MIN + ((CORE_HUE_MAX - CORE_HUE_MIN) * i) / 9)
+      ).join(", ")})`,
+      available: () => memoryGraphReady && display.memoryCore
+   },
    displaySlider: {
       label: "Text Size",
       steps: UI_SCALE_STEPS,
@@ -888,9 +931,16 @@ const reactorSink: ReactorSink = {
       memoryGraphReady = data !== null;
       applyReactorStyle(); // offered (and shown, if chosen) only while there's a graph
    },
-   setRecall: (items, memoryTokens) => anchor.setRecall(items, memoryTokens),
-   setCitations: (ids) => anchor.setCitations(ids),
-   noteLearned: (items) => anchor.noteLearned(items),
+   /* The stand-in's made-up ids aren't DAWN's: its turns would light whatever happened to match. */
+   setRecall: (items, memoryTokens) => {
+      if (!standIn) anchor.setRecall(items, memoryTokens);
+   },
+   setCitations: (ids) => {
+      if (!standIn) anchor.setCitations(ids);
+   },
+   noteLearned: (items) => {
+      if (!standIn) anchor.noteLearned(items);
+   },
    setContextReading: (current, max) => anchor.setContextReading(current, max),
    conversationChanged: () => anchor.conversationChanged(),
    setReplyTokens: (tokens) => anchor.setReplyTokens(tokens)
