@@ -1293,6 +1293,22 @@ changes memory. Without the flag the memory core isn't offered.
   the prompt of the turn's last call, without the reply it generated, so the reply (counted from
   the streamed text, about 4 characters a token) is added on top and carried into the next turn. A loaded conversation's stored numbers are
   the prompt only too, so its last reply isn't counted until the next reading.
+- **What the conversation carries** (flag `context_items`): every memory the conversation's
+  context holds, drawn as a quiet layer (a soft white dot, a faint line, no glow) that stays at
+  rest through every turn; a recalled memory settles back to it when recall fades. It comes from
+  `context_injection.context_items` (only on a turn this session ran: another tab's has none, and
+  the set is kept), `load_conversation_response.context_items` (applied after the switch that
+  clears the last conversation's), and `context_items_changed` (fields at the root, not gated by
+  conversation: Aurora takes it only for the conversation on screen). A conversation switch, a
+  fresh chat and `conversation_reset` empty it. Each turn's recall is weighed by its item's
+  `state`: `new` / `changed` in full with the query wave, `in_context` / `referenced` partway,
+  `left_out` not lit. A carried memory the reply cites turns gold too.
+- **Reconnects with `context_items`:** DAWN doesn't re-send a change to the set missed while
+  disconnected, and only `load_conversation_response` carries it, so with the flag every
+  reconnect reloads the conversation (`load_conversation`, without redrawing the transcript)
+  rather than the lighter `set_active_conversation` re-anchor. It costs DAWN sending the message
+  list on each reconnect. If that proves heavy, the alternative is to ask DAWN to add
+  `context_items` to `set_active_conversation_response` and go back to the re-anchor.
 - Recall, citations and learning reach the core only while it shows; the context reading is kept
   for when it's switched on.
 

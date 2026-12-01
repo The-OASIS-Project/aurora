@@ -2,7 +2,7 @@
    or as the memory core on a DAWN that sends the user's memory graph, and survives losing its GPU
    context. These keep WebGL on; the rest of the smoke test runs without it (smoke.spec.ts). */
 
-import { SCENARIOS } from "../fake-dawn/scenarios.ts";
+import { CONVERSATION_ID, SCENARIOS } from "../fake-dawn/scenarios.ts";
 import { expect, expectSignedInShell, reactorIsLive, test } from "./fixture.ts";
 import type { Page } from "@playwright/test";
 
@@ -32,6 +32,23 @@ test("the memory core draws the graph DAWN sends, when this browser chose it", a
    const lit = await brighterPixels(page, withGraph, await coreShot(page, 240));
    /* About 330 here: a graph that isn't drawn lights about none. */
    expect(lit, "pixels the graph lights over an empty memory").toBeGreaterThan(150);
+});
+
+test("the memory core shows what the conversation's context carries, at rest", async ({
+   page,
+   dawn
+}) => {
+   test.setTimeout(90_000); // two settles; slow where WebGL runs in software
+   const fake = await dawn.boot(SCENARIOS.memoryCore);
+   await expectSignedInShell(page);
+   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
+   await settledBrightness(page, 240);
+   const carrying = await coreShot(page, 240);
+   fake.carryNothing(CONVERSATION_ID);
+   await settledBrightness(page, 240);
+   const lit = await brighterPixels(page, carrying, await coreShot(page, 240));
+   /* About 47 here, with forty facts carried; none when they aren't drawn. */
+   expect(lit, "pixels the carried memories light").toBeGreaterThan(20);
 });
 
 /* The core's center, as a PNG (base64). */

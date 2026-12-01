@@ -144,17 +144,19 @@ it("a dropped link with a conversation open: the restore goes in its place", () 
       const session = { token: "0".repeat(32), reconnected, sessionId: 2 };
       for (const f of connectFrames(SCENARIOS.signedIn, session))
          ws.onmessage!({ data: JSON.stringify(f) });
-      /* A fresh session lost the model's history, so it loads in full; its own session keeps
-         it, so only the pointer is re-set. The zone is known by now: no calendar re-ask. */
-      const restore = reconnected ? "set_active_conversation" : "load_conversation";
+      /* A fresh session lost the model's history, so it loads in full at once. Its own session
+         keeps it, but with context_items (this DAWN's) the conversation is reloaded too, to read
+         what its context carries, once the config frame has said so. The zone is known by now:
+         no calendar re-ask. */
+      const restore = "load_conversation";
+      const tail = reconnected ? ["get_memory_graph", restore] : [restore, "get_memory_graph"];
       expect(ws.sent.map((m) => m.type)).toEqual([
          "reconnect",
          ...ON_OPEN,
          "get_metrics",
          "ping",
          "phone_status",
-         restore,
-         "get_memory_graph"
+         ...tail
       ]);
       expect(ws.sent.find((m) => m.type === restore)?.payload).toMatchObject({
          conversation_id: CONVERSATION_ID

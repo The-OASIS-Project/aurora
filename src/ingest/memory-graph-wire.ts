@@ -86,9 +86,22 @@ export function parseRecall(items: unknown): RecallItem[] {
       if (!id) continue;
       const score = typeof it.score === "number" && Number.isFinite(it.score) ? it.score : 0;
       const entity = itemId(it.entity_id);
-      out.push(entity ? { itemId: id, score, entityId: entity } : { itemId: id, score });
+      const state = typeof it.state === "string" && it.state !== "" ? it.state : undefined;
+      out.push({
+         itemId: id,
+         score,
+         ...(entity ? { entityId: entity } : {}),
+         ...(state ? { state } : {})
+      });
    }
    return out;
+}
+
+/* DAWN's context_items (every memory the conversation's context holds), or undefined when the
+   field is absent (an older DAWN, or a set it couldn't read: keep what's known). */
+export function parseContextItems(v: unknown): string[] | undefined {
+   if (!Array.isArray(v)) return undefined;
+   return v.map(itemId).filter((id): id is string => id !== null);
 }
 
 /* The memories a memory_batch push says were just learned: only a batch DAWN just recorded

@@ -7,7 +7,12 @@
    - One recall per turn: an injection lights exactly its items (by score, normalised within the
      set), and a new turn clears the last one. An injection with no items sends no wave.
    - Citations hold gold until the next turn starts (DAWN sends them as the reply ends, and the
-     reactor goes idle at once). Only items that were injected can be cited.
+     reactor goes idle at once). Only items in context can be cited: this turn's, or an earlier
+     turn's the conversation still carries.
+   - What the conversation carries (DAWN's context_items, every memory its context holds) is kept
+     apart from recall: the reactor draws it as a quiet layer, and a recalled memory settles back
+     to it when recall fades. Each turn's recall is weighed by its item's state: sent now (new,
+     changed) in full, already carried (in_context, referenced) partway, left out not at all.
    - Learned memories fly in through the field and dock; each item animates once.
    - Reduced motion stops the motion (wave, ripples, flight) but still shows what's recalled,
      cited and learned: that is information. */
@@ -85,7 +90,13 @@ export interface RecallItem {
    itemId: string;
    score: number;
    entityId?: string; // DAWN's canonical subject entity, for a fact or relation
+   /* Its place in the turn (DAWN's items[].state): new, changed, in_context, referenced or
+      left_out. Absent (an older DAWN): new. */
+   state?: string;
 }
+
+/* An item already in context and recalled again lights this share of a fresh one. */
+const CARRIED_RECALL = 0.6;
 
 export interface LearnedItem {
    itemId: string;
@@ -128,6 +139,11 @@ export class MemoryCore {
    heat = new Float32Array(0); // a learned memory's flash on its entity (1 decaying)
    born = new Float32Array(0); // a new fact settling in (0 to 1; 1 = settled)
    lift = new Float32Array(0); // an entity brightened by its recalled facts (not itself lit)
+   /* What the conversation's context carries (DAWN's context_items), per node and per relation
+      edge; `carriedVersion` changes whenever they're mapped again. */
+   carried = new Uint8Array(0);
+   edgeCarried = new Uint8Array(0);
+   carriedVersion = 0;
    /* Per link (relation edges only). */
    edgeLit = new Float32Array(0);
    edgeCite = new Float32Array(0);
@@ -151,6 +167,7 @@ export class MemoryCore {
    private edgeScore = new Float32Array(0);
    private edgeCited = new Uint8Array(0);
    private recallItems: RecallItem[] = [];
+   private carriedIds: string[] = [];
    private readonly citedIds = new Set<string>();
    private readonly animated = new Set<string>();
    private turnOpen = false;
@@ -203,7 +220,10 @@ export class MemoryCore {
       this.edgeCite = new Float32Array(links);
       this.edgeScore = new Float32Array(links);
       this.edgeCited = new Uint8Array(links);
+      this.carried = new Uint8Array(g.count);
+      this.edgeCarried = new Uint8Array(links);
       this.graph = g;
+      this.mapCarried();
       this.retarget();
       for (const inc of this.incoming) if (inc.active) inc.target = this.dockOf(inc);
    }
@@ -225,6 +245,12 @@ export class MemoryCore {
       this.turnOpen = false;
    }
 
+   /* Every memory the conversation's context holds (DAWN's context_items; [] = none). */
+   setCarried(itemIds: readonly string[]): void {
+      this.carriedIds = [...itemIds];
+      this.mapCarried();
+   }
+
    /* DAWN's context_injection for the conversation on screen: what was pulled into context. */
    setRecall(items: readonly RecallItem[], memoryTokens?: number): void {
       if (!this.turnOpen) this.beginTurn();
@@ -236,19 +262,23 @@ export class MemoryCore {
       this.ring.fillRecall(byScore);
       this.gauge.setRecalled(items.length, memoryTokens);
       this.gauge.setCited(0, items.length);
-      if (items.length > 0) {
+      /* The query wave goes out only for memories sent this turn. */
+      if (items.some((it) => isFresh(it.state))) {
          this.wave = 0;
          this.waveHit = false;
       }
    }
 
-   /* DAWN's context_citations: the ones the reply cited. Only injected items count. */
+   /* DAWN's context_citations: the ones the reply cited. Only items in context count: this
+      turn's, or an earlier turn's the conversation still carries. */
    setCitations(itemIds: readonly string[]): void {
-      const injected = new Set(this.recallItems.map((it) => it.itemId));
-      for (const id of itemIds) if (injected.has(id)) this.citedIds.add(id);
+      const inContext = new Set([...this.recallItems.map((it) => it.itemId), ...this.carriedIds]);
+      for (const id of itemIds) if (inContext.has(id)) this.citedIds.add(id);
       this.retarget();
       this.ring.markCited([...this.citedIds]);
-      this.gauge.setCited(this.citedIds.size, this.recallItems.length);
+      const recalled = new Set(this.recallItems.map((it) => it.itemId));
+      const citedRecall = [...this.citedIds].filter((id) => recalled.has(id)).length;
+      this.gauge.setCited(citedRecall, this.recallItems.length);
    }
 
    /* Memories DAWN just stored. Each flies in once. */
@@ -404,11 +434,15 @@ export class MemoryCore {
       this.edgeCited.fill(0);
       const g = this.graph;
       if (!g) return;
+      /* A left-out item never reached the model: not lit, and not part of the normalizing. */
+      const lit = this.recallItems.filter((it) => it.state !== "left_out");
       let max = 0;
-      for (const it of this.recallItems) max = Math.max(max, it.score);
-      for (const it of this.recallItems) {
+      for (const it of lit) max = Math.max(max, it.score);
+      for (const it of lit) {
          const t = g.target(it.itemId, it.entityId);
-         const s = max > 0 ? Math.max(0.15, it.score / max) : 1;
+         const s =
+            (max > 0 ? Math.max(0.15, it.score / max) : 1) *
+            (isFresh(it.state) ? 1 : CARRIED_RECALL);
          const isCited = this.citedIds.has(it.itemId);
          if (t.node >= 0) {
             this.score[t.node] = Math.max(this.score[t.node], s);
@@ -419,6 +453,28 @@ export class MemoryCore {
             if (isCited) this.edgeCited[t.edge] = 1;
          }
       }
+      /* A citation of something this turn didn't recall: an earlier turn's, still carried. */
+      for (const id of this.citedIds) {
+         if (lit.some((it) => it.itemId === id)) continue;
+         const t = g.target(id);
+         if (t.node >= 0) this.cited[t.node] = 1;
+         if (t.edge >= 0) this.edgeCited[t.edge] = 1;
+      }
+   }
+
+   /* The carried set onto the graph (a memory the graph doesn't hold is left out). */
+   private mapCarried(): void {
+      const g = this.graph;
+      this.carried.fill(0);
+      this.edgeCarried.fill(0);
+      if (g) {
+         for (const id of this.carriedIds) {
+            const t = g.target(id);
+            if (t.node >= 0) this.carried[t.node] = 1;
+            if (t.edge >= 0) this.edgeCarried[t.edge] = 1;
+         }
+      }
+      this.carriedVersion++;
    }
 
    /* Where a learned memory docks: its entity (from the graph or DAWN), else its own node (a
@@ -464,4 +520,9 @@ export class MemoryCore {
    store, finer as it grows, up to 18. Meridians are 2.6 per latitude. */
 export function gridLatitudesFor(known: number): number {
    return Math.max(4, Math.min(18, Math.round(4 + 2.2 * Math.log2(Math.max(1, known / 150)))));
+}
+
+/* Sent to the model this turn (new, or changed since it was shown); an older DAWN sends no state. */
+function isFresh(state: string | undefined): boolean {
+   return state === undefined || state === "new" || state === "changed";
 }

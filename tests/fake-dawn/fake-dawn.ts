@@ -197,6 +197,13 @@ export class FakeDawn {
 
    readonly scenario: Scenario;
    private memoryEmpty = false; // get_memory_graph answers with an empty store
+   /* The memories a loaded conversation's context holds (context_items): forty of the fake graph's
+      facts, an entity and a relation (memory-graph.ts). */
+   private carried = [
+      ...Array.from({ length: 40 }, (_, i) => `fact:${1 + i * 5}`),
+      "entity:3",
+      "relation:2"
+   ];
    /* Who is signed in now: starts as the scenario says, and changes with a login or logout. */
    private signedIn: { authenticated: boolean; username: string };
    /* CSRF tokens handed out by /api/auth/csrf (with when), and the ones a login has used. Like
@@ -260,6 +267,16 @@ export class FakeDawn {
    /* The holding turn ends: each waiting turn is granted (turn_waiting false) and runs. */
    /* The user's memory is emptied (a delete-all): every tab hears the graph changed, as from
       DAWN, and reads it again. */
+   /* The conversation's context lets go of every memory (a forget, a compaction): every tab hears
+      it, as from DAWN. */
+   carryNothing(conv: number): void {
+      this.carried = [];
+      this.push(
+         { type: "context_items_changed", conversation_id: conv, context_items: [] },
+         { except: "" }
+      );
+   }
+
    forgetAllMemory(): void {
       this.memoryEmpty = true;
       this.push(
@@ -660,6 +677,15 @@ export class FakeDawn {
          /* A conversation the connection loaded or re-anchored to is where its turns run; a load
             also restores its reasoning on the session (webui_restore.c). */
          const ok = (out[0] as { payload?: { success?: unknown } }).payload?.success === true;
+         /* With context_items, a loaded conversation says what its context carries. */
+         if (
+            ok &&
+            type === "load_conversation" &&
+            this.scenario.features?.includes("context_items")
+         )
+            (out[0] as { payload: Record<string, unknown> }).payload.context_items = [
+               ...this.carried
+            ];
          if (ok && (type === "load_conversation" || type === "set_active_conversation")) {
             c.conversation = Number(payload.conversation_id);
             const saved = this.store.get(c.conversation);

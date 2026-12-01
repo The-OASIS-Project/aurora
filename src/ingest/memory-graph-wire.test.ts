@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseLearned, parseMemoryGraph, parseRecall } from "./memory-graph-wire.ts";
+import {
+   parseContextItems,
+   parseLearned,
+   parseMemoryGraph,
+   parseRecall
+} from "./memory-graph-wire.ts";
 
 describe("the memory graph's wire", () => {
    it("reads DAWN's graph, leaving out what's absent", () => {
@@ -65,5 +70,19 @@ describe("the memory graph's wire", () => {
       ]);
       expect(parseLearned({ change: "undone", ops })).toEqual([]);
       expect(parseLearned({ ops })).toEqual([]); // an older DAWN says nothing of why
+   });
+});
+
+describe("what the conversation's context carries", () => {
+   it("reads context_items, and says nothing when the field is absent", () => {
+      expect(parseContextItems(["fact:1", "", "entity:2", 3])).toEqual(["fact:1", "entity:2"]);
+      expect(parseContextItems([])).toEqual([]);
+      expect(parseContextItems(undefined)).toBeUndefined();
+   });
+
+   it("keeps each recalled item's state", () => {
+      expect(parseRecall([{ item_id: "fact:1", score: 1, state: "in_context" }])).toEqual([
+         { itemId: "fact:1", score: 1, state: "in_context" }
+      ]);
    });
 });
