@@ -340,6 +340,10 @@ export class Turn {
                break;
             }
             this.sinks.conversation.endReply();
+            /* The reply's size counts from here again: DAWN's next reading is the prompt of the
+               call after this one, which holds this text (a tool loop's), and a terminal end
+               means the next stream is another turn's. The gauge keeps the slice until then. */
+            this.replyChars = 0;
             /* A tool_iteration end is a mid-turn bubble seal (the tool loop re-issues
                stream_start/end per iteration); only a TERMINAL end carries the final answer. */
             const reason = typeof p.reason === "string" ? p.reason : "";
@@ -368,9 +372,6 @@ export class Turn {
                   arrives (which handles the TTS-tail timing). */
                this.replyEnded = true;
                this.liveStreamId = 0;
-               /* The next turn's reply counts from nothing, even when no idle follows (a job's
-                  re-engagement); the gauge keeps this one's slice until then. */
-               this.replyChars = 0;
                if (!this.dawnSpeaking && !this.tts.isSpeaking()) {
                   this.lastState = "idle";
                   /* resetTurnConv stays until the reset turn's own idle (applyState clears it):

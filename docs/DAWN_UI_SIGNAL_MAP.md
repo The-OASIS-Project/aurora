@@ -1289,8 +1289,10 @@ changes memory. Without the flag the memory core isn't offered.
   `memory_learned` (a `remember`) flies its facts in before the re-read places them.
 - **Gauge:** the `context` frame's `current` / `max` (dropped when its `conversation_id` names a
   conversation not on screen: a turn that ended after the switch), and a loaded conversation's
-  `context_tokens` / `context_max` (left out: never measured, so only the track shows). The reply
-  so far is counted from the streamed text, about 4 characters a token.
+  `context_tokens` / `context_max` (left out: never measured, so only the track shows). DAWN's reading is
+  the prompt of the turn's last call, without the reply it generated, so the reply (counted from
+  the streamed text, about 4 characters a token) is added on top and carried into the next turn. A loaded conversation's stored numbers are
+  the prompt only too, so its last reply isn't counted until the next reading.
 - Recall, citations and learning reach the core only while it shows; the context reading is kept
   for when it's switched on.
 

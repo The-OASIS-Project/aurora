@@ -64,17 +64,28 @@ describe("the context gauge", () => {
       expect(Math.abs(count(k, SegmentKind.Cited) - SEGMENTS * 0.03)).toBeLessThanOrEqual(1);
    });
 
-   it("carves this turn's parts out of DAWN's reading once it includes them", () => {
+   it("carves the recall out of DAWN's reading, which counts the prompt, and adds the reply", () => {
       const g = new ContextGauge();
       g.setReading(30_000, 100_000);
       g.startTurn();
       g.setRecalled(0, 10_000);
       g.setReplyTokens(5_000);
       expect(g.total()).toBeCloseTo(0.45);
-      g.setReading(46_000, 100_000); // DAWN reads again after the turn
-      expect(g.total()).toBeCloseTo(0.46);
+      g.setReading(41_000, 100_000); // DAWN reads the turn's prompt: conversation + recall
+      expect(g.total()).toBeCloseTo(0.46); // + the reply generated after it
       const k = kinds(g);
       expect(count(k, SegmentKind.Conversation)).toBe(Math.round(SEGMENTS * 0.31));
+      expect(count(k, SegmentKind.Reply)).toBe(Math.round(SEGMENTS * 0.05));
+   });
+
+   it("starts the next turn from the reading plus the last reply", () => {
+      const g = new ContextGauge();
+      g.setReading(40_000, 100_000);
+      g.setReplyTokens(5_000);
+      g.startTurn();
+      expect(g.total()).toBeCloseTo(0.45);
+      g.setRecalled(0, 2_000);
+      expect(g.total()).toBeCloseTo(0.47);
    });
 
    it("settles on DAWN's reading once it comes, even below the turn's estimate", () => {
@@ -84,7 +95,7 @@ describe("the context gauge", () => {
       g.setReplyTokens(2_000);
       expect(g.total()).toBeNull();
       g.setReading(8_000, 200_000); // the turn's reading
-      expect(g.total()).toBeCloseTo(0.04);
+      expect(g.total()).toBeCloseTo(0.05); // its prompt, and the 2,000-token reply after it
       /* A turn that compacted: the reading drops. */
       const h = new ContextGauge();
       h.setReading(160_000, 200_000);
@@ -92,7 +103,7 @@ describe("the context gauge", () => {
       h.setRecalled(0, 2_000);
       h.setReplyTokens(2_000);
       h.setReading(40_000, 200_000);
-      expect(h.total()).toBeCloseTo(0.2);
+      expect(h.total()).toBeCloseTo(0.21);
    });
 
    it("never fills past the whole window", () => {
@@ -110,11 +121,12 @@ describe("the reply counted in tokens", () => {
    it("is its share of the window, and nothing before the window's size is known", () => {
       const g = new ContextGauge();
       g.setReplyTokens(4_000);
+      expect(g.total()).toBeNull(); // no reading: only the track
       g.setReading(40_000, 200_000);
       g.startTurn();
-      expect(g.total()).toBeCloseTo(0.2);
+      expect(g.total()).toBeCloseTo(0.22); // that reply stays in context
       g.setReplyTokens(4_000);
-      expect(g.total()).toBeCloseTo(0.22);
+      expect(g.total()).toBeCloseTo(0.24);
    });
 });
 

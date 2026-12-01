@@ -124,6 +124,7 @@ export class Anchor implements Reactor {
    private worldPerPx = 0.009;
    private devicePxPerPx = 1;
    private coreColor: string | null = null; // null: the core's default
+   private replyTokens = 0; // the reply so far (or the last one), replayed with the reading
    private reading: { current: number | undefined; max: number | undefined } = {
       current: undefined,
       max: undefined
@@ -386,6 +387,7 @@ export class Anchor implements Reactor {
          }
          this.core = this.memory;
          this.memory.setContextReading(this.reading.current, this.reading.max);
+         this.memory.setReplyTokens(this.replyTokens);
       } else {
          this.core = this.classic;
       }
@@ -431,8 +433,8 @@ export class Anchor implements Reactor {
       this.memory?.setCoreColor(hex);
    }
 
-   /* DAWN's turns reach the memory core only while it shows; the context reading is kept, so the
-      gauge is right whenever it's switched on. */
+   /* DAWN's turns reach the memory core only while it shows; the context reading and the reply's
+      size are kept, so the gauge is right whenever it's switched on. */
    private get shownMemory(): MemoryReactor | null {
       return this.style === "memory" ? this.memory : null;
    }
@@ -451,8 +453,10 @@ export class Anchor implements Reactor {
    }
    conversationChanged(): void {
       this.memory?.conversationChanged(); // hidden too: the last conversation's recall is no more
+      this.replyTokens = 0;
    }
    setReplyTokens(tokens: number): void {
+      this.replyTokens = tokens;
       this.shownMemory?.setReplyTokens(tokens);
    }
 
@@ -466,6 +470,9 @@ export class Anchor implements Reactor {
    setState(state: ReactorState): void {
       this.state = state;
       this.core.setState(state);
+      /* A hidden memory core still hears that a turn started, so the last turn's recall and
+         citations can't come back as current when it's shown again. */
+      if (this.memory && this.memory !== this.core) this.memory.setState(state);
    }
 
    /* Ignite the reactor: run the boot power-on ramp from cold. The composition root calls

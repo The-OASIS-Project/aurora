@@ -3,9 +3,11 @@
    it this turn (cited ones raised in gold), and the reply being written. Unused segments are a
    faint track; with no reading at all, only the track shows.
 
-   The total is DAWN's reading (its `context` frame after a turn, or a loaded conversation's
-   numbers). During a turn, before DAWN reads again, this turn's recalled memories and the reply
-   so far are added on top; once DAWN's reading includes them, they are carved out of it. */
+   DAWN's reading (its `context` frame after a turn, or a loaded conversation's numbers) is the
+   prompt of the turn's last call: the conversation and this turn's recalled memories, not the
+   reply generated after it. So the reply is always added on top, and stays in the next turn's
+   starting point. During a turn, before DAWN reads again, the recalled memories are added on top
+   too; once its reading includes them, they are carved out of it. */
 
 export const SEGMENTS = 120;
 
@@ -37,9 +39,10 @@ export class ContextGauge {
    }
 
    /* A turn starts (or another conversation opens): this turn's parts begin from DAWN's last
-      reading. */
+      reading plus the reply after it (another conversation's reading then replaces this). */
    startTurn(): void {
-      this.base = this.usage;
+      this.base = this.usage === null ? null : clamp01(this.usage + this.reply); // the last reply stays
+      this.usage = this.base;
       this.included = false;
       this.recalledItems = 0;
       this.recalledTokens = undefined;
@@ -76,7 +79,7 @@ export class ContextGauge {
    /* The whole fill, 0 to 1, or null when there's no reading. */
    total(): number | null {
       if (this.usage === null) return null;
-      if (this.included) return this.usage;
+      if (this.included) return clamp01(this.usage + this.reply);
       return clamp01((this.base ?? this.usage) + this.recalled + this.reply);
    }
 
