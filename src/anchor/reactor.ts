@@ -24,7 +24,17 @@ const NO_REACTOR: Reactor = {
    setLevels: () => {},
    setStrain: () => {},
    setHesitation: () => {},
-   onLiveChange: () => {}
+   onLiveChange: () => {},
+   setStyle: () => {},
+   setMemoryGraph: () => {},
+   setCoreColor: () => {},
+   setRecall: () => {},
+   setCitations: () => {},
+   noteLearned: () => {},
+   setContextReading: () => {},
+   conversationChanged: () => {},
+   setReplyTokens: () => {},
+   setOcclusion: () => {}
 };
 
 /* Whether this browser gives out a WebGL2 context. Asked on a throwaway canvas, so a browser

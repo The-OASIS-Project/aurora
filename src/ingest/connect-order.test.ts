@@ -79,7 +79,8 @@ const AFTER_FRAMES = [
    "calendar_list_my_calendars",
    "calendar_upcoming_events",
    "ping",
-   "phone_status"
+   "phone_status",
+   "get_memory_graph" // the reactor's memory core, on a DAWN with memory_graph
 ];
 
 function types(ws: FakeSocket): string[] {
@@ -152,9 +153,12 @@ it("a dropped link with a conversation open: the restore goes in its place", () 
          "get_metrics",
          "ping",
          "phone_status",
-         restore
+         restore,
+         "get_memory_graph"
       ]);
-      expect(ws.sent.at(-1)?.payload).toMatchObject({ conversation_id: CONVERSATION_ID });
+      expect(ws.sent.find((m) => m.type === restore)?.payload).toMatchObject({
+         conversation_id: CONVERSATION_ID
+      });
       ing!.dispose();
    }
 });

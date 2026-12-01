@@ -23,3 +23,7 @@ playwright-report/
 
 # Local-only pre-commit extension (holds real names; never pushed)
 *.local.hook
+
+# Design handoffs (inputs from the design tool, not part of the repo)
+docs/handoff/
+aurora-reactor-handoff.zip

@@ -73,6 +73,7 @@ export class Turn {
       that turn goes idle (see conversation_reset); 0 = none. */
    resetTurnConv = 0; // set by the core's conversation_reset
    private lastState = "idle"; // last applied DAWN machine state (settleTurnOnSwitch)
+   private replyChars = 0; // this turn's streamed reply, for the context gauge
    /* Stop. DAWN acks a cancel at once (an untagged `idle` written straight to the socket), AHEAD of
       what the stopped turn had already queued (text, speech, tool steps, states), so the ack ends
       nothing. The turn's own end is its worker's conversation-tagged `idle` (DAWN's cancel exit),
@@ -309,7 +310,11 @@ export class Turn {
 
          case "stream_delta": {
             if (this.dropsStoppedReply()) break; // text still in flight from the reply stopped
-            this.sinks.conversation.appendDelta(str(p.delta));
+            const delta = str(p.delta);
+            this.sinks.conversation.appendDelta(delta);
+            /* The reply's size so far (about 4 characters a token), for the context gauge. */
+            this.replyChars += delta.length;
+            this.sinks.reactor.setReplyTokens(this.replyChars / 4);
             break;
          }
 
@@ -335,6 +340,10 @@ export class Turn {
                break;
             }
             this.sinks.conversation.endReply();
+            /* The reply's size counts from here again: DAWN's next reading is the prompt of the
+               call after this one, which holds this text (a tool loop's), and a terminal end
+               means the next stream is another turn's. The gauge keeps the slice until then. */
+            this.replyChars = 0;
             /* A tool_iteration end is a mid-turn bubble seal (the tool loop re-issues
                stream_start/end per iteration); only a TERMINAL end carries the final answer. */
             const reason = typeof p.reason === "string" ? p.reason : "";
@@ -365,7 +374,8 @@ export class Turn {
                this.liveStreamId = 0;
                if (!this.dawnSpeaking && !this.tts.isSpeaking()) {
                   this.lastState = "idle";
-                  this.resetTurnConv = 0;
+                  /* resetTurnConv stays until the reset turn's own idle (applyState clears it):
+                     its context reading comes after this and is tagged with that conversation. */
                   /* Nothing to stop now; the turn stays this session's own, so speech that follows
                      the text (it can start after it) still offers Stop. */
                   this.sinks.conversation.setTurnActive(false);
@@ -829,7 +839,10 @@ export class Turn {
    private applyState(st: string, detail?: string, tools?: unknown): void {
       const prev = this.lastState;
       this.lastState = st;
-      if (st === "idle") this.resetTurnConv = 0; // the reset turn (if any) has finished
+      if (st === "idle") {
+         this.resetTurnConv = 0; // the reset turn (if any) has finished
+         this.replyChars = 0; // the next turn's reply counts from nothing
+      }
       /* Drive the continuous echo-mute off DAWN's speaking state: it stays "speaking"
          across TTS sentence gaps, so muting on it (not on per-segment TTS playback)
          keeps the mic from hearing DAWN's own voice between sentences. */

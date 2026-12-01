@@ -52,6 +52,13 @@ export interface Palette {
    cool: string;
    coolGlow: string;
 
+   /* The reactor's memory core: its one core color (a warm, muted yellow), from which the
+      reactor computes its other shades (src/anchor/core-palette.ts), and the white that marks a
+      memory recalled into context. Inside the reactor only; not mirrored to CSS. Cited memories
+      use warnGlow, errors alert, whatever the core color is. */
+   reactorCore: string;
+   recalled: string;
+
    /* Text: low-luminance off-white with a faint teal cast, so it belongs to the
       same light as the accent rather than sitting on top as plain white. The
       three tiers stay above the contrast floor on pure black: `faint` is the
@@ -96,6 +103,9 @@ export const PALETTE: Palette = {
 
    cool: "#2FB4D6",
    coolGlow: "#97D9EA",
+
+   reactorCore: "#C8AD55",
+   recalled: "#E8FFFB",
 
    text: "#CAD7D5",
    textDim: "#8AA09C",
@@ -187,6 +197,10 @@ export const FEEL = {
    frontDwell: 2.8
 } as const;
 
+/* The conversation panel's backdrop: --ground-raise at this opacity, blurring what's behind by
+   this much. The reactor reads it too, to keep the panel's text readable over the memory core. */
+export const CONVO_PANEL = { alpha: 0.6, blurPx: 7 } as const;
+
 /* Convert "#RRGGBB" to normalized [r, g, b] in 0..1 for the WebGL anchor. */
 export function hexToRgb01(hex: string): [number, number, number] {
    const h = hex.replace("#", "");
@@ -215,6 +229,8 @@ export function applyPalette(p: Palette = PALETTE): void {
    root.setProperty("--text-dim", p.textDim);
    root.setProperty("--text-faint", p.textFaint);
    p.account.forEach((c, i) => root.setProperty(`--account-${i + 1}`, c));
+   root.setProperty("--convo-panel-alpha", `${CONVO_PANEL.alpha * 100}%`);
+   root.setProperty("--convo-panel-blur", `${CONVO_PANEL.blurPx}px`);
    applyType();
 }
 

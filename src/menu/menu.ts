@@ -30,6 +30,8 @@ export interface MenuToggle {
    label: string;
    get: () => boolean;
    toggle: () => void;
+   /* Shown only while this says so (checked each time the menu opens). */
+   available?: () => boolean;
 }
 
 /* A stepped slider setting (Display menu): a discrete ladder of values with a live
@@ -42,6 +44,10 @@ export interface MenuSlider {
    format: (v: number) => string;
    onChange: (v: number) => void;
    reset: () => void;
+   /* A CSS background drawn as the track (e.g. a spectrum). */
+   track?: string;
+   /* Shown only while this says so (checked each time the menu is drawn). */
+   available?: () => boolean;
 }
 
 export interface MenuOptions {
@@ -52,6 +58,8 @@ export interface MenuOptions {
    displayToggles: MenuToggle[];
    /* Optional stepped slider appended below the Display toggles (e.g. text/UI size). */
    displaySlider?: MenuSlider;
+   /* Optional slider right below the Display toggles (e.g. the memory core's colour). */
+   displayColor?: MenuSlider;
    /* System menu actions: open the Connection, Microphone, and About dialogs. Optional; a
       missing one renders its row as an inert stub. */
    onConnection?: () => void;
@@ -105,12 +113,15 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
    );
    const display = displayMenu(
       () =>
-         opts.displayToggles.map((t) => ({
-            label: t.label,
-            checked: t.get(),
-            onChange: () => t.toggle()
-         })),
-      opts.displaySlider
+         opts.displayToggles
+            .filter((t) => t.available?.() ?? true)
+            .map((t) => ({
+               label: t.label,
+               checked: t.get(),
+               onChange: () => t.toggle()
+            })),
+      opts.displaySlider,
+      opts.displayColor
    );
    /* System: preference toggles (e.g. Alarm sounds) above the Connection, Microphone, and
       About dialogs (each active when wired). New Chat now lives in the picker's header. */
@@ -204,7 +215,8 @@ function toggleMenu(
    size) below a divider. Like toggleMenu but with the extra control kind. */
 function displayMenu(
    getRows: () => ToggleRow[],
-   slider?: MenuSlider
+   slider?: MenuSlider,
+   color?: MenuSlider
 ): { el: HTMLElement; refresh: () => void } {
    const { el, dropdown } = menuGroup("Display");
    const refresh = (): void => {
@@ -215,18 +227,30 @@ function displayMenu(
          cb.type = "checkbox";
          cb.className = "menu-check";
          cb.checked = r.checked;
-         cb.addEventListener("change", r.onChange);
+         /* A toggle can bring rows in or out (Memory Core brings its colour). */
+         cb.addEventListener("change", () => {
+            r.onChange();
+            refresh();
+         });
          const span = document.createElement("span");
          span.textContent = r.label;
          row.append(cb, span);
          return row;
       });
+      if (color && (color.available?.() ?? true)) rows.push(sliderRow(color));
       if (slider) {
          const divider = document.createElement("div");
          divider.className = "menu-divider";
          rows.push(divider, sliderRow(slider));
       }
+      /* Rebuilt under a keyboard user's focus (a toggle that brings rows in or out): keep it on
+         the same control. */
+      const controls = (): HTMLElement[] => [
+         ...dropdown.querySelectorAll<HTMLElement>("input, button")
+      ];
+      const focused = controls().indexOf(document.activeElement as HTMLElement);
       dropdown.replaceChildren(...rows);
+      if (focused >= 0) controls()[focused]?.focus();
    };
    refresh();
    return { el, refresh };
@@ -244,7 +268,9 @@ function sliderRow(s: MenuSlider): HTMLElement {
 
    const range = document.createElement("input");
    range.type = "range";
-   range.className = "menu-slider";
+   range.className = s.track ? "menu-slider menu-slider-track" : "menu-slider";
+   range.setAttribute("aria-label", s.label);
+   if (s.track) range.style.background = s.track;
    range.min = "0";
    range.max = String(s.steps.length - 1);
    range.step = "1";

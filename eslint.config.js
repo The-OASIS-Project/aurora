@@ -96,7 +96,8 @@ export default tseslint.config(
          "coverage/",
          ".smoke/",
          "test-results/",
-         "playwright-report/"
+         "playwright-report/",
+         "docs/handoff/"
       ]
    },
    js.configs.recommended,
@@ -138,6 +139,11 @@ export default tseslint.config(
             regex: "^(?:\\./)*\\.\\./(?!anchor/|design/|util/)",
             allowTypeImports: true,
             message: "The anchor depends only on design and util (and Three.js)."
+         },
+         {
+            regex: "graph-standin",
+            message:
+               "The stand-in graph is for tests and development: load it with a dynamic import() behind import.meta.env.DEV, never statically."
          }
       ]
    }),

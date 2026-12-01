@@ -45,6 +45,12 @@ import "./styles/standby.css";
 
 import { applyPalette } from "./design/tokens.ts";
 import {
+   CORE_HUE_DEFAULT,
+   CORE_HUE_MAX,
+   CORE_HUE_MIN,
+   coreColorAt
+} from "./anchor/core-palette.ts";
+import {
    applyUiScale,
    formatUiScale,
    getUiScale,
@@ -151,16 +157,36 @@ const PANEL_LABELS: Record<string, string> = {
    star field and clouds are cheap but exposed for comparison). Persisted so a chosen
    profile survives a reload; the anchor applies it (below, and on each toggle). */
 const DISPLAY_KEY = "aurora.display";
-const display = ((): { starfield: boolean; clouds: boolean; bloom: boolean } => {
-   const d = { starfield: true, clouds: true, bloom: true };
+const display = ((): {
+   starfield: boolean;
+   clouds: boolean;
+   bloom: boolean;
+   memoryCore: boolean;
+   coreHue: number;
+} => {
+   const d = {
+      starfield: true,
+      clouds: true,
+      bloom: true,
+      memoryCore: false,
+      coreHue: CORE_HUE_DEFAULT
+   };
    try {
       const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? "{}") as Record<
          string,
          unknown
       >;
-      for (const k of Object.keys(d) as (keyof typeof d)[]) {
+      for (const k of ["starfield", "clouds", "bloom", "memoryCore"] as const) {
          if (typeof saved[k] === "boolean") d[k] = saved[k];
       }
+      const hue = saved.coreHue;
+      if (
+         typeof hue === "number" &&
+         Number.isInteger(hue) &&
+         hue >= CORE_HUE_MIN &&
+         hue <= CORE_HUE_MAX
+      )
+         d.coreHue = hue;
    } catch {
       /* corrupt/absent -> defaults (all on) */
    }
@@ -172,6 +198,25 @@ const saveDisplay = (): void => localStorage.setItem(DISPLAY_KEY, JSON.stringify
 anchor.setStarfield(display.starfield);
 anchor.setClouds(display.clouds);
 anchor.setBloom(display.bloom);
+anchor.setCoreColor(coreColorAt(display.coreHue));
+/* The memory core draws DAWN's memory graph, so it's offered only once there is one to draw. In
+   development, ?reactor=standin draws a generated graph shaped like a real store instead of
+   DAWN's (loaded only in development builds). */
+let memoryGraphReady = false;
+const standIn =
+   import.meta.env.DEV && new URLSearchParams(window.location.search).get("reactor") === "standin";
+if (standIn) {
+   const { standInGraphData } = await import("./anchor/graph-standin.ts");
+   anchor.setMemoryGraph(standInGraphData());
+   memoryGraphReady = true;
+}
+const applyReactorStyle = (): void => {
+   const memory = display.memoryCore && memoryGraphReady;
+   anchor.setStyle(memory ? "memory" : "classic");
+   /* The memory core has its own frame; the classic reactor's reticle would cross it. */
+   document.body.classList.toggle("reactor-memory", memory);
+};
+applyReactorStyle();
 /* TTS toggle is backed by the ingest (DAWN), which exists further down; wired once it
    does. (New Chat now lives in the conversation picker's header, not the System menu.) */
 const ttsControl = { get: (): boolean => false, toggle: (): void => {} };
@@ -595,8 +640,39 @@ const menu = mountMenu(stage, {
             anchor.setBloom((display.bloom = !display.bloom));
             saveDisplay();
          }
+      },
+      {
+         label: "Memory Core",
+         get: () => display.memoryCore,
+         available: () => memoryGraphReady,
+         toggle: () => {
+            display.memoryCore = !display.memoryCore;
+            applyReactorStyle();
+            saveDisplay();
+         }
       }
    ],
+   /* The memory core's colour, by hue: the bar shows the hues offered, computed like the core. */
+   displayColor: {
+      label: "Core Color",
+      steps: Array.from({ length: CORE_HUE_MAX - CORE_HUE_MIN + 1 }, (_, i) => CORE_HUE_MIN + i),
+      get: () => display.coreHue,
+      format: (v) => (v === CORE_HUE_DEFAULT ? "Default" : "Reset"),
+      onChange: (v) => {
+         display.coreHue = v;
+         anchor.setCoreColor(coreColorAt(v));
+         saveDisplay();
+      },
+      reset: () => {
+         display.coreHue = CORE_HUE_DEFAULT;
+         anchor.setCoreColor(coreColorAt(CORE_HUE_DEFAULT));
+         saveDisplay();
+      },
+      track: `linear-gradient(to right, ${Array.from({ length: 10 }, (_, i) =>
+         coreColorAt(CORE_HUE_MIN + ((CORE_HUE_MAX - CORE_HUE_MIN) * i) / 9)
+      ).join(", ")})`,
+      available: () => memoryGraphReady && display.memoryCore
+   },
    displaySlider: {
       label: "Text Size",
       steps: UI_SCALE_STEPS,
@@ -776,6 +852,7 @@ const login = mountLogin(stage, {
 const conversation = mountConversation(stage, {
    onSubmit: (text, attachments) => ingest.submit(text, attachments),
    onCancel: () => ingest.cancelTurn(),
+   onCover: (rect) => anchor.setOcclusion(rect),
    onStopOther: () => ingest.stopOtherReply(),
    /* An offline Enter keeps the draft and says why, instead of clearing it into the void. */
    canSubmit: () => dawn.canSendTurn(),
@@ -847,7 +924,26 @@ const reactorSink: ReactorSink = {
    },
    setLevels: (b) => anchor.setLevels(b),
    setStrain: (l) => anchor.setStrain(l),
-   setHesitation: (l) => anchor.setHesitation(l)
+   setHesitation: (l) => anchor.setHesitation(l),
+   setMemoryGraph: (data) => {
+      if (standIn) return; // the stand-in is drawn instead
+      anchor.setMemoryGraph(data);
+      memoryGraphReady = data !== null;
+      applyReactorStyle(); // offered (and shown, if chosen) only while there's a graph
+   },
+   /* The stand-in's made-up ids aren't DAWN's: its turns would light whatever happened to match. */
+   setRecall: (items, memoryTokens) => {
+      if (!standIn) anchor.setRecall(items, memoryTokens);
+   },
+   setCitations: (ids) => {
+      if (!standIn) anchor.setCitations(ids);
+   },
+   noteLearned: (items) => {
+      if (!standIn) anchor.noteLearned(items);
+   },
+   setContextReading: (current, max) => anchor.setContextReading(current, max),
+   conversationChanged: () => anchor.conversationChanged(),
+   setReplyTokens: (tokens) => anchor.setReplyTokens(tokens)
 };
 
 /* Decorate the notify sink so an `urgent` notice (ringing alarm / live timer|reminder|briefing

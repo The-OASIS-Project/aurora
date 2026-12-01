@@ -81,6 +81,15 @@ visualizer and keeps that signal vocabulary:
 - gauge arcs = throughput and hesitation (from `metrics_update`),
 - fresnel core = conversation state plus a heartbeat.
 
+It is a shell (`anchor.ts`: renderer, bloom, nebula, boot ramp, standby, context loss) around one
+of two cores, chosen in the Display menu. The classic core (`classic-core.ts`) is the reactor
+above. The memory core (`memory-reactor.ts`, its model in `memory-core.ts`) draws DAWN's memory
+instead: the graph of entities, facts, relations and summaries (`get_memory_graph`), lit by what
+each turn recalls (`context_injection`), gold where the reply cites it (`context_citations`), new
+memories flying in as DAWN learns them (`memory_batch`, `memory_learned`), the context window as a
+gauge, and the ids it touched on a ring. It is offered only while DAWN sends a graph, and keeps
+the reactor dim enough behind the raised conversation panel for its text to stay readable.
+
 The anchor is a full-screen canvas that also holds the drifting particle nebula, so
 there is no compositing seam between the background and the reactor. (The bloom pass
 outputs opaque black with no alpha, which is why the ground token is pure black by

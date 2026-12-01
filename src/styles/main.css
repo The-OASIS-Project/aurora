@@ -151,6 +151,11 @@ body.boot-anim #stage > #console {
    pointer-events: none;
 }
 
+/* The memory core draws its own frame and ID ring where the reticle would sit. */
+body.reactor-memory #reticle {
+   display: none;
+}
+
 /* Attention budget (brief S3.3): while the user is engaged with the input, the
    pinned rails and reticle dim so the exchange takes center. The corner HUD
    (clock/telemetry) stays put - dimming it on focus read as noise, not calm.
@@ -548,6 +553,11 @@ body.engaged #docks {
    border: none;
    border-radius: 50%;
    background: var(--accent);
+}
+/* A slider whose track is drawn (the Core Color spectrum): taller, so the colours read. */
+.menu-slider-track {
+   height: 6px;
+   border-radius: 3px;
 }
 .menu-slider:focus-visible {
    outline: 2px solid var(--accent);
