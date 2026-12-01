@@ -15,8 +15,8 @@
 import * as THREE from "three";
 
 import { PALETTE } from "../design/tokens.ts";
-import type { CoreFrame, ReactorCore } from "./reactor-core.ts";
-import { MemoryCore, type CoreState, type LearnedItem, type RecallItem } from "./memory-core.ts";
+import type { CoreFrame, CoreState, ReactorCore } from "./reactor-core.ts";
+import { MemoryCore, type LearnedItem, type RecallItem } from "./memory-core.ts";
 import { LinkKind, NodeKind, type MemoryGraph } from "./memory-graph.ts";
 import { IdRing, SLOTS, SlotKind } from "./id-ring.ts";
 import { SEGMENTS, SegmentKind } from "./context-gauge.ts";
@@ -41,7 +41,7 @@ import {
 import { ArcBatch } from "./arc-batch.ts";
 import { RadialGlow } from "./radial-glow.ts";
 import { RingText } from "./ring-text.ts";
-import { DepthMode, SegmentBatch } from "./segment-batch.ts";
+import { DepthMode, Own, SegmentBatch } from "./segment-batch.ts";
 import { NodeBatch } from "./node-batch.ts";
 import { GlowBatch } from "./glow-batch.ts";
 
@@ -66,12 +66,13 @@ export class MemoryReactor implements ReactorCore {
    private hesitation = 0;
    private hesitationTarget = 0;
    private orbitAngle = [0, 2.1];
+   private lastMt = -1; // the last frame's motion time (none yet)
    private graph: MemoryGraph | null = null;
 
    /* Colours: the core's shades (sRGB 0 to 255), and this frame's (tinted toward alert on error). */
    private shades = coreShades();
    private readonly teal = hexToRgb(PALETTE.accent);
-   private readonly frameTeal = FIXED.frame;
+   private readonly frameTeal = FIXED.frame; // accent-soft, also the conversation links' colour
    private readonly cBody: Rgb = [0, 0, 0];
    private readonly cEntity: Rgb = [0, 0, 0];
    private readonly cRelation: Rgb = [0, 0, 0];
@@ -106,7 +107,11 @@ export class MemoryReactor implements ReactorCore {
    private nodeLinks: Int32Array[] = []; // links touching each node
    private linkAlpha = new Float32Array(0); // a quiet link's own alpha (before depth and intensity)
    private linkWidth = new Float32Array(0);
-   private readonly dirtyLinks = new Set<number>();
+   /* The links restyled hot this frame (each once), to go quiet next frame. */
+   private linkHot = new Uint8Array(0);
+   private hotLinks = new Int32Array(0);
+   private hotLinkCount = 0;
+   private graphR = GRAPH_RADIUS_PX; // this frame's graph radius (it breathes)
    private prevHot = new Int32Array(0);
    private prevHotCount = 0;
    private readonly rot = new THREE.Matrix3();
@@ -146,6 +151,7 @@ export class MemoryReactor implements ReactorCore {
          (b.mat.uniforms.uDepthA.value as THREE.Vector3).copy(BAND_ALPHA);
          b.mat.uniforms.uPersp.value = 0.14;
       }
+      for (const b of [this.links, this.nodes, this.grid, this.gridOld]) b.setAlert(FIXED.alert);
    }
 
    /* --- Inputs ------------------------------------------------------------------------------ */
@@ -163,8 +169,14 @@ export class MemoryReactor implements ReactorCore {
       this.hesitationTarget = clamp01(load);
    }
 
-   setGraph(g: MemoryGraph): void {
+   /* The graph to draw (null: none, until the next one). */
+   setGraph(g: MemoryGraph | null): void {
       this.graph = g;
+      if (!g) {
+         this.nodes.commitLayout(0);
+         this.links.commit(0);
+         return;
+      }
       this.model.setGraph(g);
       this.layoutGraph(g);
    }
@@ -210,11 +222,19 @@ export class MemoryReactor implements ReactorCore {
    frame(f: CoreFrame): void {
       const { dt, mt, bootGain, lightGain } = f;
       const unit = (this.root.userData.unit as number | undefined) ?? 0.009;
-      this.root.scale.setScalar(unit * (0.72 + 0.28 * bootGain));
+      /* y flipped: the design's maths is a canvas's, y pointing down. */
+      const sc = unit * (0.72 + 0.28 * bootGain);
+      this.root.scale.set(sc, -sc, sc);
 
       /* The voice ring first: its mean level drives the core and the field. */
       const energy = this.voiceEnergy(mt);
-      this.model.tick(dt, energy, this.reduced);
+      this.model.tick(
+         dt,
+         energy,
+         this.reduced,
+         this.lastMt < 0 ? 0 : Math.max(0, mt - this.lastMt)
+      );
+      this.lastMt = mt;
       const p = this.model.p;
       this.hesitation +=
          (this.hesitationTarget - this.hesitation) * (this.reduced ? 1 : 1 - Math.exp(-2.6 * dt));
@@ -233,7 +253,7 @@ export class MemoryReactor implements ReactorCore {
       this.drawVoiceRing(mt, p.bar, p.hue, lightGain);
       this.drawNucleus(I);
       this.drawWave(p.recall, lightGain);
-      this.drawGraph(mt, breath, I, lightGain);
+      this.drawGraph(mt, breath, I, p.hue, lightGain);
       this.drawLearning(lightGain);
       this.drawField(dt, mt, energy, lightGain);
       this.drawOrbits(dt, mt, lightGain);
@@ -305,7 +325,7 @@ export class MemoryReactor implements ReactorCore {
 
    private drawIdRing(light: number): void {
       const ring = this.model.ring;
-      this.ring.setRotation(IdRing.rotation(this.model.clock));
+      this.ring.setRotation(IdRing.rotation(this.model.clock)); // the clock learned ids land on
       for (let s = 0; s < SLOTS; s++) {
          this.ring.setLabel(s, ring.label[s], (s / SLOTS) * TAU);
          const k = ring.kind[s];
@@ -334,7 +354,7 @@ export class MemoryReactor implements ReactorCore {
       const w = TAU / SEGMENTS;
       for (let i = 0; i < SEGMENTS; i++) {
          const a0 = -Math.PI / 2 + i * w + 0.006;
-         const a1 = -Math.PI / 2 + (i + 1) * w - 0.006;
+         const a1 = -Math.PI / 2 + (i + 1) * w - 0.012;
          const k = this.gauge[i];
          if (k === SegmentKind.Cited) {
             this.flat.add(
@@ -348,14 +368,20 @@ export class MemoryReactor implements ReactorCore {
             );
             continue;
          }
-         const [c, a] =
+         const c =
+            k === SegmentKind.Recalled
+               ? this.cWhite
+               : k === SegmentKind.Reply
+                 ? this.cEntity
+                 : this.cBody;
+         const a =
             k === SegmentKind.Conversation
-               ? [this.cBody, 0.75]
+               ? 0.75
                : k === SegmentKind.Recalled
-                 ? [this.cWhite, 0.85]
+                 ? 0.85
                  : k === SegmentKind.Reply
-                   ? [this.cEntity, 0.6]
-                   : [this.cBody, 0.08];
+                   ? 0.6
+                   : 0.08;
          this.flat.add(
             0,
             0,
@@ -436,7 +462,7 @@ export class MemoryReactor implements ReactorCore {
    private drawWave(recall: number, light: number): void {
       const w = this.model.wave;
       if (w < 0) return;
-      const a = 0.55 * Math.pow(1 - w, 1.5) * Math.max(recall, 0.5) * light;
+      const a = 0.55 * Math.pow(1 - w, 1.5) * recall * light;
       this.ringArcs(this.flat, 0, 0, w * FIELD_RADIUS, 1.5, specColor(this.cWhite, a, this.lin));
    }
 
@@ -457,6 +483,8 @@ export class MemoryReactor implements ReactorCore {
          this.quietNode(i, k);
       }
       this.nodes.commitLayout(n);
+      this.prevHot = new Int32Array(n);
+      this.prevHotCount = 0;
 
       const links = Math.min(g.linkA.length, MAX_LINKS);
       this.linkAlpha = new Float32Array(links);
@@ -475,45 +503,57 @@ export class MemoryReactor implements ReactorCore {
                : k === LinkKind.Tether
                  ? 0.15
                  : k === LinkKind.Conversation
-                   ? 0.3
+                   ? 0.22
                    : 0.12;
          this.linkWidth[l] = k === LinkKind.Relation ? 0.8 : k === LinkKind.Conversation ? 1 : 0.6;
-         this.quietLink(l, k, g.pos, a, b);
+         this.links.set(
+            l,
+            g.pos,
+            a * 3,
+            g.pos,
+            b * 3,
+            0,
+            this.frameTeal,
+            0,
+            k === LinkKind.Conversation
+         );
+         this.quietLink(l, k);
       }
       this.nodeLinks = touching.map((t) => Int32Array.from(t));
       this.links.commit(links);
-      this.dirtyLinks.clear();
-      this.prevHot = new Int32Array(n);
-      this.prevHotCount = 0;
+      this.linkHot = new Uint8Array(links);
+      this.hotLinks = new Int32Array(links);
+      this.hotLinkCount = 0;
    }
 
    private kindColor(k: number): Rgb {
       return k === NodeKind.Fact ? this.shades.body : this.shades.entity;
    }
 
+   /* A summary and a conversation link take the core's intensity but not the depth's alpha. */
    private quietNode(i: number, k: number): void {
-      this.nodes.size[i] = this.baseSize[i];
-      this.nodes.own[i] = 0;
-      this.nodes.setColor(i, this.kindColor(k), this.baseAlpha[i]);
+      this.nodes.style(
+         i,
+         this.baseSize[i],
+         this.kindColor(k),
+         this.baseAlpha[i],
+         k === NodeKind.Summary ? Own.Intensity : Own.None
+      );
    }
 
-   private quietLink(l: number, k: number, pos: Float32Array, a: number, b: number): void {
+   private quietLink(l: number, k: number): void {
       const c =
          k === LinkKind.Relation || k === LinkKind.Similar
             ? this.shades.relation
             : k === LinkKind.Conversation
-              ? this.teal
+              ? this.frameTeal
               : this.shades.body;
-      this.links.set(
+      this.links.style(
          l,
-         pos,
-         a * 3,
-         pos,
-         b * 3,
          this.linkWidth[l],
          c,
          this.linkAlpha[l],
-         k === LinkKind.Conversation
+         k === LinkKind.Conversation ? Own.Intensity : Own.None
       );
    }
 
@@ -533,7 +573,7 @@ export class MemoryReactor implements ReactorCore {
       return this.scratchP;
    }
 
-   private drawGraph(mt: number, breath: number, I: number, light: number): void {
+   private drawGraph(mt: number, breath: number, I: number, hue: number, light: number): void {
       const g = this.graph;
       const m = this.model;
       const wob = wobbleAt(mt);
@@ -543,21 +583,25 @@ export class MemoryReactor implements ReactorCore {
       this.mB.set(Math.cos(ry), 0, Math.sin(ry), 0, 1, 0, -Math.sin(ry), 0, Math.cos(ry));
       this.rot.multiplyMatrices(this.mB, this.mA);
       const R = GRAPH_RADIUS_PX * (0.97 + 0.03 * breath);
-      for (const b of [this.links, this.nodes]) {
-         (b.mat.uniforms.uRot.value as THREE.Matrix3).copy(this.rot);
-         b.mat.uniforms.uScale.value = R;
-         b.mat.uniforms.uIntensity.value = I;
-      }
+      this.graphR = R;
+      this.orient(this.links.mat, R);
+      this.orient(this.nodes.mat, R);
+      this.links.setLight(I, hue);
+      this.nodes.setLight(I, hue);
       if (!g) return;
 
-      /* Last frame's hot nodes and their links go quiet again; this frame's are drawn hot. */
+      /* Last frame's hot nodes and their links go quiet again; this frame's are drawn hot. Only
+         what changed is uploaded. */
       for (let j = 0; j < this.prevHotCount; j++) {
          const i = this.prevHot[j];
          this.quietNode(i, g.kind[i]);
       }
-      for (const l of this.dirtyLinks)
-         this.quietLink(l, g.linkKind[l], g.pos, g.linkA[l], g.linkB[l]);
-      this.dirtyLinks.clear();
+      for (let j = 0; j < this.hotLinkCount; j++) {
+         const l = this.hotLinks[j];
+         this.linkHot[l] = 0;
+         this.quietLink(l, g.linkKind[l]);
+      }
+      this.hotLinkCount = 0;
 
       const n = Math.min(m.hotCount, this.prevHot.length);
       for (let j = 0; j < n; j++) {
@@ -580,9 +624,13 @@ export class MemoryReactor implements ReactorCore {
                cite,
                this.s1
             );
-            this.nodes.size[i] = 1.2 + (1 - born) * 3;
-            this.nodes.own[i] = 1;
-            this.nodes.setColor(i, fc, (0.4 + lift * 0.6) * Math.max(0.3, born) * light);
+            this.nodes.style(
+               i,
+               1.2 + (1 - born) * 3,
+               fc,
+               (0.4 + lift * 0.6) * Math.max(0.3, born) * light,
+               Own.Full
+            );
          } else {
             const size = this.baseSize[i] + 0.6 + lit * 1.6 + heat * 3;
             const ec = mix(
@@ -591,9 +639,7 @@ export class MemoryReactor implements ReactorCore {
                cite,
                this.s1
             );
-            this.nodes.size[i] = size;
-            this.nodes.own[i] = 1;
-            this.nodes.setColor(i, ec, (0.5 + glowAmt * 0.5) * light);
+            this.nodes.style(i, size, ec, (0.5 + glowAmt * 0.5) * light, Own.Full);
             if (glowAmt > 0.02) {
                const hc = cite > lit * 0.6 ? this.cGold : this.cWhite;
                this.glows.add(sx, sy, 16, specColor(hc, 0.5 * glowAmt * light, this.lin));
@@ -618,27 +664,39 @@ export class MemoryReactor implements ReactorCore {
       this.prevHotCount = n;
       /* A relation lit by itself (injected as a relation), even if neither end is hot. */
       for (let l = 0; l < m.edgeLit.length; l++) {
-         if (m.edgeLit[l] > 0.04 && !this.dirtyLinks.has(l)) this.hotLink(g, l, R, mt, light);
+         if (m.edgeLit[l] > 0.04) this.hotLink(g, l, R, mt, light);
       }
       this.nodes.commitState();
-      this.links.commit(this.links.count, true);
+      this.links.commitStyle();
+   }
+
+   /* The graph's rotation and radius on one of its materials. */
+   private orient(mat: THREE.ShaderMaterial, R: number): void {
+      (mat.uniforms.uRot.value as THREE.Matrix3).copy(this.rot);
+      mat.uniforms.uScale.value = R;
+   }
+
+   /* One field grid at this frame's rotation, brightness and tint (hidden when it has faded out). */
+   private shell(b: SegmentBatch, intensity: number, hue: number): void {
+      (b.mat.uniforms.uRot.value as THREE.Matrix3).copy(this.fieldRot);
+      b.setLight(intensity, hue);
+      b.mesh.visible = intensity > 0.0005;
    }
 
    private hotLink(g: MemoryGraph, l: number, R: number, mt: number, light: number): void {
-      if (l >= this.linkAlpha.length || this.dirtyLinks.has(l)) return;
+      if (l >= this.linkHot.length || this.linkHot[l]) return;
       const m = this.model;
       const a = g.linkA[l];
       const b = g.linkB[l];
       const k = g.linkKind[l];
-      this.dirtyLinks.add(l);
+      this.linkHot[l] = 1;
+      this.hotLinks[this.hotLinkCount++] = l;
       if (k === LinkKind.Relation) {
          const on = Math.max(m.edgeLit[l], Math.min(m.lit[a], m.lit[b]));
          const cit = Math.max(m.edgeCite[l], Math.min(m.cite[a], m.cite[b]));
          if (on < 0.04 && cit < 0.04) return;
          const c = mix(mix(this.cRelation, this.cWhite, on, this.s1), this.cPeak, cit, this.s1);
-         this.links.width[l] = 1 + on * 0.6;
-         this.links.own[l] = 1;
-         this.links.setColor(l, c, (0.2 + on * 0.65) * light);
+         this.links.style(l, 1 + on * 0.6, c, (0.2 + on * 0.65) * light, Own.Full);
          /* A signal dot runs along it. */
          const f = (mt * 0.9 + l * 0.37) % 1;
          const pa = this.project(g, a, R);
@@ -667,14 +725,14 @@ export class MemoryReactor implements ReactorCore {
          m.cite[node],
          this.s1
       );
-      this.links.own[l] = 1;
-      this.links.setColor(l, fc, (0.12 + lift * 0.4) * light);
+      const width = k === LinkKind.Tether ? 0.8 : this.linkWidth[l];
+      this.links.style(l, width, fc, (0.12 + lift * 0.4) * light, Own.Full);
    }
 
    /* Learned memories flying in: from outside the field to where they dock, with a gold trail. */
    private drawLearning(light: number): void {
       const g = this.graph;
-      const R = GRAPH_RADIUS_PX;
+      const R = this.graphR; // where its node is drawn this frame
       for (const inc of this.model.incoming) {
          if (!inc.active) continue;
          const sx = Math.cos(inc.angle) * LEARN_START_RADIUS;
@@ -712,9 +770,10 @@ export class MemoryReactor implements ReactorCore {
          (1 - p.hue * 0.3 * flicker) *
          light;
       const R = FIELD_RADIUS;
+      /* The design's gradient runs from 0.55 R to R, with its stops at 0, 0.75, 0.95 and 1. */
       this.rim.setStop(0, R * 0.55, specColor(this.cFieldB, 0, this.lin));
-      this.rim.setStop(1, R * 0.75, specColor(this.cFieldB, 0.035 * Ib, this.lin));
-      this.rim.setStop(2, R * 0.95, specColor(this.cField, 0.16 * Ib, this.lin));
+      this.rim.setStop(1, R * (0.55 + 0.45 * 0.75), specColor(this.cFieldB, 0.035 * Ib, this.lin));
+      this.rim.setStop(2, R * (0.55 + 0.45 * 0.95), specColor(this.cField, 0.16 * Ib, this.lin));
       this.rim.setStop(3, R, specColor(this.cField, 0, this.lin));
       this.ringArcs(this.flat, 0, 0, R, 1, specColor(this.cField, 0.3 * Ib, this.lin));
 
@@ -732,14 +791,8 @@ export class MemoryReactor implements ReactorCore {
       this.mA.set(1, 0, 0, 0, Math.cos(brx), -Math.sin(brx), 0, Math.sin(brx), Math.cos(brx));
       this.mB.set(Math.cos(bry), 0, Math.sin(bry), 0, 1, 0, -Math.sin(bry), 0, Math.cos(bry));
       this.fieldRot.multiplyMatrices(this.mB, this.mA);
-      for (const [b, k] of [
-         [this.grid, this.gridFade],
-         [this.gridOld, 1 - this.gridFade]
-      ] as const) {
-         (b.mat.uniforms.uRot.value as THREE.Matrix3).copy(this.fieldRot);
-         b.mat.uniforms.uIntensity.value = Ib * k;
-         b.mesh.visible = k > 0.001;
-      }
+      this.shell(this.grid, Ib * this.gridFade, p.hue);
+      this.shell(this.gridOld, Ib * (1 - this.gridFade), p.hue);
 
       /* Ripples where something touched the field. */
       for (const h of m.hits) {
@@ -924,7 +977,7 @@ function setFlat(
    p[3] = x1;
    p[4] = y1;
    p[5] = 0;
-   b.set(i, p, 0, p, 3, width, c, alpha, false, true);
+   b.set(i, p, 0, p, 3, width, c, alpha, false, Own.Full);
 }
 const FLAT = [0, 0, 0, 0, 0, 0];
 

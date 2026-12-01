@@ -5,13 +5,45 @@
    the field's limb (a shell seen edge-on is brightest).
 
    Colours are given as the design's sRGB colour and alpha and turned into linear, premultiplied
-   light in the shader, so they add like the design's canvas did. */
+   light in the shader, so they add like the design's canvas did. An item's alpha is its own
+   (Own.Full: a hot item, coloured by the reactor), takes the core's intensity (Own.Intensity), or
+   takes the depth's alpha and the intensity too (Own.None); the last two are pulled toward alert
+   on error in the shader, so a quiet graph needs no re-upload to turn. That pull is one colour for
+   every quiet item, coarser than the per-kind tint the reactor gives a hot one. */
 
 import * as THREE from "three";
 import type { Rgb } from "./core-palette.ts";
 
 export const DepthMode = { None: 0, Bands: 1, Limb: 2 } as const;
 export type DepthMode = (typeof DepthMode)[keyof typeof DepthMode];
+
+export const Own = { None: 0, Full: 1, Intensity: 2 } as const;
+export type Own = (typeof Own)[keyof typeof Own];
+
+/* Shared GLSL: an item's colour and alpha factor by its Own mode (see the header). */
+export const OWN_GLSL = `
+uniform float uIntensity;
+uniform float uHue;     // 0 to 1: how far toward alert (error)
+uniform vec3 uAlert;    // sRGB 0 to 1
+vec3 ownColor(vec3 c, float own) { return own > 0.5 && own < 1.5 ? c : mix(c, uAlert, uHue); }
+float ownAlpha(float own, float depthA) {
+   return own > 1.5 ? uIntensity : own > 0.5 ? 1.0 : depthA * uIntensity;
+}`;
+
+/* Shared uniforms for OWN_GLSL. */
+export function ownUniforms(): Record<string, THREE.IUniform> {
+   return { uIntensity: { value: 1 }, uHue: { value: 0 }, uAlert: { value: new THREE.Vector3() } };
+}
+
+/* Upload the items in [lo, hi] of these attributes with the next draw (nothing if hi < lo). Ranges
+   add up until three uploads them, so a whole upload and a restyle in one frame both land. */
+export function uploadRange(attrs: THREE.BufferAttribute[], lo: number, hi: number): void {
+   if (hi < lo) return;
+   for (const a of attrs) {
+      a.addUpdateRange(lo * a.itemSize, (hi - lo + 1) * a.itemSize);
+      a.needsUpdate = true;
+   }
+}
 
 /* Shared GLSL: sRGB (0 to 1) times alpha to linear light. */
 export const SPEC_GLSL = `
@@ -49,11 +81,11 @@ attribute vec3 iB;
 attribute float iWidth;
 attribute vec4 iColor;   // sRGB colour, alpha
 attribute float iDash;
-attribute float iOwn;    // 1 = its own alpha, not the depth's
-uniform float uIntensity;
+attribute float iOwn;    // an Own mode
 uniform float uDevPx; // device pixels per design pixel
 ${PROJECT_GLSL}
 ${SPEC_GLSL}
+${OWN_GLSL}
 varying vec3 vColor;
 varying float vAlong;
 varying float vDash;
@@ -70,8 +102,8 @@ void main() {
    float coverage = min(dev, 1.0);
    vec2 p = mix(a.xy, b.xy, aT) + n * aSide * width * 0.5;
    float z = mix(a.z, b.z, 0.5);
-   float alpha = iColor.a * coverage * (iOwn > 0.5 ? 1.0 : depthAlpha(z) * uIntensity);
-   vColor = specColor(iColor.rgb, alpha);
+   float alpha = iColor.a * coverage * ownAlpha(iOwn, depthAlpha(z));
+   vColor = specColor(ownColor(iColor.rgb, iOwn), alpha);
    vAlong = aT * len;
    vDash = iDash;
    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
@@ -96,7 +128,10 @@ export class SegmentBatch {
    readonly color: Float32Array;
    readonly dash: Float32Array;
    readonly own: Float32Array;
-   private readonly attrs: Record<string, THREE.InstancedBufferAttribute>;
+   private readonly attrs: THREE.InstancedBufferAttribute[];
+   private readonly styleAttrs: THREE.InstancedBufferAttribute[]; // colour, width, own
+   private lo = Infinity; // the items restyled since the last upload
+   private hi = -1;
    count = 0;
 
    constructor(readonly capacity: number) {
@@ -114,18 +149,28 @@ export class SegmentBatch {
       this.color = new Float32Array(capacity * 4);
       this.dash = new Float32Array(capacity);
       this.own = new Float32Array(capacity);
-      this.attrs = {
-         iA: new THREE.InstancedBufferAttribute(this.a, 3),
-         iB: new THREE.InstancedBufferAttribute(this.b, 3),
-         iWidth: new THREE.InstancedBufferAttribute(this.width, 1),
-         iColor: new THREE.InstancedBufferAttribute(this.color, 4),
-         iDash: new THREE.InstancedBufferAttribute(this.dash, 1),
-         iOwn: new THREE.InstancedBufferAttribute(this.own, 1)
+      const attr = (
+         name: string,
+         arr: Float32Array,
+         size: number
+      ): THREE.InstancedBufferAttribute => {
+         const a = new THREE.InstancedBufferAttribute(arr, size);
+         a.setUsage(THREE.DynamicDrawUsage);
+         this.geo.setAttribute(name, a);
+         return a;
       };
-      for (const [name, attr] of Object.entries(this.attrs)) {
-         attr.setUsage(THREE.DynamicDrawUsage);
-         this.geo.setAttribute(name, attr);
-      }
+      const width = attr("iWidth", this.width, 1);
+      const color = attr("iColor", this.color, 4);
+      const own = attr("iOwn", this.own, 1);
+      this.styleAttrs = [width, color, own];
+      this.attrs = [
+         attr("iA", this.a, 3),
+         attr("iB", this.b, 3),
+         attr("iDash", this.dash, 1),
+         width,
+         color,
+         own
+      ];
       this.geo.instanceCount = 0;
       this.mat = new THREE.ShaderMaterial({
          uniforms: {
@@ -134,8 +179,8 @@ export class SegmentBatch {
             uPersp: { value: 0 },
             uDepthMode: { value: DepthMode.None },
             uDepthA: { value: new THREE.Vector3(1, 1, 1) },
-            uIntensity: { value: 1 },
-            uDevPx: { value: 1 }
+            uDevPx: { value: 1 },
+            ...ownUniforms()
          },
          vertexShader: VERT,
          fragmentShader: FRAG,
@@ -150,8 +195,8 @@ export class SegmentBatch {
       this.mesh.frustumCulled = false;
    }
 
-   /* Segment i from a to b, `width` design px, colour c at `alpha` (multiplied by the depth's alpha
-      and the intensity unless `ownAlpha`), dashed or not. */
+   /* Segment i from a to b, `width` design px, colour c at `alpha` (see Own for how the depth and
+      the intensity apply), dashed or not. */
    set(
       i: number,
       a: ArrayLike<number>,
@@ -162,7 +207,7 @@ export class SegmentBatch {
       c: Rgb,
       alpha: number,
       dashed = false,
-      ownAlpha = false
+      own: Own = Own.None
    ): void {
       this.a[i * 3] = a[ai];
       this.a[i * 3 + 1] = a[ai + 1];
@@ -170,28 +215,51 @@ export class SegmentBatch {
       this.b[i * 3] = b[bi];
       this.b[i * 3 + 1] = b[bi + 1];
       this.b[i * 3 + 2] = b[bi + 2];
-      this.width[i] = width;
-      this.setColor(i, c, alpha);
       this.dash[i] = dashed ? 1 : 0;
-      this.own[i] = ownAlpha ? 1 : 0;
+      this.style(i, width, c, alpha, own);
+   }
+
+   /* Restyle segment i (its ends and dash stay): uploaded with the next commitStyle(). */
+   style(i: number, width: number, c: Rgb, alpha: number, own: Own): void {
+      this.width[i] = width;
+      this.own[i] = own;
+      this.setColor(i, c, alpha);
    }
 
    /* Colours are sRGB 0 to 255 (core-palette's Rgb) and an alpha. */
    setColor(i: number, c: Rgb, alpha: number): void {
+      if (i < this.lo) this.lo = i;
+      if (i > this.hi) this.hi = i;
       this.color[i * 4] = c[0] / 255;
       this.color[i * 4 + 1] = c[1] / 255;
       this.color[i * 4 + 2] = c[2] / 255;
       this.color[i * 4 + 3] = alpha;
    }
 
-   /* Draw the first n segments, uploading everything (geometry changed) or only colours. */
-   commit(n: number, colorsOnly = false): void {
+   /* Draw the first n segments, uploading them whole (their ends changed). */
+   commit(n: number): void {
       this.count = Math.min(n, this.capacity);
       this.geo.instanceCount = this.count;
-      for (const [name, attr] of Object.entries(this.attrs)) {
-         if (colorsOnly && name !== "iColor" && name !== "iWidth") continue;
-         attr.needsUpdate = true;
-      }
+      uploadRange(this.attrs, 0, this.count - 1);
+      this.lo = Infinity;
+      this.hi = -1;
+   }
+
+   /* Upload only the segments restyled since the last upload. */
+   commitStyle(): void {
+      uploadRange(this.styleAttrs, this.lo, Math.min(this.hi, this.count - 1));
+      this.lo = Infinity;
+      this.hi = -1;
+   }
+
+   /* This frame's intensity and error tint (for the items that aren't Own.Full). */
+   setLight(intensity: number, hue: number): void {
+      this.mat.uniforms.uIntensity.value = intensity;
+      this.mat.uniforms.uHue.value = hue;
+   }
+
+   setAlert(c: Rgb): void {
+      (this.mat.uniforms.uAlert.value as THREE.Vector3).set(c[0] / 255, c[1] / 255, c[2] / 255);
    }
 
    /* Device pixels per design pixel (the screen's scale), for the minimum width. */

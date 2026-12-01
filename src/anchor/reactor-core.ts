@@ -2,7 +2,8 @@
    background, boot ramp and standby). The shell hands it each frame's timing and light. */
 
 import type * as THREE from "three";
-import type { CoreState } from "./memory-core.ts";
+/* What DAWN is doing (its state machine); the reactor's ReactorState. */
+export type CoreState = "idle" | "listening" | "thinking" | "speaking" | "error";
 
 export interface CoreFrame {
    dt: number; // seconds since the last frame (capped)

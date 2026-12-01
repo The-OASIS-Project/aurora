@@ -14,8 +14,7 @@
 import * as THREE from "three";
 
 import { PALETTE } from "../design/tokens.ts";
-import type { CoreState } from "./memory-core.ts";
-import type { CoreFrame, ReactorCore } from "./reactor-core.ts";
+import type { CoreFrame, CoreState, ReactorCore } from "./reactor-core.ts";
 
 type ReactorState = CoreState;
 

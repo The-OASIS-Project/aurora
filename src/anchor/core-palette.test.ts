@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { FIXED, coreShades, eqBandColor, hexToRgb, rgbToHsl, specColor } from "./core-palette.ts";
+import {
+   FIXED,
+   coreShades,
+   eqBandColor,
+   hexToRgb,
+   luminance,
+   luminanceCap,
+   rgbToHsl,
+   specColor
+} from "./core-palette.ts";
 import { PALETTE } from "../design/tokens.ts";
 
 /* The reactor's colours from its one core colour, and design alphas carried into linear light. */
@@ -51,5 +60,20 @@ describe("design colours in linear light", () => {
    it("clamps alpha", () => {
       expect(specColor(FIXED.recalled, -1)).toEqual([0, 0, 0]);
       expect(specColor(FIXED.recalled, 2)).toEqual(specColor(FIXED.recalled, 1));
+   });
+});
+
+describe("the brightness cap behind a panel", () => {
+   it("keeps text at 4.5:1 against the panel over the brightest the reactor may be", () => {
+      const text = hexToRgb(PALETTE.text);
+      const panel = hexToRgb(PALETTE.groundRaise);
+      const cap = luminanceCap(text, panel, 0.6);
+      const bg = 0.6 * luminance(panel) + 0.4 * cap;
+      expect((luminance(text) + 0.05) / (bg + 0.05)).toBeCloseTo(4.5, 3);
+      expect(cap).toBeGreaterThan(0.2); // recall can still show as a bloom behind the text
+   });
+
+   it("is none at all when the text can't reach the ratio even over black", () => {
+      expect(luminanceCap(hexToRgb(PALETTE.textFaint), hexToRgb(PALETTE.groundRaise), 0.6)).toBe(0);
    });
 });

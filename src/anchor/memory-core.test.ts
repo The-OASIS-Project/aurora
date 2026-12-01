@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MemoryCore, gridLatitudesFor, type CoreState, type RecallItem } from "./memory-core.ts";
+import { MemoryCore, gridLatitudesFor, type RecallItem } from "./memory-core.ts";
+import type { CoreState } from "./reactor-core.ts";
 import { MemoryGraph, NodeKind, hashRandom } from "./memory-graph.ts";
 import { REAL_SHAPE, scaledShape, standInGraphData } from "./graph-standin.ts";
 import { SlotKind } from "./id-ring.ts";

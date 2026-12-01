@@ -22,7 +22,7 @@ attribute vec2 iUv;     // the glyph's column in the atlas (u0, u1)
 attribute vec3 iColor;
 uniform float uRadius;
 uniform float uRotation;
-uniform vec2 uGlyph;    // a glyph's size in design px
+uniform vec2 uGlyph;    // a glyph's atlas cell, in design px
 varying vec2 vUv;
 varying vec3 vColor;
 void main() {
@@ -65,7 +65,7 @@ export class RingText {
    private readonly count: Int32Array;
    private bakedAt = 0;
    private cellU = 1 / GLYPHS.length; // one glyph cell's width in the atlas (texture units)
-   private readonly slotAngle: Float32Array;
+   private readonly slotAngle: Float64Array; // as given, so an unchanged label compares equal
 
    constructor(
       private readonly slots: number,
@@ -75,7 +75,7 @@ export class RingText {
       this.labels = new Array<string>(slots).fill("");
       this.first = new Int32Array(slots).map((_, i) => i * MAX_CHARS);
       this.count = new Int32Array(slots);
-      this.slotAngle = new Float32Array(slots);
+      this.slotAngle = new Float64Array(slots);
       this.slot = new Float32Array(capacity * 2);
       this.uv = new Float32Array(capacity * 2);
       this.color = new Float32Array(capacity * 3);
@@ -141,6 +141,9 @@ export class RingText {
       for (let i = 0; i < GLYPHS.length; i++) ctx.fillText(GLYPHS[i], cell * i + cell / 2, h / 2);
       this.texture.needsUpdate = true;
       this.cellU = cell / this.canvas.width;
+      /* The quad is the whole cell, padding included, so the glyph keeps its shape (the advance
+         along the ring stays the font's). */
+      (this.mat.uniforms.uGlyph.value as THREE.Vector2).set(cell / s, h / s);
       for (let s2 = 0; s2 < this.slots; s2++) this.layout(s2, this.labels[s2]);
    }
 

@@ -124,6 +124,9 @@ export interface ConversationController {
 }
 
 export interface ConversationOptions {
+   /* The window's rectangle while it's raised over the page (null while it's empty or leaning
+      back), on every change: the reactor keeps what's behind it dim enough to read over. */
+   onCover?: (rect: DOMRect | null) => void;
    /* `attachments.images` (base64) + order-matched `imageIds` ride the turn for images; the
       view inlines documents into `text` itself, so those need nothing here. */
    onSubmit?: (
@@ -244,6 +247,22 @@ export function mountConversation(
    scroll.className = "convo-scroll";
    win.appendChild(scroll);
    mount.appendChild(win);
+
+   /* Report the raised window's rectangle. It moves when it resizes, changes state, finishes a
+      transition, or the composer below it grows (a wrapped line, attachment chips). */
+   const syncCover = (): void => {
+      const raised = !win.classList.contains("empty") && !win.classList.contains("receded");
+      opts.onCover?.(raised ? win.getBoundingClientRect() : null);
+   };
+   const coverResize = new ResizeObserver(syncCover);
+   const coverState = new MutationObserver(syncCover);
+   if (opts.onCover) {
+      coverResize.observe(win);
+      coverResize.observe(form);
+      coverState.observe(win, { attributes: true, attributeFilter: ["class", "style"] });
+      win.addEventListener("transitionend", syncCover);
+      window.addEventListener("resize", syncCover);
+   }
 
    /* Grab-to-resize the window height. The window is anchored to a fixed bottom edge and grows
       UP, so a top-edge handle dragged up makes it taller, down shorter. It adjusts the height
@@ -2292,6 +2311,10 @@ export function mountConversation(
          closeOverlay();
          revokeObjectUrls();
          emojiPicker.destroy();
+         coverResize.disconnect();
+         coverState.disconnect();
+         win.removeEventListener("transitionend", syncCover);
+         window.removeEventListener("resize", syncCover);
          win.remove();
          chip.remove();
       }

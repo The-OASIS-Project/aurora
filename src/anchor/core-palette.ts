@@ -123,3 +123,19 @@ export function specColor(c: Rgb, alpha: number, out: Rgb = [0, 0, 0]): Rgb {
    out[2] = toLinear(Math.min(1, (c[2] / 255) * a));
    return out;
 }
+
+/* Relative luminance (0 to 1) of an sRGB colour, as WCAG defines it. */
+export function luminance(c: Rgb): number {
+   return (
+      0.2126 * toLinear(c[0] / 255) + 0.7152 * toLinear(c[1] / 255) + 0.0722 * toLinear(c[2] / 255)
+   );
+}
+
+/* How bright the reactor may be behind a translucent panel (its own colour at `panelAlpha` over
+   the reactor) for `text` on it to keep a contrast of `ratio`: the highest relative luminance the
+   reactor may show there. */
+export function luminanceCap(text: Rgb, panel: Rgb, panelAlpha: number, ratio = 4.5): number {
+   const bgMax = (luminance(text) + 0.05) / ratio - 0.05;
+   const panelPart = panelAlpha * luminance(panel);
+   return Math.max(0, (bgMax - panelPart) / (1 - panelAlpha));
+}

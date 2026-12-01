@@ -197,6 +197,10 @@ export const FEEL = {
    frontDwell: 2.8
 } as const;
 
+/* The conversation panel's backdrop: --ground-raise at this opacity, blurring what's behind by
+   this much. The reactor reads it too, to keep the panel's text readable over the memory core. */
+export const CONVO_PANEL = { alpha: 0.6, blurPx: 7 } as const;
+
 /* Convert "#RRGGBB" to normalized [r, g, b] in 0..1 for the WebGL anchor. */
 export function hexToRgb01(hex: string): [number, number, number] {
    const h = hex.replace("#", "");
@@ -225,6 +229,8 @@ export function applyPalette(p: Palette = PALETTE): void {
    root.setProperty("--text-dim", p.textDim);
    root.setProperty("--text-faint", p.textFaint);
    p.account.forEach((c, i) => root.setProperty(`--account-${i + 1}`, c));
+   root.setProperty("--convo-panel-alpha", `${CONVO_PANEL.alpha * 100}%`);
+   root.setProperty("--convo-panel-blur", `${CONVO_PANEL.blurPx}px`);
    applyType();
 }
 

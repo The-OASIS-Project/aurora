@@ -810,6 +810,7 @@ const login = mountLogin(stage, {
 const conversation = mountConversation(stage, {
    onSubmit: (text, attachments) => ingest.submit(text, attachments),
    onCancel: () => ingest.cancelTurn(),
+   onCover: (rect) => anchor.setOcclusion(rect),
    onStopOther: () => ingest.stopOtherReply(),
    /* An offline Enter keeps the draft and says why, instead of clearing it into the void. */
    canSubmit: () => dawn.canSendTurn(),

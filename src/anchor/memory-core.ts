@@ -15,9 +15,7 @@
 import { LinkKind, NodeKind, type MemoryGraph } from "./memory-graph.ts";
 import { IdRing } from "./id-ring.ts";
 import { ContextGauge } from "./context-gauge.ts";
-
-/* What DAWN is doing (its state machine); the reactor's ReactorState. */
-export type CoreState = "idle" | "listening" | "thinking" | "speaking" | "error";
+import type { CoreState } from "./reactor-core.ts";
 
 export interface CoreParams {
    bar: number; // voice ring gain
@@ -143,7 +141,7 @@ export class MemoryCore {
    readonly incoming: Incoming[] = [];
    learnedCount = 0;
    gridLatitudes = 4; // eased toward the density memory calls for
-   clock = 0; // motion time (frozen under reduced motion)
+   clock = 0; // motion time (slowed in standby, frozen under reduced motion): the ID ring turns on it
 
    readonly ring: IdRing;
    readonly gauge = new ContextGauge();
@@ -281,9 +279,9 @@ export class MemoryCore {
    }
 
    /* Advance by dt seconds. `energy` is the voice ring's mean level (0 to 1). */
-   tick(dt: number, energy: number, reduced: boolean): void {
-      const md = reduced ? 0 : dt;
-      this.clock += md;
+   /* `motionDt` is the frame's motion time step (dt slowed in standby). */
+   tick(dt: number, energy: number, reduced: boolean, motionDt = dt): void {
+      this.clock += reduced ? 0 : motionDt;
       const tp = CORE_PARAMS[this.state];
       const k = reduced ? 1 : 1 - Math.exp(-2.6 * dt);
       const p = this.p;

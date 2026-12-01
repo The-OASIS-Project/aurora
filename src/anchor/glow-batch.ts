@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import type { Rgb } from "./core-palette.ts";
+import { uploadRange } from "./segment-batch.ts";
 
 const VERT = `
 attribute vec2 aCorner;
@@ -97,7 +98,7 @@ export class GlowBatch {
 
    end(): void {
       this.geo.instanceCount = this.count;
-      for (const a of this.attrs) a.needsUpdate = true;
+      uploadRange(this.attrs, 0, this.count - 1);
    }
 
    dispose(): void {

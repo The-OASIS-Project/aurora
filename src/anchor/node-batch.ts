@@ -4,7 +4,14 @@
    just learned) carries its own colour, alpha and size, written by the reactor each frame. */
 
 import * as THREE from "three";
-import { PROJECT_GLSL, SPEC_GLSL } from "./segment-batch.ts";
+import {
+   OWN_GLSL,
+   PROJECT_GLSL,
+   SPEC_GLSL,
+   ownUniforms,
+   uploadRange,
+   type Own
+} from "./segment-batch.ts";
 import type { Rgb } from "./core-palette.ts";
 
 const VERT = `
@@ -13,11 +20,11 @@ attribute vec3 iPos;
 attribute float iSize;    // radius, design px
 attribute vec4 iColor;    // sRGB colour, alpha
 attribute float iShape;   // 0 disc, 1 square outline
-attribute float iOwn;     // 1 = its own alpha (hot)
-uniform float uIntensity;
+attribute float iOwn;     // an Own mode (segment-batch.ts)
 uniform float uDevPx;
 ${PROJECT_GLSL}
 ${SPEC_GLSL}
+${OWN_GLSL}
 varying vec2 vLocal;
 varying vec3 vColor;
 varying float vShape;
@@ -31,9 +38,9 @@ void main() {
    float minR = 0.5 / uDevPx;
    float size = max(iSize, minR);
    float area = iSize < minR ? (iSize * iSize) / (minR * minR) : 1.0;
-   float alpha = iColor.a * area * (iOwn > 0.5 ? 1.0 : depthAlpha(c.z) * uIntensity);
-   vColor = specColor(iColor.rgb, alpha);
-   float r = size + 1.0 / uDevPx; // a device pixel of room for the soft edge
+   float alpha = iColor.a * area * ownAlpha(iOwn, depthAlpha(c.z));
+   vColor = specColor(ownColor(iColor.rgb, iOwn), alpha);
+   float r = size + 0.5 + 1.0 / uDevPx; // room for the outline's stroke and the soft edge
    vLocal = aCorner * r;
    vShape = iShape;
    vSize = size;
@@ -50,7 +57,7 @@ void main() {
    float k;
    if (vShape > 0.5) {
       float d = max(abs(vLocal.x), abs(vLocal.y));
-      k = 1.0 - smoothstep(0.5, 1.2, abs(d - vSize));
+      k = 1.0 - smoothstep(0.5 - vEdge, 0.5 + vEdge, abs(d - vSize)); // a 1 px stroke
    } else {
       k = 1.0 - smoothstep(vSize - vEdge, vSize + vEdge, length(vLocal));
    }
@@ -69,6 +76,9 @@ export class NodeBatch {
    readonly own: Float32Array;
    private readonly dynamic: THREE.InstancedBufferAttribute[];
    private readonly fixed: THREE.InstancedBufferAttribute[];
+   private count = 0;
+   private lo = Infinity; // the nodes restyled since the last upload
+   private hi = -1;
 
    constructor(readonly capacity: number) {
       this.geo = new THREE.InstancedBufferGeometry();
@@ -107,8 +117,8 @@ export class NodeBatch {
             uPersp: { value: 0 },
             uDepthMode: { value: 1 },
             uDepthA: { value: new THREE.Vector3(1, 1, 1) },
-            uIntensity: { value: 1 },
-            uDevPx: { value: 1 }
+            uDevPx: { value: 1 },
+            ...ownUniforms()
          },
          vertexShader: VERT,
          fragmentShader: FRAG,
@@ -123,7 +133,12 @@ export class NodeBatch {
       this.mesh.frustumCulled = false;
    }
 
-   setColor(i: number, c: Rgb, alpha: number): void {
+   /* Node i's size, colour, alpha and Own mode: uploaded with the next commitState(). */
+   style(i: number, size: number, c: Rgb, alpha: number, own: Own): void {
+      if (i < this.lo) this.lo = i;
+      if (i > this.hi) this.hi = i;
+      this.size[i] = size;
+      this.own[i] = own;
       this.color[i * 4] = c[0] / 255;
       this.color[i * 4 + 1] = c[1] / 255;
       this.color[i * 4 + 2] = c[2] / 255;
@@ -132,14 +147,29 @@ export class NodeBatch {
 
    /* After positions and shapes changed (a new graph): draw n nodes. */
    commitLayout(n: number): void {
-      this.geo.instanceCount = Math.min(n, this.capacity);
-      for (const a of this.fixed) a.needsUpdate = true;
-      for (const a of this.dynamic) a.needsUpdate = true;
+      this.count = Math.min(n, this.capacity);
+      this.geo.instanceCount = this.count;
+      uploadRange(this.fixed, 0, this.count - 1);
+      uploadRange(this.dynamic, 0, this.count - 1);
+      this.lo = Infinity;
+      this.hi = -1;
    }
 
-   /* After sizes, colours or hot flags changed. */
+   /* Upload only the nodes restyled since the last upload. */
    commitState(): void {
-      for (const a of this.dynamic) a.needsUpdate = true;
+      uploadRange(this.dynamic, this.lo, Math.min(this.hi, this.count - 1));
+      this.lo = Infinity;
+      this.hi = -1;
+   }
+
+   /* This frame's intensity and error tint (for the nodes that aren't Own.Full). */
+   setLight(intensity: number, hue: number): void {
+      this.mat.uniforms.uIntensity.value = intensity;
+      this.mat.uniforms.uHue.value = hue;
+   }
+
+   setAlert(c: Rgb): void {
+      (this.mat.uniforms.uAlert.value as THREE.Vector3).set(c[0] / 255, c[1] / 255, c[2] / 255);
    }
 
    setDevicePx(k: number): void {

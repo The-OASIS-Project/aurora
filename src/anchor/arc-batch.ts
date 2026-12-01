@@ -7,6 +7,7 @@
    ripples stay inside the force field). */
 
 import * as THREE from "three";
+import { uploadRange } from "./segment-batch.ts";
 import type { Rgb } from "./core-palette.ts";
 
 const STEPS = 12; // subdivisions along each segment's arc
@@ -138,11 +139,7 @@ export class ArcBatch {
    /* Upload the frame's segments. */
    end(): void {
       this.geo.instanceCount = this.count;
-      for (const a of this.attrs) {
-         a.clearUpdateRanges();
-         a.addUpdateRange(0, this.count * a.itemSize);
-         a.needsUpdate = true;
-      }
+      uploadRange(this.attrs, 0, this.count - 1);
    }
 
    setDevicePx(k: number): void {

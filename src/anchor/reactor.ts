@@ -26,7 +26,8 @@ const NO_REACTOR: Reactor = {
    setHesitation: () => {},
    onLiveChange: () => {},
    setStyle: () => {},
-   setMemoryGraph: () => {}
+   setMemoryGraph: () => {},
+   setOcclusion: () => {}
 };
 
 /* Whether this browser gives out a WebGL2 context. Asked on a throwaway canvas, so a browser

@@ -11,13 +11,45 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { MsaaRenderPass } from "./msaa-render-pass.ts";
 
-import { PALETTE } from "../design/tokens.ts";
-import type { CoreState } from "./memory-core.ts";
-import type { ReactorCore } from "./reactor-core.ts";
+import { CONVO_PANEL, PALETTE } from "../design/tokens.ts";
+import type { CoreState, ReactorCore } from "./reactor-core.ts";
 import { ClassicCore } from "./classic-core.ts";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { MemoryGraph, type MemoryGraphData } from "./memory-graph.ts";
+import { hexToRgb, luminanceCap } from "./core-palette.ts";
+
+/* The brightness cap behind the conversation panel (display colours in, display colours out):
+   inside the panel's rectangle (feathered over its blur), the reactor is dimmed to the luminance
+   that keeps the panel's body text at 4.5:1. */
+const CAP_FRAG = `
+uniform sampler2D tDiffuse;
+uniform vec4 uRect;      // x0, y0, x1, y1 in device px (origin bottom-left)
+uniform float uFeather;  // device px
+uniform float uMaxLum;   // relative luminance
+uniform float uActive;
+varying vec2 vUv;
+vec3 decode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 encode(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+void main() {
+   vec4 c = texture2D(tDiffuse, vUv);
+   if (uActive < 0.5) { gl_FragColor = c; return; }
+   vec2 p = gl_FragCoord.xy;
+   vec2 d = max(max(uRect.xy - p, p - uRect.zw), 0.0);
+   float w = 1.0 - smoothstep(0.0, uFeather, length(d));
+   vec3 lin = decode(clamp(c.rgb, 0.0, 1.0));
+   float lum = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+   float f = lum > uMaxLum ? uMaxLum / lum : 1.0;
+   gl_FragColor = vec4(encode(lin * mix(1.0, f, w)), c.a);
+}`;
+const CAP_VERT = `
+varying vec2 vUv;
+void main() {
+   vUv = uv;
+   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
 
 /* Boot power-on ramp duration (seconds): the cold->warm cinematic cold open on load. */
 const BOOT_DUR = 1.8;
@@ -49,6 +81,9 @@ export interface Reactor {
    setStyle(style: ReactorStyle): void;
    /* The memory graph the memory core draws (null: none yet). */
    setMemoryGraph(data: MemoryGraphData | null): void;
+   /* The conversation panel's rectangle in CSS px while it's raised over the reactor (null when
+      it isn't): the memory core is kept dim enough behind it for its text to stay readable. */
+   setOcclusion(rect: { left: number; top: number; right: number; bottom: number } | null): void;
 }
 
 export class Anchor implements Reactor {
@@ -61,6 +96,8 @@ export class Anchor implements Reactor {
    private scene: THREE.Scene;
    private camera: THREE.PerspectiveCamera;
    private composer: EffectComposer;
+   private readonly scenePass: RenderPass;
+   private readonly msaaPass: MsaaRenderPass; // in the scene pass's place while the memory core shows
    private bloom: UnrealBloomPass;
    private core: ReactorCore;
    private readonly classic: ReactorCore;
@@ -74,6 +111,10 @@ export class Anchor implements Reactor {
    /* Design pixels (the 1280x880 design size) to world units, and to device pixels. */
    private worldPerPx = 0.009;
    private devicePxPerPx = 1;
+   private readonly cap: ShaderPass;
+   private occlusion: { left: number; top: number; right: number; bottom: number } | null = null;
+   private driftX = 0;
+   private driftY = 0;
 
    private parallaxTarget = new THREE.Vector2(0, 0);
    private parallax = new THREE.Vector2(0, 0);
@@ -155,12 +196,37 @@ export class Anchor implements Reactor {
       this.scene.add(this.core.root);
 
       this.composer = new EffectComposer(this.renderer);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.scenePass = new RenderPass(this.scene, this.camera);
+      this.msaaPass = new MsaaRenderPass(this.scene, this.camera);
+      this.msaaPass.enabled = false;
+      this.composer.addPass(this.scenePass);
+      this.composer.addPass(this.msaaPass);
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.32, 0.16);
       this.composer.addPass(this.bloom);
       /* Final pass so that disabling bloom (the kill switch) still renders to
          screen; also does the correct tone-map / colour-space conversion. */
       this.composer.addPass(new OutputPass());
+      this.cap = new ShaderPass(
+         new THREE.ShaderMaterial({
+            uniforms: {
+               tDiffuse: { value: null },
+               uRect: { value: new THREE.Vector4() },
+               uFeather: { value: 1 },
+               uMaxLum: {
+                  value: luminanceCap(
+                     hexToRgb(PALETTE.text),
+                     hexToRgb(PALETTE.groundRaise),
+                     CONVO_PANEL.alpha
+                  )
+               },
+               uActive: { value: 0 }
+            },
+            vertexShader: CAP_VERT,
+            fragmentShader: CAP_FRAG
+         })
+      );
+      this.cap.enabled = false;
+      this.composer.addPass(this.cap);
 
       if (!this.reducedMotion) {
          window.addEventListener("pointermove", this.onPointerMove);
@@ -304,7 +370,10 @@ export class Anchor implements Reactor {
       } else {
          this.core = this.classic;
       }
-      this.setMultisample(style === "memory");
+      /* 4x MSAA while the memory core shows: its hairlines need it. The classic core keeps the plain
+         render it was built on (with MSAA, bloom made its core flicker). */
+      this.msaaPass.enabled = style === "memory";
+      this.scenePass.enabled = !this.msaaPass.enabled;
       this.core.setState(this.state);
       this.core.setLevels(this.levels);
       this.core.setStrain(this.strain);
@@ -312,23 +381,35 @@ export class Anchor implements Reactor {
       this.scene.add(this.core.root);
    }
 
-   /* 4x MSAA on the composer's own targets (the renderer's antialias setting doesn't reach them)
-      while the memory core shows: its hairlines need it. The classic core keeps the plain targets
-      it was built on (with MSAA, bloom made its core flicker). */
-   private setMultisample(on: boolean): void {
-      const size = this.renderer.getSize(new THREE.Vector2());
-      const ratio = this.renderer.getPixelRatio();
-      this.composer.reset(
-         new THREE.WebGLRenderTarget(size.x * ratio, size.y * ratio, {
-            type: THREE.HalfFloatType,
-            samples: on ? 4 : 0
-         })
+   setOcclusion(rect: { left: number; top: number; right: number; bottom: number } | null): void {
+      this.occlusion = rect
+         ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+         : null;
+   }
+
+   /* The cap applies while the memory core shows and the panel is raised. Device px, origin at the
+      bottom left; the canvas's standby drift moves the reactor under a panel that stays put. */
+   private updateCap(): void {
+      const r = this.occlusion;
+      const on = this.style === "memory" && r !== null;
+      this.cap.enabled = on;
+      if (!on || !r) return;
+      const dpr = this.renderer.getPixelRatio();
+      const h = window.innerHeight;
+      const u = this.cap.uniforms;
+      (u.uRect.value as THREE.Vector4).set(
+         (r.left - this.driftX) * dpr,
+         (h - r.bottom + this.driftY) * dpr,
+         (r.right - this.driftX) * dpr,
+         (h - r.top + this.driftY) * dpr
       );
+      u.uFeather.value = CONVO_PANEL.blurPx * dpr;
+      u.uActive.value = 1;
    }
 
    setMemoryGraph(data: MemoryGraphData | null): void {
       this.memoryGraph = data ? new MemoryGraph(data) : null;
-      if (this.memory && this.memoryGraph) this.memory.setGraph(this.memoryGraph);
+      this.memory?.setGraph(this.memoryGraph);
    }
 
    /* Set the reactor's conversation state (idle/listening/thinking/speaking/
@@ -430,9 +511,13 @@ export class Anchor implements Reactor {
          }
          this.renderer.domElement.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
          this.canvasDrifted = true;
+         this.driftX = dx;
+         this.driftY = dy;
       } else if (this.canvasDrifted) {
          this.renderer.domElement.style.transform = "";
          this.canvasDrifted = false;
+         this.driftX = 0;
+         this.driftY = 0;
       }
 
       /* Boot power-on: a one-shot cold->warm ramp on load. bootGain fades the core, bars,
@@ -469,6 +554,7 @@ export class Anchor implements Reactor {
          parallax: this.parallax
       });
 
+      this.updateCap();
       this.composer.render();
    }
 
@@ -486,6 +572,9 @@ export class Anchor implements Reactor {
          (s as THREE.Sprite).material.dispose();
       }
       this.softTex.dispose();
+      this.cap.dispose();
+      this.bloom.dispose();
+      this.msaaPass.dispose();
       this.composer.dispose();
       this.renderer.dispose();
    }
