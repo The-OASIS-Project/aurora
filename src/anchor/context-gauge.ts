@@ -60,6 +60,11 @@ export class ContextGauge {
       this.reply = clamp01(share);
    }
 
+   /* The reply so far in tokens (none counted until the window's size is known). */
+   setReplyTokens(tokens: number): void {
+      this.setReply(this.max > 0 ? tokens / this.max : 0);
+   }
+
    /* The whole fill, 0 to 1, or null when there's no reading. */
    total(): number | null {
       if (this.usage === null) return null;

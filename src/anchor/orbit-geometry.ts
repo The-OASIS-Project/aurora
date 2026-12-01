@@ -8,7 +8,7 @@
 export const GRAPH_RADIUS_PX = 150; // the memory graph's sphere (graph units x this)
 export const GRAPH_EDGE_PX = 165; // the graph's sphere seen in perspective, with its glow
 export const FIELD_RADIUS = 300; // the force field
-export const LEARN_START_RADIUS = 330; // where a learned memory starts, outside the field
+export const LEARN_START_RADIUS = 313; // where a learned memory starts, between the field and the ID ring
 
 export interface Orbit {
    radius: number;

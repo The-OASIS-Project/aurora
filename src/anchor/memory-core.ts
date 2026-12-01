@@ -218,6 +218,13 @@ export class MemoryCore {
       this.state = state;
    }
 
+   /* Another conversation opened: what this one recalled and cited goes, and the gauge starts
+      from the new one's reading. */
+   conversationChanged(): void {
+      this.beginTurn();
+      this.turnOpen = false;
+   }
+
    /* DAWN's context_injection for the conversation on screen: what was pulled into context. */
    setRecall(items: readonly RecallItem[], memoryTokens?: number): void {
       if (!this.turnOpen) this.beginTurn();

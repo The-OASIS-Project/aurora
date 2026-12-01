@@ -1,5 +1,6 @@
-/* The reactor (src/anchor/): it draws with WebGL2 on a signed-in screen, and survives losing its
-   GPU context. These keep WebGL on; the rest of the smoke test runs without it (smoke.spec.ts). */
+/* The reactor (src/anchor/): it draws with WebGL2 on a signed-in screen, as the classic reactor
+   or as the memory core on a DAWN that sends the user's memory graph, and survives losing its GPU
+   context. These keep WebGL on; the rest of the smoke test runs without it (smoke.spec.ts). */
 
 import { SCENARIOS } from "../fake-dawn/scenarios.ts";
 import { expect, expectSignedInShell, reactorIsLive, test } from "./fixture.ts";
@@ -10,6 +11,16 @@ test("signed in: resumes the session and the open conversation", async ({ page, 
    await expectSignedInShell(page);
    expect(fake.requests[0]).toBe("init");
    expect(fake.requests).toContain("load_conversation");
+});
+
+test("the memory core draws the graph DAWN sends, when this browser chose it", async ({
+   page,
+   dawn
+}) => {
+   const fake = await dawn.boot(SCENARIOS.memoryCore);
+   await expectSignedInShell(page);
+   expect(fake.requests).toContain("get_memory_graph");
+   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
 });
 
 /* Take the reactor's WebGL context away, as a GPU reset or driver update does. The extension is
@@ -86,31 +97,39 @@ async function settledBrightness(page: Page): Promise<number> {
    return value;
 }
 
-test("the reactor survives losing its WebGL context and getting it back", async ({
-   page,
-   dawn
-}) => {
-   test.setTimeout(90_000); // two settles and a rebuild; slow where WebGL runs in software
-   await dawn.boot(SCENARIOS.signedIn);
-   await expectSignedInShell(page);
-   const before = await settledBrightness(page);
-   expect(before, "the reactor's core is lit").toBeGreaterThan(20);
-   await loseContext(page);
-   /* A resize while it's gone: the composer's render targets are rebuilt with no context. */
-   const size = page.viewportSize()!;
-   await page.setViewportSize({ width: size.width - 200, height: size.height - 100 });
-   await page.setViewportSize(size);
-   await restoreContext(page);
-   expect(await reactorIsLive(page), "the reactor's context is back").toBe(true);
-   /* Three.js rebuilt its GPU state: the reactor draws as it did, not black or half-built (the
+for (const [reactor, scenario, lit] of [
+   /* How bright its core is at the least, lit: the classic orb, or the memory core's softer
+      nucleus glow (black would be about 0). */
+   ["classic reactor", SCENARIOS.signedIn, 20],
+   ["memory core", SCENARIOS.memoryCore, 6]
+] as const) {
+   test(`the ${reactor} survives losing its WebGL context and getting it back`, async ({
+      page,
+      dawn
+   }) => {
+      test.setTimeout(90_000); // two settles and a rebuild; slow where WebGL runs in software
+      await dawn.boot(scenario);
+      await expectSignedInShell(page);
+      const before = await settledBrightness(page);
+      expect(before, "the reactor's core is lit").toBeGreaterThan(lit);
+      await loseContext(page);
+      /* A resize while it's gone: the composer's render targets are rebuilt with no context. */
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: size.width - 200, height: size.height - 100 });
+      await page.setViewportSize(size);
+      await restoreContext(page);
+      expect(await reactorIsLive(page), "the reactor's context is back").toBe(true);
+      /* Three.js rebuilt its GPU state: the reactor draws as it did, not black or half-built (the
       bloom included: reduced motion holds the scene still, so it matches closely). */
-   const after = await settledBrightness(page);
-   expect(Math.abs(after - before) / before, `core brightness ${before} -> ${after}`).toBeLessThan(
-      0.02
-   );
-   /* A loss that comes back quickly says nothing. */
-   await expect(page.getByText("The animated centerpiece stopped")).toHaveCount(0);
-});
+      const after = await settledBrightness(page);
+      expect(
+         Math.abs(after - before) / before,
+         `core brightness ${before} -> ${after}`
+      ).toBeLessThan(0.02);
+      /* A loss that comes back quickly says nothing. */
+      await expect(page.getByText("The animated centerpiece stopped")).toHaveCount(0);
+   });
+}
 
 test("a context that stays lost: the notice says so, and goes when it's back", async ({
    page,

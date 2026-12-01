@@ -260,3 +260,20 @@ describe("the field grid", () => {
       expect(c.gridLatitudes).toBeCloseTo(gridLatitudesFor(c.graph!.knownCount), 1);
    });
 });
+
+describe("another conversation opening", () => {
+   it("lets go of what the last one recalled and cited", () => {
+      const { c, g } = setup(scaledShape(40));
+      run(c, "thinking", 0.2);
+      const items = pickRecall(g, 6, "switch");
+      c.setRecall(items);
+      c.setCitations([items[0].itemId]);
+      run(c, "idle", 2);
+      expect(c.recallCount).toBe(6);
+      c.conversationChanged();
+      expect(c.recallCount).toBe(0);
+      expect(c.citedCount).toBe(0);
+      run(c, "idle", 4, true);
+      expect(lit(c)).toEqual([]);
+   });
+});

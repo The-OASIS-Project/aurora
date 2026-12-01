@@ -1268,6 +1268,30 @@ because its key exists. A conversation with no pick of its own follows the dawn.
 - A local conversation with no model of its own reports model `""` in `llm_settings` (Aurora then
   re-reads the session's runtime). `set_llm_runtime` is gone (Aurora never sent it).
 
+### 9.20 The reactor's memory core (`memory_graph`) - consumed 2026-12-01
+
+DAWN's `memory_graph` flag (WEBSOCKET_PROTOCOL.md, Memory graph). Only reads: nothing here
+changes memory. Without the flag the memory core isn't offered.
+
+- **Graph:** `get_memory_graph {limit: 10000, facts_per_entity: 0, req}` (every fact) once each
+  connection is configured, and again when `memory_graph_changed {version}` or
+  `memory_learned {version}` carries a version other than the one held (compared for equality
+  only). One read at a time; a push during a read reads once more after it. `MEMORY_DISABLED`
+  takes the graph away (the core falls back to classic); `BUSY` asks again after 5 s; `FAILED`
+  keeps what's drawn until the next push. Ids stay DAWN's `<prefix>:<id>`.
+- **Recall:** `context_injection`'s items with an `item_id` (and `entity_id`, which lights the
+  subject of an item outside the graph); `memory_tokens` sizes the gauge's recall slice.
+  `context_citations` turns the cited ones gold until the next turn. Both pass the same
+  conversation gate as the Context panel.
+- **Learning:** a `memory_batch` with `change: "recorded"`: its `added` ops that are `applied`,
+  docking on `subject_entity_id`. Re-pushes after an undo, keep or forget aren't learning.
+  `memory_learned` (a `remember`) flies its facts in before the re-read places them.
+- **Gauge:** the `context` frame's `current` / `max`, and a loaded conversation's
+  `context_tokens` / `context_max` (left out: never measured, so only the track shows). The reply
+  so far is counted from the streamed text, about 4 characters a token.
+- Recall, citations and learning reach the core only while it shows; the context reading is kept
+  for when it's switched on.
+
 *Last mapped against source: 2026-07-28. Backend-TODO added 2026-07-30; music items
 (#5, #6) added 2026-07-30 while wiring the dedicated audio socket. §9.1–9.3 added
 2026-07-30 recording items #1/#2/#5 shipped + the reasoning-control behaviour and

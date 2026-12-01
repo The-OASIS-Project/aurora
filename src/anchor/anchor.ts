@@ -19,6 +19,7 @@ import type { CoreState, ReactorCore } from "./reactor-core.ts";
 import { ClassicCore } from "./classic-core.ts";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { MemoryGraph, type MemoryGraphData } from "./memory-graph.ts";
+import type { LearnedItem, RecallItem } from "./memory-core.ts";
 import { hexToRgb, luminanceCap } from "./core-palette.ts";
 
 /* The brightness cap behind the conversation panel (display colours in, display colours out):
@@ -81,6 +82,15 @@ export interface Reactor {
    setStyle(style: ReactorStyle): void;
    /* The memory graph the memory core draws (null: none yet). */
    setMemoryGraph(data: MemoryGraphData | null): void;
+   /* What DAWN's turns do to memory, for the memory core while it shows: this turn's recall, the
+      reply's citations, memories just learned, the context window in use, another conversation
+      opening, and the reply's size so far. */
+   setRecall(items: readonly RecallItem[], memoryTokens?: number): void;
+   setCitations(itemIds: readonly string[]): void;
+   noteLearned(items: readonly LearnedItem[]): void;
+   setContextReading(current: number | undefined, max: number | undefined): void;
+   conversationChanged(): void;
+   setReplyTokens(tokens: number): void;
    /* The conversation panel's rectangle in CSS px while it's raised over the reactor (null when
       it isn't): the memory core is kept dim enough behind it for its text to stay readable. */
    setOcclusion(rect: { left: number; top: number; right: number; bottom: number } | null): void;
@@ -111,6 +121,10 @@ export class Anchor implements Reactor {
    /* Design pixels (the 1280x880 design size) to world units, and to device pixels. */
    private worldPerPx = 0.009;
    private devicePxPerPx = 1;
+   private reading: { current: number | undefined; max: number | undefined } = {
+      current: undefined,
+      max: undefined
+   };
    private readonly cap: ShaderPass;
    private occlusion: { left: number; top: number; right: number; bottom: number } | null = null;
    private driftX = 0;
@@ -367,6 +381,7 @@ export class Anchor implements Reactor {
             if (this.memoryGraph) this.memory.setGraph(this.memoryGraph);
          }
          this.core = this.memory;
+         this.memory.setContextReading(this.reading.current, this.reading.max);
       } else {
          this.core = this.classic;
       }
@@ -405,6 +420,31 @@ export class Anchor implements Reactor {
       );
       u.uFeather.value = CONVO_PANEL.blurPx * dpr;
       u.uActive.value = 1;
+   }
+
+   /* DAWN's turns reach the memory core only while it shows; the context reading is kept, so the
+      gauge is right whenever it's switched on. */
+   private get shownMemory(): MemoryReactor | null {
+      return this.style === "memory" ? this.memory : null;
+   }
+   setRecall(items: readonly RecallItem[], memoryTokens?: number): void {
+      this.shownMemory?.setRecall(items, memoryTokens);
+   }
+   setCitations(itemIds: readonly string[]): void {
+      this.shownMemory?.setCitations(itemIds);
+   }
+   noteLearned(items: readonly LearnedItem[]): void {
+      this.shownMemory?.noteLearned(items);
+   }
+   setContextReading(current: number | undefined, max: number | undefined): void {
+      this.reading = { current, max };
+      this.shownMemory?.setContextReading(current, max);
+   }
+   conversationChanged(): void {
+      this.memory?.conversationChanged(); // hidden too: the last conversation's recall is no more
+   }
+   setReplyTokens(tokens: number): void {
+      this.shownMemory?.setReplyTokens(tokens);
    }
 
    setMemoryGraph(data: MemoryGraphData | null): void {

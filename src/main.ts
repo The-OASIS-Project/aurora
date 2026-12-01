@@ -178,13 +178,12 @@ anchor.setStarfield(display.starfield);
 anchor.setClouds(display.clouds);
 anchor.setBloom(display.bloom);
 /* The memory core draws DAWN's memory graph, so it's offered only once there is one to draw. In
-   development, ?reactor=standin draws a generated graph shaped like a real store instead (loaded
-   only in development builds). */
+   development, ?reactor=standin draws a generated graph shaped like a real store instead of
+   DAWN's (loaded only in development builds). */
 let memoryGraphReady = false;
-if (
-   import.meta.env.DEV &&
-   new URLSearchParams(window.location.search).get("reactor") === "standin"
-) {
+const standIn =
+   import.meta.env.DEV && new URLSearchParams(window.location.search).get("reactor") === "standin";
+if (standIn) {
    const { standInGraphData } = await import("./anchor/graph-standin.ts");
    anchor.setMemoryGraph(standInGraphData());
    memoryGraphReady = true;
@@ -882,7 +881,19 @@ const reactorSink: ReactorSink = {
    },
    setLevels: (b) => anchor.setLevels(b),
    setStrain: (l) => anchor.setStrain(l),
-   setHesitation: (l) => anchor.setHesitation(l)
+   setHesitation: (l) => anchor.setHesitation(l),
+   setMemoryGraph: (data) => {
+      if (standIn) return; // the stand-in is drawn instead
+      anchor.setMemoryGraph(data);
+      memoryGraphReady = data !== null;
+      applyReactorStyle(); // offered (and shown, if chosen) only while there's a graph
+   },
+   setRecall: (items, memoryTokens) => anchor.setRecall(items, memoryTokens),
+   setCitations: (ids) => anchor.setCitations(ids),
+   noteLearned: (items) => anchor.noteLearned(items),
+   setContextReading: (current, max) => anchor.setContextReading(current, max),
+   conversationChanged: () => anchor.conversationChanged(),
+   setReplyTokens: (tokens) => anchor.setReplyTokens(tokens)
 };
 
 /* Decorate the notify sink so an `urgent` notice (ringing alarm / live timer|reminder|briefing

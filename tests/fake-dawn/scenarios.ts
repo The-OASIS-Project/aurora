@@ -75,6 +75,16 @@ export const SCENARIOS = {
       features: CURRENT_FEATURES,
       storage: RETURNING
    },
+   /* A DAWN that draws the user's memory (the memory_graph flag), and the reactor's memory core
+      chosen in this browser. */
+   memoryCore: {
+      name: "memoryCore",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: [...CURRENT_FEATURES, "memory_graph"],
+      storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
+   },
    legacyDawn: {
       name: "legacyDawn",
       authenticated: true,

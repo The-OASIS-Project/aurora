@@ -63,6 +63,8 @@ import {
 import type { ModelControl } from "../model/model.ts";
 import { str } from "./wire.ts";
 import { MemoryFeed } from "./memory-feed.ts";
+import { MemoryGraphFeed } from "./memory-graph-feed.ts";
+import { parseRecall } from "./memory-graph-wire.ts";
 import { HAFeed } from "./ha-feed.ts";
 import { WatchesFeed } from "./watches-feed.ts";
 import { StocksFeed } from "./stocks-feed.ts";
@@ -474,8 +476,14 @@ export class DawnIngest implements Ingest {
    /* The conversation whose transcript is drawn (0: a fresh chat). The active id can run ahead of
       it (an open still loading); a reconnect then must load it in full, not just re-anchor. */
    private drawnConvId = 0;
+   private recallFrom = 0; // the conversation whose recall the memory core shows (0: none)
    /* The Learned list (memory_batches), its marks in the conversation on screen, and the
       Context panel's memory deletes. */
+   private readonly memoryGraphFeed = new MemoryGraphFeed(
+      (msg) => this.send(msg),
+      (flag) => this.hasFeature(flag),
+      () => this.sinks
+   );
    private readonly memoryFeed = new MemoryFeed(
       (msg) => this.send(msg),
       (flag) => this.hasFeature(flag),
@@ -837,6 +845,7 @@ export class DawnIngest implements Ingest {
             socket that opened before the old one's close arrived (a fast reconnect, a reclaim)
             skips that cleanup (the stale-socket guard), so say it here too. */
          this.memoryFeed.linkDown();
+         this.memoryGraphFeed.linkDown();
          this.modelFeed.linkUp();
          ws.send(JSON.stringify({ type: "get_config" }));
          /* The user's timezone, so the clock shows their local time (the box running
@@ -918,6 +927,7 @@ export class DawnIngest implements Ingest {
             follow when it starts). */
          this.turn.linkDown();
          this.memoryFeed.linkDown(); // their replies can't come now
+         this.memoryGraphFeed.linkDown();
          this.stopMetrics();
          this.musicFeed.linkDown();
          /* Drop any in-flight list latch: a load-more that never got its response must not
@@ -1469,6 +1479,7 @@ export class DawnIngest implements Ingest {
             /* The Learned list exists only on a DAWN that records batches; on each connect what
                changed while away comes from a fresh first page. */
             this.memoryFeed.configured();
+            this.memoryGraphFeed.configured(); // the reactor's memory core, on a DAWN that has it
             /* On-connect config. Advertises the dedicated music-stream server as of
                signal-map §9.1c: skip the socket entirely when music is disabled, else
                open it now with the token `session` just stored. Older servers omit
@@ -1671,6 +1682,13 @@ export class DawnIngest implements Ingest {
          case "undo_memory_batch_response":
          case "keep_memory_op_response":
             this.memoryFeed.onFrame(type, p);
+            this.memoryGraphFeed.onFrame(type, p); // a recorded batch's new memories fly in
+            break;
+
+         case "get_memory_graph_response":
+         case "memory_graph_changed":
+         case "memory_learned":
+            this.memoryGraphFeed.onFrame(type, p);
             break;
 
          case "set_private_response": {
@@ -1788,7 +1806,7 @@ export class DawnIngest implements Ingest {
                ends, rather than gating it as foreign and stranding the reactor mid-reply. */
             if (this.convId > 0) this.turn.resetTurnConv = this.convId;
             this.convId = 0;
-            this.showConversation(0);
+            this.showConversation(0, true);
             this.setActiveTitle(""); // fresh chat -> HUD shows "New conversation"
             localStorage.removeItem(CONV_KEY); // context was reset; the next message opens a fresh one
             this.sinks.conversationList.setActive(0);
@@ -1884,7 +1902,11 @@ export class DawnIngest implements Ingest {
                ambient spike so the user sees why. */
             const code = typeof p.code === "string" ? p.code : "";
             /* A request DAWN refused (it names it by `req`): settled here, never a reactor error. */
-            if (this.settleModelRefusal(p) || this.memoryFeed.settleMemoryRefusal(p)) {
+            if (
+               this.settleModelRefusal(p) ||
+               this.memoryFeed.settleMemoryRefusal(p) ||
+               this.memoryGraphFeed.settleRefusal(p)
+            ) {
                /* What the code means for the whole connection still applies. */
                if (code === "UNKNOWN_TYPE") this.onUnknownType(str(p.request_type), str(p.req));
                if (code === "UNAUTHORIZED")
@@ -2067,6 +2089,12 @@ export class DawnIngest implements Ingest {
                   count: Number(r.count ?? 0)
                }))
             });
+            /* The reactor lights the same items in its memory core. */
+            const memTokens = root.memory_tokens;
+            this.sinks.reactor.setRecall(
+               parseRecall(items),
+               typeof memTokens === "number" && memTokens >= 0 ? memTokens : undefined
+            );
             break;
          }
 
@@ -2077,11 +2105,13 @@ export class DawnIngest implements Ingest {
                rendered rows scoped by (conversation_id, turn_id). Only ever memory rows. */
             const root = msg as Record<string, unknown>;
             const ids = (root.cited_item_ids ?? []) as unknown[];
+            const cited = ids.map((v) => String(v)).filter(Boolean);
             this.sinks.context.applyCitations(
                Number(root.conversation_id ?? 0),
                Number(root.turn_id ?? 0),
-               ids.map((v) => String(v)).filter(Boolean)
+               cited
             );
+            this.sinks.reactor.setCitations(cited);
             break;
          }
 
@@ -2089,8 +2119,13 @@ export class DawnIngest implements Ingest {
             this.alarmsFeed.onFrame(type, p);
             break;
 
-         case "metrics_update":
          case "context":
+            /* The context window in use, which the memory core's gauge shows too. */
+            this.sinks.reactor.setContextReading(tokenCount(p.current), tokenCount(p.max));
+            this.telemetryFeed.onFrame(type, p);
+            break;
+
+         case "metrics_update":
          case "get_metrics_response":
             this.telemetryFeed.onFrame(type, p);
             break;
@@ -2243,7 +2278,17 @@ export class DawnIngest implements Ingest {
    }
 
    /* The transcript on screen is now this conversation's: its memory marks follow it. */
-   private showConversation(id: number): void {
+   private showConversation(id: number, keepRecall = false): void {
+      /* The memory core lets go of what a conversation recalled and cited once another is shown
+         (a fresh chat getting its id is the same chat; a reset mid-turn keeps its reply's until
+         the next change). A fresh chat has no context reading until DAWN's next one. */
+      if (!keepRecall) {
+         if (id !== this.recallFrom && this.recallFrom !== 0) {
+            this.sinks.reactor.conversationChanged();
+            if (id === 0) this.sinks.reactor.setContextReading(undefined, undefined);
+         }
+         this.recallFrom = id;
+      }
       this.drawnConvId = id;
       this.memoryFeed.show(id);
    }
@@ -2657,6 +2702,9 @@ export class DawnIngest implements Ingest {
          const ctxTokens = Number((p as { context_tokens?: number }).context_tokens ?? 0);
          this.sinks.telemetry.update({ ctx: formatCtx(ctxTokens, ctxMax) });
       }
+      /* The memory core's gauge starts from the same numbers (left out: never measured, so only
+         the track shows). */
+      this.sinks.reactor.setContextReading(tokenCount(p.context_tokens), tokenCount(p.context_max));
       this.modelFeed.notifyLlm();
    }
 
@@ -3210,4 +3258,9 @@ export class DawnIngest implements Ingest {
          open: opts.open
       });
    }
+}
+
+/* A token count from DAWN, or undefined when it isn't one (never measured). */
+function tokenCount(v: unknown): number | undefined {
+   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
 }

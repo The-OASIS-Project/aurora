@@ -16,6 +16,8 @@
 import type { UserPrefs } from "./prefs.ts";
 import type { EmailRef } from "./email.ts";
 import type { ReactorState } from "../anchor/anchor.ts";
+import type { MemoryGraphData } from "../anchor/memory-graph.ts";
+import type { LearnedItem, RecallItem } from "../anchor/memory-core.ts";
 import type { Store } from "../state/store.ts";
 
 /* Voice-input control surface, re-exported through the ingest boundary so consumers bind
@@ -28,6 +30,17 @@ export interface ReactorSink {
    setLevels(bins: Float32Array | null): void;
    setStrain(load: number): void;
    setHesitation(load: number): void;
+   /* The memory core (DAWN's memory_graph): the user's memory (null: none on this DAWN, or
+      memory is off), what this turn recalled and the reply cited, what was just learned, the
+      context window in use (undefined: never measured), another conversation opening, and the
+      reply's size so far (estimated tokens). */
+   setMemoryGraph(data: MemoryGraphData | null): void;
+   setRecall(items: readonly RecallItem[], memoryTokens?: number): void;
+   setCitations(itemIds: readonly string[]): void;
+   noteLearned(items: readonly LearnedItem[]): void;
+   setContextReading(current: number | undefined, max: number | undefined): void;
+   conversationChanged(): void;
+   setReplyTokens(tokens: number): void;
 }
 
 /* What DAWN is doing right now, distilled from the `state` frame for the activity

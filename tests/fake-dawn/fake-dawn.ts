@@ -29,6 +29,7 @@ import {
 } from "./scenarios.ts";
 import { cannedReply, turnFrames, type TurnTiming } from "./turns.ts";
 import { MemoryBatchStore } from "./memory-batches.ts";
+import { memoryGraphReply } from "./memory-graph.ts";
 
 /* Requests DAWN answers that the fake models (the client's core boot verbs, plus the heartbeat). */
 export const ANSWERED = new Set([
@@ -640,6 +641,8 @@ export class FakeDawn {
             c,
             made
          );
+      else if (type === "get_memory_graph" && this.scenario.features?.includes("memory_graph"))
+         out = [memoryGraphReply(payload)];
       else if (ANSWERED.has(type)) {
          const s = c.session;
          out = answerFrame(type, payload, this.store, s.pick, s.follows);

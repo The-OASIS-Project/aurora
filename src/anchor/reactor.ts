@@ -27,6 +27,12 @@ const NO_REACTOR: Reactor = {
    onLiveChange: () => {},
    setStyle: () => {},
    setMemoryGraph: () => {},
+   setRecall: () => {},
+   setCitations: () => {},
+   noteLearned: () => {},
+   setContextReading: () => {},
+   conversationChanged: () => {},
+   setReplyTokens: () => {},
    setOcclusion: () => {}
 };
 

@@ -105,3 +105,15 @@ describe("the context gauge", () => {
       expect(count(kinds(g), SegmentKind.Unused)).toBe(0);
    });
 });
+
+describe("the reply counted in tokens", () => {
+   it("is its share of the window, and nothing before the window's size is known", () => {
+      const g = new ContextGauge();
+      g.setReplyTokens(4_000);
+      g.setReading(40_000, 200_000);
+      g.startTurn();
+      expect(g.total()).toBeCloseTo(0.2);
+      g.setReplyTokens(4_000);
+      expect(g.total()).toBeCloseTo(0.22);
+   });
+});

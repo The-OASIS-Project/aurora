@@ -46,8 +46,11 @@ import { NodeBatch } from "./node-batch.ts";
 import { GlowBatch } from "./glow-batch.ts";
 
 const TAU = Math.PI * 2;
-const ID_RING_R = 346;
-const FRAME_R = 372;
+/* The whole core is drawn at this share of the design's size, and its outer band (the ID ring and
+   the frame) pulled in further, to 80% of the design's radii on screen. */
+const CORE_SCALE = 0.85;
+const ID_RING_R = 326; // x 0.85: 0.8 of the design's 346
+const FRAME_R = 350; // x 0.85: 0.8 of the design's 372
 const GAUGE_R = 172;
 const EQ_R = 194;
 const EQ_BANDS = 72;
@@ -192,17 +195,18 @@ export class MemoryReactor implements ReactorCore {
    setContextReading(current: number | undefined, max: number | undefined): void {
       this.model.gauge.setReading(current, max);
    }
-   /* Another conversation opened: the gauge starts from its reading. */
+   /* Another conversation opened. */
    conversationChanged(): void {
-      this.model.gauge.startTurn();
+      this.model.conversationChanged();
    }
-   setReplyShare(share: number): void {
-      this.model.gauge.setReply(share);
+   setReplyTokens(tokens: number): void {
+      this.model.gauge.setReplyTokens(tokens);
    }
 
    /* Design pixels to world units, and the text's device pixels per design pixel. */
    setScale(worldPerPx: number, devicePxPerPx: number): void {
-      this.root.userData.unit = worldPerPx;
+      this.root.userData.unit = worldPerPx * CORE_SCALE;
+      devicePxPerPx *= CORE_SCALE;
       this.ring.bake(devicePxPerPx);
       for (const b of [
          this.flat,
@@ -319,7 +323,8 @@ export class MemoryReactor implements ReactorCore {
       const tick = specColor(this.frameTeal, 0.6 * light, this.lin);
       for (let q = 0; q < 4; q++) {
          const a = (q * Math.PI) / 2;
-         this.flat.add(0, 0, a - 0.5 / 376, a + 0.5 / 376, 366, 386, tick);
+         const mid = FRAME_R + 4;
+         this.flat.add(0, 0, a - 0.5 / mid, a + 0.5 / mid, FRAME_R - 6, FRAME_R + 14, tick);
       }
    }
 
@@ -612,11 +617,16 @@ export class MemoryReactor implements ReactorCore {
          const cite = m.cite[i];
          const heat = m.heat[i];
          const lift = Math.max(lit, heat, m.lift[i]);
-         const glowAmt = Math.max(lit, cite, heat);
+         /* An entity also glows, less, from its recalled facts; the user's own entity is already
+            the bright center. */
+         const fromFacts = i === g.selfNode || k !== NodeKind.Entity ? 0 : m.lift[i] * 0.6;
+         const glowAmt = Math.max(lit, cite, heat, fromFacts);
          const sp = this.project(g, i, R);
          const sx = sp[0];
          const sy = sp[1];
          if (k === NodeKind.Fact) {
+            /* DAWN recalls facts, not whole entities, so a recalled or cited fact carries the
+               light itself: a larger dot and a soft glow of its own. */
             const born = m.born[i];
             const fc = mix(
                mix(this.cBody, this.cWhite, lit * 0.85, this.s1),
@@ -626,11 +636,15 @@ export class MemoryReactor implements ReactorCore {
             );
             this.nodes.style(
                i,
-               1.2 + (1 - born) * 3,
+               1.2 + glowAmt * 1.0 + (1 - born) * 3,
                fc,
                (0.4 + lift * 0.6) * Math.max(0.3, born) * light,
                Own.Full
             );
+            if (glowAmt > 0.02) {
+               const hc = cite > lit * 0.6 ? this.cGold : this.cWhite;
+               this.glows.add(sx, sy, 13, specColor(hc, 0.7 * glowAmt * light, this.lin));
+            }
          } else {
             const size = this.baseSize[i] + 0.6 + lit * 1.6 + heat * 3;
             const ec = mix(
@@ -657,8 +671,12 @@ export class MemoryReactor implements ReactorCore {
                );
             }
          }
-         /* Its links light with it. */
-         const touching = this.nodeLinks[i];
+         /* Its links light with it, except an entity raised only by its recalled facts (each
+            fact lights its own line) and the user's own entity, whose thousands of lines would
+            white out the center. */
+         const ownLight =
+            k !== NodeKind.Entity || (i !== g.selfNode && Math.max(lit, cite, heat) > 0.02);
+         const touching = ownLight ? this.nodeLinks[i] : NO_LINKS;
          for (let t = 0; t < touching.length; t++) this.hotLink(g, touching[t], R, mt, light);
       }
       this.prevHotCount = n;
@@ -713,11 +731,7 @@ export class MemoryReactor implements ReactorCore {
          return;
       }
       /* A tether, conversation or meaning link brightens with the hot node it touches. */
-      const node =
-         m.lift[a] + m.lit[a] + m.cite[a] + m.heat[a] >=
-         m.lift[b] + m.lit[b] + m.cite[b] + m.heat[b]
-            ? a
-            : b;
+      const node = m.lit[a] + m.cite[a] + m.heat[a] >= m.lit[b] + m.cite[b] + m.heat[b] ? a : b;
       const lift = Math.max(m.lit[node], m.heat[node], m.lift[node]);
       const fc = mix(
          mix(this.cBody, this.cWhite, m.lit[node] * 0.85, this.s1),
@@ -725,8 +739,10 @@ export class MemoryReactor implements ReactorCore {
          m.cite[node],
          this.s1
       );
-      const width = k === LinkKind.Tether ? 0.8 : this.linkWidth[l];
-      this.links.style(l, width, fc, (0.12 + lift * 0.4) * light, Own.Full);
+      /* A recalled or cited fact's line to its entity is brighter: the fact itself was reached. */
+      const reached = g.kind[node] === NodeKind.Fact ? Math.max(m.lit[node], m.cite[node]) : 0;
+      const width = k === LinkKind.Tether ? 0.8 + reached * 0.4 : this.linkWidth[l];
+      this.links.style(l, width, fc, (0.12 + lift * 0.4 + reached * 0.25) * light, Own.Full);
    }
 
    /* Learned memories flying in: from outside the field to where they dock, with a gold trail. */
@@ -980,6 +996,7 @@ function setFlat(
    b.set(i, p, 0, p, 3, width, c, alpha, false, Own.Full);
 }
 const FLAT = [0, 0, 0, 0, 0, 0];
+const NO_LINKS = new Int32Array(0);
 
 function clamp01(v: number): number {
    return v <= 0 ? 0 : v >= 1 ? 1 : v;
