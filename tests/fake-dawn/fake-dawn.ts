@@ -196,6 +196,7 @@ export class FakeDawn {
    private askedTagged = false;
 
    readonly scenario: Scenario;
+   private memoryEmpty = false; // get_memory_graph answers with an empty store
    /* Who is signed in now: starts as the scenario says, and changes with a login or logout. */
    private signedIn: { authenticated: boolean; username: string };
    /* CSRF tokens handed out by /api/auth/csrf (with when), and the ones a login has used. Like
@@ -257,6 +258,16 @@ export class FakeDawn {
    }
 
    /* The holding turn ends: each waiting turn is granted (turn_waiting false) and runs. */
+   /* The user's memory is emptied (a delete-all): every tab hears the graph changed, as from
+      DAWN, and reads it again. */
+   forgetAllMemory(): void {
+      this.memoryEmpty = true;
+      this.push(
+         { type: "memory_graph_changed", payload: { version: "fake-empty" } },
+         { except: "" }
+      );
+   }
+
    releaseConversation(): void {
       const held = this.held;
       this.held = null;
@@ -642,7 +653,7 @@ export class FakeDawn {
             made
          );
       else if (type === "get_memory_graph" && this.scenario.features?.includes("memory_graph"))
-         out = [memoryGraphReply(payload)];
+         out = [memoryGraphReply(payload, this.memoryEmpty)];
       else if (ANSWERED.has(type)) {
          const s = c.session;
          out = answerFrame(type, payload, this.store, s.pick, s.follows);
