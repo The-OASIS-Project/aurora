@@ -153,7 +153,8 @@ const FOREIGN_GATED_FRAMES = new Set([
    "stream_end",
    "transcript",
    "context_injection",
-   "context_citations"
+   "context_citations",
+   "context" // tagged with its conversation by a DAWN with memory_graph; untagged before
 ]);
 const CONV_KEY = "dawn.hero.convId"; // the conversation to reopen on next load (resume where you left off)
 const REANCHOR_FALLBACK_MS = 3000; // no set_active_conversation_response in this long -> older DAWN, fall back to load_conversation

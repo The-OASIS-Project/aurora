@@ -1044,7 +1044,8 @@ DAWN's memory-correctness work (branch `adaptive_dwell`, uncommitted at the time
   Its tagged frames (`state`, `metrics_update`, `stream_*`, `transcript`, `context_injection`,
   `context_citations`) are dropped when `conversation_id` is set and differs from the one on screen
   (a fresh unbound view counts as different: DAWN always delivers `new_conversation_response` before
-  a new conversation's turn streams). `context` is untagged (`send_context_impl`), so it is not gated.
+  a new conversation's turn streams). `context` is gated too: a DAWN with `memory_graph` tags it with its conversation (left out when
+  unknown); an older DAWN sends it untagged, which always passes.
   Every switch/unbind path settles the reactor/chip to idle, since that turn's own idle is now
   dropped. A foreign `speaking`/`idle` still drives the echo-mute: DAWN keeps sending the origin that
   turn's audio whatever it views. A `conversation_reset` (tool) arrives mid-turn and the reply stays
@@ -1286,7 +1287,8 @@ changes memory. Without the flag the memory core isn't offered.
 - **Learning:** a `memory_batch` with `change: "recorded"`: its `added` ops that are `applied`,
   docking on `subject_entity_id`. Re-pushes after an undo, keep or forget aren't learning.
   `memory_learned` (a `remember`) flies its facts in before the re-read places them.
-- **Gauge:** the `context` frame's `current` / `max`, and a loaded conversation's
+- **Gauge:** the `context` frame's `current` / `max` (dropped when its `conversation_id` names a
+  conversation not on screen: a turn that ended after the switch), and a loaded conversation's
   `context_tokens` / `context_max` (left out: never measured, so only the track shows). The reply
   so far is counted from the streamed text, about 4 characters a token.
 - Recall, citations and learning reach the core only while it shows; the context reading is kept

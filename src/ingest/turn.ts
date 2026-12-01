@@ -370,7 +370,8 @@ export class Turn {
                this.liveStreamId = 0;
                if (!this.dawnSpeaking && !this.tts.isSpeaking()) {
                   this.lastState = "idle";
-                  this.resetTurnConv = 0;
+                  /* resetTurnConv stays until the reset turn's own idle (applyState clears it):
+                     its context reading comes after this and is tagged with that conversation. */
                   /* Nothing to stop now; the turn stays this session's own, so speech that follows
                      the text (it can start after it) still offers Stop. */
                   this.sinks.conversation.setTurnActive(false);
