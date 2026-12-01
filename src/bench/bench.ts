@@ -19,13 +19,19 @@ const RECONNECT_TIMEOUT_MS = 20_000;
 const SESSION = /"type"\s*:\s*"session"/;
 const REANCHOR_REPLY =
    /"type"\s*:\s*"(load_conversation_response|set_active_conversation_response)"/;
+/* Each mode's re-anchor and the reply that answers it. */
+const MODES = [
+   { mode: "light re-anchor (B)", contextItems: false, reply: "set_active_conversation_response" },
+   { mode: "reload (A, today)", contextItems: true, reply: "load_conversation_response" }
+] as const;
 
 interface FrameRun {
    name: string;
    frames: number;
    intervalMs: { p50: number; p95: number; p99: number };
-   refreshMs: number; // the display's refresh during this configuration (its fastest frames)
-   missedPct: number; // intervals over 1.5x the refresh (one or more refreshes missed)
+   cadenceMs: number; // this configuration's own pace (its fastest frames)
+   budgetMs: number; // the refresh budget: the fastest pace any configuration reached
+   missedPct: number; // intervals over 1.5x the budget (one or more refreshes missed)
    cpuMs: { p50: number; p95: number }; // the reactor's frame, on the main thread
    gpuMs: { p50: number; p95: number } | "unavailable";
    note?: string;
@@ -142,27 +148,28 @@ async function frameBench(opts: Opts, into: FrameRun[], status: HTMLElement): Pr
             if (c.turn) endTurn(anchor, carriedBefore);
          }
       }
-      /* Missed frames count against each configuration's own refresh: a display can change its
-         rate mid-run (Windows' dynamic refresh rate, a power plan). Where it ran slower than the
-         fastest configuration, say so, and whether the reactor could have caused it: if its GPU
-         and CPU time fit the faster frame, the display slowed down on its own. */
+      /* Missed frames count against the refresh budget, the fastest pace any configuration
+         reached, so a configuration that can't keep up shows it. But a display can also lower its
+         rate mid-run (Windows' dynamic refresh rate, a power plan): where one ran slower, say so,
+         and what its GPU and CPU time suggest about the cause. */
       const fastest = Math.min(
-         ...[...intervalsOf.keys()].map((r) => r.refreshMs).filter((v) => v > 0)
+         ...[...intervalsOf.keys()].map((r) => r.cadenceMs).filter((v) => v > 0)
       );
       for (const [run, intervals] of intervalsOf) {
-         const own = run.refreshMs;
+         const own = run.cadenceMs;
+         run.budgetMs = fastest;
          run.missedPct = intervals.length
-            ? round((100 * intervals.filter((v) => v > own * 1.5).length) / intervals.length)
+            ? round((100 * intervals.filter((v) => v > fastest * 1.5).length) / intervals.length)
             : 0;
          if (own > fastest * 1.25) {
             const hz = (ms: number): number => Math.round(1000 / ms);
-            const change = `display at ${hz(own)} Hz here, ${hz(fastest)} Hz elsewhere`;
+            const change = `ran at ${hz(own)} fps here, ${hz(fastest)} elsewhere`;
             const cause =
                run.gpuMs === "unavailable"
-                  ? "no GPU timing to tell whether the reactor caused it"
+                  ? "no GPU timing, so the display or the reactor could be the cause"
                   : run.gpuMs.p95 + run.cpuMs.p95 < fastest
-                    ? "the reactor fits the faster frame, so the display slowed on its own"
-                    : "the reactor may not fit the faster frame";
+                    ? "the reactor fits the faster frame, so likely the display lowered its rate"
+                    : "the reactor doesn't fit the faster frame: likely the reactor";
             run.note = [run.note, `${change}: ${cause}`].filter(Boolean).join("; ");
          }
       }
@@ -250,7 +257,8 @@ async function measure(
       name,
       frames: intervals.length,
       intervalMs: { p50: pct(intervals, 50), p95: pct(intervals, 95), p99: pct(intervals, 99) },
-      refreshMs: pct(intervals, 5), // this one's fastest frames; the run's minimum is used
+      cadenceMs: pct(intervals, 5), // this one's fastest frames
+      budgetMs: 0, // set once every configuration has run
       missedPct: 0,
       cpuMs: { p50: pct(cpu, 50), p95: pct(cpu, 95) },
       gpuMs: gpu.length ? { p50: pct(gpu, 50), p95: pct(gpu, 95) } : "unavailable"
@@ -263,7 +271,8 @@ function emptyRun(name: string, note: string): FrameRun {
       name,
       frames: 0,
       intervalMs: { p50: 0, p95: 0, p99: 0 },
-      refreshMs: 0,
+      cadenceMs: 0,
+      budgetMs: 0,
       missedPct: 0,
       cpuMs: { p50: 0, p95: 0 },
       gpuMs: "unavailable",
@@ -344,14 +353,16 @@ async function reconnectBench(
       status.textContent = "Open a conversation first (a long one shows the cost best).";
       return;
    }
-   /* The light re-anchor first, so the run ends on a reload that reads the carried set again. */
-   for (const mode of ["light re-anchor (B)", "reload (A, today)"] as const) {
+   /* The light re-anchor first, so the run ends on a reload that reads the carried set again.
+      Each mode is forced (the reload is what Aurora does with context_items), and a sample counts
+      only when DAWN answered with that mode's reply (an older DAWN can fall back). */
+   for (const { mode, contextItems, reply } of MODES) {
       const bytes: number[] = [];
       const parse: number[] = [];
       const settle: number[] = [];
       const hasFeature = dawn.hasFeature.bind(dawn);
-      if (mode === "light re-anchor (B)")
-         dawn.hasFeature = (f: string): boolean => f !== "context_items" && hasFeature(f);
+      dawn.hasFeature = (f: string): boolean =>
+         f === "context_items" ? contextItems : hasFeature(f);
       let note: string | undefined;
       try {
          for (let i = 0; i < RECONNECTS; i++) {
@@ -359,6 +370,10 @@ async function reconnectBench(
             const r = await oneReconnect(dawn);
             if (!r) {
                note = "a reconnect didn't settle in time";
+               break;
+            }
+            if (r.type !== reply) {
+               note = `DAWN answered with ${r.type}, not this mode's ${reply}`;
                break;
             }
             bytes.push(r.bytes);
@@ -385,11 +400,13 @@ async function reconnectBench(
    load_conversation or set_active_conversation reply handled. */
 function oneReconnect(
    dawn: DawnInside
-): Promise<{ bytes: number; parseMs: number; settleMs: number } | null> {
+): Promise<{ type: string; bytes: number; parseMs: number; settleMs: number } | null> {
    return new Promise((resolve) => {
       const onFrame = dawn.onFrame.bind(dawn);
       let sessionAt = 0;
-      const finish = (r: { bytes: number; parseMs: number; settleMs: number } | null): void => {
+      const finish = (
+         r: { type: string; bytes: number; parseMs: number; settleMs: number } | null
+      ): void => {
          dawn.onFrame = onFrame;
          window.clearTimeout(timeout);
          resolve(r);
@@ -398,13 +415,14 @@ function oneReconnect(
       dawn.onFrame = (raw: string): void => {
          /* DAWN writes some frames with spaces after the colons, some without. */
          if (SESSION.test(raw)) sessionAt = performance.now();
-         const reply = sessionAt > 0 && REANCHOR_REPLY.test(raw);
+         const reply = sessionAt > 0 ? REANCHOR_REPLY.exec(raw) : null;
          if (!reply) return onFrame(raw);
          const t0 = performance.now();
          JSON.parse(raw);
          const parseMs = performance.now() - t0;
          onFrame(raw);
          finish({
+            type: reply[1],
             bytes: new TextEncoder().encode(raw).length,
             parseMs,
             settleMs: performance.now() - sessionAt - parseMs // the app's own parse stays in
@@ -436,7 +454,7 @@ function summary(r: { frames: FrameRun[]; reconnects: ReconnectRun[] }): string 
       lines.push(
          !f.frames
             ? `${f.name}: ${f.note ?? "no frames"}`
-            : `${f.name}${f.note ? ` (${f.note})` : ""}: interval p50 ${f.intervalMs.p50} / p95 ${f.intervalMs.p95} / p99 ${f.intervalMs.p99} ms (refresh ${f.refreshMs}), ` +
+            : `${f.name}${f.note ? ` (${f.note})` : ""}: interval p50 ${f.intervalMs.p50} / p95 ${f.intervalMs.p95} / p99 ${f.intervalMs.p99} ms (pace ${f.cadenceMs}, budget ${f.budgetMs}), ` +
                  `missed ${f.missedPct}%, CPU p50 ${f.cpuMs.p50} / p95 ${f.cpuMs.p95} ms, GPU ` +
                  (f.gpuMs === "unavailable"
                     ? "unavailable"
