@@ -421,12 +421,10 @@ function oneReconnect(
          JSON.parse(raw);
          const parseMs = performance.now() - t0;
          onFrame(raw);
-         finish({
-            type: reply[1],
-            bytes: new TextEncoder().encode(raw).length,
-            parseMs,
-            settleMs: performance.now() - sessionAt - parseMs // the app's own parse stays in
-         });
+         /* Settled as soon as Aurora handled it: the bench's own parse and size count are left out
+            (the app's own parse stays in). */
+         const settleMs = performance.now() - sessionAt - parseMs;
+         finish({ type: reply[1], bytes: new TextEncoder().encode(raw).length, parseMs, settleMs });
       };
       dawn.ws?.close();
    });
