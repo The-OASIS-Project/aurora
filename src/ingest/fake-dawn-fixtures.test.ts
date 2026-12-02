@@ -12,7 +12,8 @@ import {
    answerFrame,
    connectFrames,
    superseded,
-   unknownType
+   unknownType,
+   type Scenario
 } from "../../tests/fake-dawn/scenarios.ts";
 
 /* The fake DAWN's fixtures (tests/fake-dawn/, used by the smoke test) round-tripped through the
@@ -108,6 +109,17 @@ describe("the connect frames", () => {
       c.frame(connectFrames(SCENARIOS.signedIn, { token, reconnected: false, sessionId: 3 })[0]);
       expect(localStorage.getItem("dawn.hero.sessionToken")).toBe(token);
       expect(c.called("telemetry", "setTimezone")).toEqual([["UTC"]]);
+   });
+
+   it("session: says when the login ends, with login_expiry", () => {
+      const [session] = connectFrames(SCENARIOS.signedIn) as Array<{
+         payload: Record<string, unknown>;
+      }>;
+      expect(session.payload.expires_at).toBeGreaterThan(Date.now() / 1000);
+      const [legacy] = connectFrames(SCENARIOS.legacyDawn) as Array<{
+         payload: Record<string, unknown>;
+      }>;
+      expect(legacy.payload).not.toHaveProperty("expires_at");
    });
 
    it("config: the flags, the version, and no music socket", () => {
@@ -584,7 +596,7 @@ describe("the fake's interactive requests", () => {
    const fast = { firstTokenMs: 10, chunkMs: 1 };
    /* A fake with fast pacing whose pushed frames are collected (with who each went to), and a
       sender for one connection's frames (each request type sent counts as covered). */
-   function interactive(scenario = SCENARIOS.signedIn, timing = fast) {
+   function interactive(scenario: Scenario = SCENARIOS.signedIn, timing = fast) {
       const fake = new FakeDawn(scenario, { timing });
       const pushed: Array<Frame & { to: Delivery }> = [];
       fake.onPush = (f, to) => pushed.push({ ...(f as Frame), to });
@@ -607,9 +619,10 @@ describe("the fake's interactive requests", () => {
    afterEach(() => vi.useRealTimers());
 
    it("memory batches: the Learned list reads them, and undo / keep / forget change them", () => {
-      const { send, to } = interactive();
+      const { pushed, send, to } = interactive();
       const c = client();
-      const page = send("list_memory_batches", { limit: 20 });
+      const page = send("list_memory_batches", { limit: 20, req: "mem-1" });
+      expect(page[0].payload.req).toBe("mem-1");
       c.frame(page[0]);
       const [shown] = c.called("memoryBatches", "setPage")[0] as [{ batches: Array<any> }];
       expect(shown.batches.map((b) => b.batchId)).toEqual([3, 2, 1]);
@@ -623,7 +636,12 @@ describe("the fake's interactive requests", () => {
       const undo = send("undo_memory_batch", { batch_id: 3, op_id: 9002 });
       expect(undo.map((f) => f.type)).toEqual(["memory_batch", "undo_memory_batch_response"]);
       expect(to(others).map((f) => f.type)).toEqual(["memory_batch"]);
-      expect(undo[0].payload.status).toBe("partial");
+      expect(undo[0].payload).toMatchObject({ status: "partial", change: "undone" });
+      /* Memory changed, so every tab hears the graph did, with a version it hasn't read. */
+      const changed = pushed.filter((f) => f.type === "memory_graph_changed");
+      expect(changed.map((f) => f.to)).toEqual([{ except: "" }]);
+      const read = send("get_memory_graph", { limit: 10000 });
+      expect(read[0].payload.version).toBe(changed[0].payload.version);
       const keep = send("keep_memory_op", { batch_id: 3, op_id: 9004 });
       expect(keep[1].payload).toMatchObject({ status: "ok", fact_id: expect.any(Number) });
       expect(keep[0].payload.ops.at(-1)).toMatchObject({ op: "added", action: "undo" });
@@ -643,6 +661,24 @@ describe("the fake's interactive requests", () => {
       const rest = send("list_memory_batches", { limit: 2, before_batch_id: 2 });
       expect(rest[0].payload.batches.map((b: { batch_id: number }) => b.batch_id)).toEqual([1]);
       expect(rest[0].payload.has_more).toBe(false);
+      /* DAWN's worker answers once done, so the reply names no request. */
+      const later = send("undo_memory_batch", { batch_id: 2, req: "mem-2" });
+      expect(later.at(-1)!.payload).not.toHaveProperty("req");
+      /* A malformed one is refused at once, while DAWN handles it, so it does. */
+      const bad = send("keep_memory_op", { batch_id: 0, op_id: 1, req: "mem-3" });
+      expect(bad.at(-1)!.payload.req).toBe("mem-3");
+   });
+
+   it("with request_refs, replies and errors name their request; with login_expiry, pongs say when the login ends", () => {
+      const { send } = interactive();
+      expect(send("get_config", { req: "llm-1" })[0].payload.req).toBe("llm-1");
+      expect(send("get_config")[0].payload).not.toHaveProperty("req");
+      expect(send("ping", { seq: 3 })[0].payload).toMatchObject({
+         seq: 3,
+         expires_at: expect.any(Number)
+      });
+      const late = interactive(SCENARIOS.legacyDawn);
+      expect(late.send("ping", { seq: 3 })[0].payload).not.toHaveProperty("expires_at");
    });
 
    it("a turn in a conversation: echoed at once, the reply streams, both rows saved", () => {
@@ -1077,7 +1113,8 @@ describe("the fake's interactive requests", () => {
             code: "INVALID_CLIENT_REF",
             message: "client_ref must be 1 to 64 printable ASCII characters",
             severity: "error",
-            recoverable: true
+            recoverable: true,
+            request_type: "text"
          });
       }
       expect(fake.violations).toHaveLength(5);

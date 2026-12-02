@@ -15,10 +15,11 @@ import {
 
 /* The DAWN commit these fixtures were last checked against (`npm run check:fixtures` reports what
    has changed in DAWN's WebUI and protocol doc since). */
-export const CHECKED_AGAINST = "d93ba620";
+export const CHECKED_AGAINST = "533f88a5";
 
-/* The behaviour flags this DAWN advertises (webui_protocol.c's always-on table; the email flags
-   depend on the email service, which these scenarios leave out). */
+/* The behaviour flags this DAWN advertises (webui_protocol.c: the always-on table, and
+   memory_batches, which DAWN advertises while memory is on, as it is here; the email flags depend
+   on the email service, which these scenarios leave out). */
 export const CURRENT_FEATURES = [
    "logout_closes_sockets",
    "app_logins",
@@ -28,9 +29,11 @@ export const CURRENT_FEATURES = [
    "document_attachments",
    "visual_prompt_guard",
    "login_unavailable",
+   "request_refs",
    "memory_batches",
    "turn_wait",
    "stopped_replies_saved",
+   "login_expiry",
    "memory_graph",
    "context_items"
 ];
@@ -120,6 +123,14 @@ function contract(s: Scenario, protocol = s.protocol): Record<string, unknown> {
    return s.features === undefined ? {} : { protocol, features: s.features };
 }
 
+/* With login_expiry, when the login ends (epoch seconds): a week ahead, as after a sign-in (on the
+   session frame, every pong and a signed-in status reply; protocol doc, How long a login lasts). */
+export function expiry(s: Pick<Scenario, "features">): Record<string, unknown> {
+   return s.features?.includes("login_expiry")
+      ? { expires_at: Math.floor(Date.now() / 1000) + 7 * 86400 }
+      : {};
+}
+
 /* GET /api/auth/status (webui_http.c handle_auth_status). With per-app logins the untagged ask
    describes the WebUI's login, which these scenarios leave signed out: only the tagged ask says
    whether Aurora is logged in, so a client that trusts the wrong one shows the login card. */
@@ -127,7 +138,7 @@ export function authStatus(s: Scenario, tagged: boolean): Record<string, unknown
    const appLogins = s.features?.includes("app_logins") === true;
    const loggedIn = s.authenticated && (tagged || !appLogins);
    return loggedIn
-      ? { authenticated: true, username: s.username, is_admin: false, ...contract(s) }
+      ? { authenticated: true, username: s.username, is_admin: false, ...contract(s), ...expiry(s) }
       : { authenticated: false, ...contract(s) };
 }
 
@@ -155,7 +166,8 @@ export function connectFrames(
             is_admin: false,
             reconnected: session.reconnected,
             session_id: session.sessionId,
-            timezone: "UTC"
+            timezone: "UTC",
+            ...expiry(s)
          }
       },
       {
@@ -187,7 +199,7 @@ export function forceLogout(): object {
 
 /* DAWN echoes request_type and req only when they're short, clean text (webui_protocol.c
    webui_protocol_echo_ok: at most 64 bytes of valid UTF-8, no control characters). */
-const echoOk = (v: string | undefined): v is string =>
+export const echoOk = (v: string | undefined): v is string =>
    v !== undefined &&
    v !== "" &&
    new TextEncoder().encode(v).length <= 64 &&
@@ -394,8 +406,6 @@ export function answerFrame(
                   is_archived: false,
                   is_private: false,
                   llm_locked: c.messages.length > 0,
-                  context_tokens: 0,
-                  context_max: 200000,
                   llm_settings: conversationLlm(c.pick, c.follows ?? true),
                   messages: c.messages.map((m) => ({ ...m }))
                }
