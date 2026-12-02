@@ -51,6 +51,8 @@ export interface Scenario {
    features: string[] | undefined;
    /* localStorage the page starts with (a returning user's browser). */
    storage: Record<string, string>;
+   /* With login_expiry, when this login ends (epoch seconds); unset = a week from now. */
+   expiresAt?: number;
 }
 
 export const USERNAME = "operator";
@@ -123,12 +125,13 @@ function contract(s: Scenario, protocol = s.protocol): Record<string, unknown> {
    return s.features === undefined ? {} : { protocol, features: s.features };
 }
 
-/* With login_expiry, when the login ends (epoch seconds): a week ahead, as after a sign-in (on the
-   session frame, every pong and a signed-in status reply; protocol doc, How long a login lasts). */
-export function expiry(s: Pick<Scenario, "features">): Record<string, unknown> {
-   return s.features?.includes("login_expiry")
-      ? { expires_at: Math.floor(Date.now() / 1000) + 7 * 86400 }
-      : {};
+/* A week ahead, when a login made now ends (epoch seconds). */
+export const weekFromNow = (): number => Math.floor(Date.now() / 1000) + 7 * 86400;
+
+/* With login_expiry, when the login ends (on the session frame, every pong and a signed-in status
+   reply; protocol doc, How long a login lasts). A heartbeat doesn't move it. */
+export function expiry(s: Pick<Scenario, "features" | "expiresAt">): Record<string, unknown> {
+   return s.features?.includes("login_expiry") ? { expires_at: s.expiresAt ?? weekFromNow() } : {};
 }
 
 /* GET /api/auth/status (webui_http.c handle_auth_status). With per-app logins the untagged ask

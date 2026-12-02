@@ -24,6 +24,7 @@ import {
    defaultStore,
    echoOk,
    expiry,
+   weekFromNow,
    reasoningFields,
    resolveReasoning,
    unknownType,
@@ -209,7 +210,8 @@ export class FakeDawn {
       "relation:2"
    ];
    /* Who is signed in now: starts as the scenario says, and changes with a login or logout. */
-   private signedIn: { authenticated: boolean; username: string };
+   /* Who is signed in, and when that login ends (a sign-in sets it; a heartbeat doesn't move it). */
+   private signedIn: { authenticated: boolean; username: string; expiresAt: number };
    /* CSRF tokens handed out by /api/auth/csrf (with when), and the ones a login has used. Like
       DAWN's signed tokens, several can be valid at once (two tabs), each works for one login
       attempt, and each expires; both records are bounded like DAWN's, so a dev server on the LAN
@@ -326,7 +328,11 @@ export class FakeDawn {
       this.appLogins = scenario.features?.includes("app_logins") === true;
       this.turnWait = scenario.features?.includes("turn_wait") === true;
       this.savesStopped = scenario.features?.includes("stopped_replies_saved") === true;
-      this.signedIn = { authenticated: scenario.authenticated, username: scenario.username };
+      this.signedIn = {
+         authenticated: scenario.authenticated,
+         username: scenario.username,
+         expiresAt: scenario.expiresAt ?? weekFromNow()
+      };
    }
 
    /* The signed-in user's saved conversations. Each user has their own, as in DAWN, kept across
@@ -414,7 +420,7 @@ export class FakeDawn {
       if (method === "POST" && url.pathname === "/api/auth/logout") {
          this.askedTagged = false;
          if (this.signedIn.authenticated) {
-            this.signedIn = { authenticated: false, username: "" };
+            this.signedIn = { authenticated: false, username: "", expiresAt: 0 };
             this.endSessions();
             this.onSessionEnd?.();
          }
@@ -485,7 +491,7 @@ export class FakeDawn {
          this.endSessions(); // the browser's previous login, and its sessions
          this.onSessionEnd?.();
       }
-      this.signedIn = { authenticated: true, username };
+      this.signedIn = { authenticated: true, username, expiresAt: weekFromNow() };
       return { status: 200, body: { success: true, username, is_admin: false } };
    }
 
@@ -726,7 +732,7 @@ export class FakeDawn {
    private echo(f: object, type: string, payload: Record<string, unknown>): object {
       const t = (f as { type?: unknown }).type;
       const p = (f as { payload?: Record<string, unknown> }).payload;
-      if (t === "pong") return { type: t, payload: { ...p, ...expiry(this.scenario) } };
+      if (t === "pong") return { type: t, payload: { ...p, ...expiry(this.current()) } };
       /* A worker's reply, and an error DAWN queues (a full turn queue), go out after handling. */
       if (!this.scenario.features?.includes("request_refs") || !p || this.fromWorker.has(f))
          return f;

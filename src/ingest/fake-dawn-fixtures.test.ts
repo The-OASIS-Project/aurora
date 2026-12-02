@@ -677,6 +677,11 @@ describe("the fake's interactive requests", () => {
          seq: 3,
          expires_at: expect.any(Number)
       });
+      /* A heartbeat doesn't move the end: a later pong names the same one. */
+      const ends = send("ping", { seq: 4 })[0].payload.expires_at;
+      vi.useFakeTimers({ now: Date.now() + 3 * 86400 * 1000 });
+      expect(send("ping", { seq: 5 })[0].payload.expires_at).toBe(ends);
+      vi.useRealTimers();
       const late = interactive(SCENARIOS.legacyDawn);
       expect(late.send("ping", { seq: 3 })[0].payload).not.toHaveProperty("expires_at");
    });
