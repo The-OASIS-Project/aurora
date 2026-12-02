@@ -58,7 +58,12 @@ function fmtTime(sec: number): string {
 /* Small stroked glyphs matching the player's icon set (text glyphs sat unevenly in the sans face). */
 const GLYPHS: Record<string, string[]> = {
    plus: ["M12 5v14", "M5 12h14"],
-   minus: ["M5 12h14"],
+   x: ["M7 7l10 10", "M17 7L7 17"],
+   note: [
+      "M9 17V6l9-2v11",
+      "M9 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0",
+      "M18 15a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"
+   ],
    check: ["M5 12.5l4.5 4.5L19 7.5"],
    back: ["M14 6l-6 6 6 6"]
 };
@@ -240,14 +245,26 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
       refreshTimer = window.setTimeout(askQueue, 150);
    };
 
-   const rowButton = (title: string, sub: string, label: string): HTMLButtonElement => {
+   /* A row's main button (play or open), its cover inside it so a click on the art does the same. */
+   const rowButton = (
+      title: string,
+      sub: string,
+      label: string,
+      cover?: HTMLElement
+   ): HTMLButtonElement => {
       const b = el("button", "music-lib-main");
       b.type = "button";
       b.setAttribute("aria-label", label);
-      b.append(el("span", "music-lib-title", title || "Unknown"), el("span", "music-lib-sub", sub));
+      const text = el("span", "music-lib-text");
+      text.append(
+         el("span", "music-lib-title", title || "Unknown"),
+         el("span", "music-lib-sub", sub)
+      );
+      if (cover) b.appendChild(cover);
+      b.appendChild(text);
       return b;
    };
-   const actionButton = (name: "plus" | "minus", label: string): HTMLButtonElement => {
+   const actionButton = (name: "plus" | "x", label: string): HTMLButtonElement => {
       const b = el("button", "music-lib-act");
       b.type = "button";
       b.setAttribute("aria-label", label);
@@ -262,16 +279,46 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
       }, 1000);
    };
 
+   /* A row's cover slot: the album cover, or a small note when there's none (or it fails), so the
+      rows stay aligned. Loaded as it scrolls into view (covers are full size). */
+   const coverSlot = (url: string | undefined): HTMLElement => {
+      const slot = el("span", "music-lib-cover");
+      if (url) {
+         const img = el("img");
+         img.alt = "";
+         img.loading = "lazy";
+         img.decoding = "async";
+         img.draggable = false;
+         img.addEventListener("error", () => img.replaceWith(glyph("note")));
+         img.src = url;
+         slot.appendChild(img);
+      } else slot.appendChild(glyph("note"));
+      return slot;
+   };
+   /* A row's end: its duration (if any) and its action share one place, the action showing on
+      hover or keyboard focus (always on a screen that can be touched), so the title keeps the
+      width. */
+   const rowEnd = (action: HTMLButtonElement, durationSec?: number): HTMLElement => {
+      /* Without a duration there's nothing to share: the place opens only when the action shows. */
+      const end = el("span", durationSec === undefined ? "music-lib-end bare" : "music-lib-end");
+      if (durationSec !== undefined)
+         end.appendChild(el("span", "music-lib-dur", fmtTime(durationSec)));
+      end.appendChild(action);
+      return end;
+   };
+
    const trackRow = (
       t: MusicTrack,
       onPlay: () => void,
-      act: { glyph: "plus" | "minus"; label: string; run: (b: HTMLButtonElement) => void }
+      act: { glyph: "plus" | "x"; label: string; run: (b: HTMLButtonElement) => void },
+      covered = true // an album's own track list doesn't repeat its cover on every row
    ): HTMLLIElement => {
       const li = el("li", "music-lib-row");
       const main = rowButton(
          t.title,
          [t.artist, t.album].filter(Boolean).join(" · "),
-         `Play ${t.title || "track"}`
+         `Play ${t.title || "track"}`,
+         covered ? coverSlot(t.cover) : undefined
       );
       /* One click plays. A double-click's second click (detail 2) would play the track again from
          the start a moment later, so it's ignored; the keyboard's click (detail 0) plays. */
@@ -280,7 +327,7 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
       });
       const a = actionButton(act.glyph, act.label);
       a.addEventListener("click", () => act.run(a));
-      li.append(main, el("span", "music-lib-dur", fmtTime(t.durationSec)), a);
+      li.append(main, rowEnd(a, t.durationSec));
       return li;
    };
 
@@ -306,7 +353,7 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
          if (q && !`${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q)) return;
          shown++;
          const li = trackRow(t, () => opts.control("play_index", { index: i }), {
-            glyph: "minus",
+            glyph: "x",
             label: `Remove ${t.title || "track"} from the queue`,
             run: () => {
                opts.control("remove_from_queue", { index: i });
@@ -374,7 +421,8 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
 
    const appendBrowseRows = (p: MusicLibraryPage): void => {
       if (p.kind === "tracks" || p.kind === "artist" || p.kind === "album") {
-         for (const t of p.tracks) list.appendChild(trackRow(t, playTrack(t), addTrack(t)));
+         for (const t of p.tracks)
+            list.appendChild(trackRow(t, playTrack(t), addTrack(t), p.kind !== "album"));
       } else if (p.kind === "artists") {
          for (const a of p.artists) {
             const li = el("li", "music-lib-row");
@@ -395,7 +443,7 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
                opts.control("add_artist", { artist: a.name });
                flash(add);
             });
-            li.append(main, add);
+            li.append(main, rowEnd(add));
             list.appendChild(li);
          }
       } else if (p.kind === "albums") {
@@ -406,7 +454,8 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
                [a.artist, `${a.tracks} track${a.tracks === 1 ? "" : "s"}`]
                   .filter(Boolean)
                   .join(" · "),
-               `Open ${a.name || "album"}`
+               `Open ${a.name || "album"}`,
+               coverSlot(a.cover)
             );
             main.addEventListener("click", () => {
                drill();
@@ -418,7 +467,7 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
                opts.control("add_album", albumRef(a));
                flash(add);
             });
-            li.append(main, add);
+            li.append(main, rowEnd(add));
             list.appendChild(li);
          }
       }

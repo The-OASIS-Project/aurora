@@ -164,6 +164,33 @@ export function mountMusicPlayer(
    const subEl = document.createElement("div");
    subEl.className = "music-sub";
    head.append(titleEl, subEl);
+   /* The album cover beside the title, only when there is one (no placeholder). */
+   const coverEl = document.createElement("img");
+   coverEl.className = "music-cover";
+   coverEl.alt = ""; // the title beside it names the track
+   coverEl.draggable = false; // a grab on it moves the player
+   coverEl.hidden = true;
+   /* Covers that failed aren't asked for again until another one has loaded. */
+   const coverFailed = new Set<string>();
+   coverEl.addEventListener("load", () => {
+      coverEl.hidden = false;
+      coverFailed.clear();
+   });
+   coverEl.addEventListener("error", () => {
+      coverFailed.add(coverEl.getAttribute("src") ?? "");
+      coverEl.hidden = true;
+   });
+   const showCover = (url: string | undefined): void => {
+      if (!url || coverFailed.has(url)) {
+         coverEl.hidden = true;
+         coverEl.removeAttribute("src");
+      } else if (coverEl.getAttribute("src") !== url) {
+         coverEl.src = url; // the last cover stays until this one loads (or, if none, nothing shows)
+      }
+   };
+   const now = document.createElement("div");
+   now.className = "music-now";
+   now.append(coverEl, head);
 
    const seek = document.createElement("div");
    seek.className = "music-seek";
@@ -244,7 +271,7 @@ export function mountMusicPlayer(
 
    /* Order: title/artist first, then the spectrum meter below it, then transport.
       (The EQ reads as a response to the now-playing line rather than a header.) */
-   el.append(head, canvas, seek, times, controls, volRow, lib.el, colorBtn);
+   el.append(now, canvas, seek, times, controls, volRow, lib.el, colorBtn);
    root.appendChild(el);
    /* The section's height drags like the other list panels (the same grip, with snapping). */
    libCard = makeListCard(el, lib.body, { storageKey: "dawn.hero.musicLibH" });
@@ -343,6 +370,7 @@ export function mountMusicPlayer(
       const empty = !!state && !state.track;
       el.classList.toggle("music-empty", empty);
       if (!state || !state.track) {
+         showCover(undefined);
          el.classList.toggle("on", empty);
          if (empty) {
             titleEl.textContent = "Nothing playing";
@@ -354,6 +382,7 @@ export function mountMusicPlayer(
       }
       el.classList.add("on");
       const t = state.track;
+      showCover(t.cover);
       const title = t.title || "Unknown";
       const sub = state.loading ? "Loading…" : [t.artist, t.album].filter(Boolean).join("  •  ");
       if (titleEl.textContent !== title) titleEl.textContent = title;
