@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IdRing, SLOTS, SlotKind, ringLabel } from "./id-ring.ts";
+import { IdRing, SLOTS, SlotKind, newestIds, ringLabel } from "./id-ring.ts";
 import { hashRandom } from "./memory-graph.ts";
 
 /* The memory-ID ring: real ids, as DAWN touches them. */
@@ -77,5 +77,37 @@ describe("the ring", () => {
       expect(r.label[0]).toBe("F·10");
       tick(r, 4.1);
       expect(slotsOf(r, SlotKind.New)).toEqual([]);
+   });
+});
+
+describe("the ring at rest, before anything is touched", () => {
+   it("shows the graph's newest memories, mixed across kinds", () => {
+      const ids = [
+         ...Array.from({ length: 50 }, (_, i) => `fact:${i + 1}`),
+         ...Array.from({ length: 10 }, (_, i) => `entity:${i + 1}`),
+         ...Array.from({ length: 10 }, (_, i) => `summary:${i + 1}`)
+      ];
+      const newest = newestIds(ids, 6);
+      expect(newest).toEqual([
+         "fact:50",
+         "entity:10",
+         "summary:10",
+         "fact:49",
+         "entity:9",
+         "summary:9"
+      ]);
+      const r = new IdRing(hashRandom("seed"));
+      r.seed(newestIds(ids));
+      expect(r.label.filter(Boolean).length).toBe(SLOTS); // labelled at once, no recall needed
+   });
+
+   it("lets touched ids take the seeds' place", () => {
+      const r = new IdRing(hashRandom("take-over"));
+      r.seed(Array.from({ length: 64 }, (_, i) => `fact:${1000 - i}`));
+      r.fillRecall(Array.from({ length: 64 }, (_, i) => `summary:${i + 1}`));
+      r.endTurn();
+      for (let i = 0; i < 2000; i++) r.tick(0.5);
+      const shown = r.label.filter(Boolean);
+      expect(shown.every((l) => l.startsWith("S·"))).toBe(true); // the seeds have all given way
    });
 });

@@ -1,5 +1,6 @@
-/* The memory-ID ring: 32 slots of real memory ids around the reactor. At rest it streams the ids
-   touched this session (recalled, cited, learned), one slot every 0.45 s. A recall fills it with
+/* The memory-ID ring: 32 slots of real memory ids around the reactor. At rest it streams memory
+   ids, one slot every 0.45 s: the newest in the graph to begin with, and the ids touched this
+   session (recalled, cited, learned) taking their place as they come. A recall fills it with
    the injected ids, strongest first; cited ones turn gold and stay gold until the next turn; a
    learned memory's id lands gold at the slot nearest where it entered, and settles after 4 s.
    Recall entries fade back to the rest stream after the turn. */
@@ -40,6 +41,7 @@ export class IdRing {
    readonly kind = new Uint8Array(SLOTS);
    readonly age = new Float32Array(SLOTS);
    private readonly recent: string[] = [];
+   private seeds: string[] = []; // the graph's newest, until touched ids take their place
    private swapT = 0;
    private inTurn = false;
 
@@ -48,6 +50,20 @@ export class IdRing {
    /* The ring's rotation at time t (radians), for placing slots and landing learned ids. */
    static rotation(t: number): number {
       return t * RING_SPIN;
+   }
+
+   /* The graph's newest memories for the ring at rest (see newestIds): empty slots take them at
+      once, so a fresh load isn't a blank ring. Touched ids keep their place. */
+   seed(itemIds: readonly string[]): void {
+      this.seeds = itemIds
+         .map(ringLabel)
+         .filter((l) => l !== "")
+         .slice(0, Math.max(0, RECENT_MAX - this.recent.length));
+      let next = 0;
+      for (let s = 0; s < SLOTS && next < this.seeds.length; s++) {
+         if (this.kind[s] === SlotKind.Idle && this.label[s] === "")
+            this.label[s] = this.seeds[next++];
+      }
    }
 
    /* A recall: the injected ids, strongest first (already ordered), from a random slot. */
@@ -117,11 +133,14 @@ export class IdRing {
          }
       }
       this.swapT += dt;
-      if (this.swapT < SWAP_EVERY || !this.recent.length) return;
+      const pool = this.recent.length + this.seeds.length;
+      if (this.swapT < SWAP_EVERY || !pool) return;
       this.swapT = 0;
       const s = Math.floor(this.rng() * SLOTS);
       if (this.kind[s] !== SlotKind.Idle) return;
-      this.label[s] = this.recent[Math.floor(this.rng() * this.recent.length)];
+      const pick = Math.floor(this.rng() * pool);
+      this.label[s] =
+         pick < this.recent.length ? this.recent[pick] : this.seeds[pick - this.recent.length];
       this.age[s] = 0;
    }
 
@@ -130,5 +149,24 @@ export class IdRing {
       if (at >= 0) this.recent.splice(at, 1);
       this.recent.push(label);
       if (this.recent.length > RECENT_MAX) this.recent.shift();
+      /* A touched id takes the place of the oldest seed. */
+      if (this.recent.length + this.seeds.length > RECENT_MAX) this.seeds.pop();
    }
+}
+
+/* The newest memories in a graph, for the ring at rest: the highest ids first, taken in turn
+   from facts, entities and summaries. */
+export function newestIds(ids: readonly string[], n = RECENT_MAX): string[] {
+   const lists = ["fact", "entity", "summary"].map((kind) =>
+      ids
+         .filter((id) => id.startsWith(`${kind}:`))
+         .map((id) => ({ id, num: Number(id.slice(kind.length + 1)) }))
+         .sort((a, b) => b.num - a.num)
+         .map((x) => x.id)
+   );
+   const out: string[] = [];
+   for (let i = 0; out.length < n && lists.some((l) => i < l.length); i++) {
+      for (const l of lists) if (i < l.length && out.length < n) out.push(l[i]);
+   }
+   return out;
 }

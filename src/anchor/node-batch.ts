@@ -1,4 +1,5 @@
-/* The memory graph's nodes, drawn in one call: each a small disc (a square outline for a summary)
+/* The memory graph's nodes, drawn in one call: each a small disc (or a square outline: a summary
+   that's lit, cited or carried)
    at its graph position, rotated and projected in the vertex shader like the graph's links. A quiet
    node takes the graph's depth-band alpha and the core's intensity; a hot one (recalled, cited,
    just learned) carries its own colour, alpha and size, written by the reactor each frame. */
@@ -101,14 +102,14 @@ export class NodeBatch {
       const size = new THREE.InstancedBufferAttribute(this.size, 1);
       const color = new THREE.InstancedBufferAttribute(this.color, 4);
       const own = new THREE.InstancedBufferAttribute(this.own, 1);
-      for (const a of [size, color, own]) a.setUsage(THREE.DynamicDrawUsage);
+      for (const a of [size, color, own, shape]) a.setUsage(THREE.DynamicDrawUsage);
       this.geo.setAttribute("iPos", pos);
       this.geo.setAttribute("iShape", shape);
       this.geo.setAttribute("iSize", size);
       this.geo.setAttribute("iColor", color);
       this.geo.setAttribute("iOwn", own);
-      this.fixed = [pos, shape];
-      this.dynamic = [size, color, own];
+      this.fixed = [pos];
+      this.dynamic = [size, color, own, shape];
       this.geo.instanceCount = 0;
       this.mat = new THREE.ShaderMaterial({
          uniforms: {
@@ -134,9 +135,10 @@ export class NodeBatch {
    }
 
    /* Node i's size, colour, alpha and Own mode: uploaded with the next commitState(). */
-   style(i: number, size: number, c: Rgb, alpha: number, own: Own): void {
+   style(i: number, size: number, c: Rgb, alpha: number, own: Own, square = false): void {
       if (i < this.lo) this.lo = i;
       if (i > this.hi) this.hi = i;
+      this.shape[i] = square ? 1 : 0;
       this.size[i] = size;
       this.own[i] = own;
       this.color[i * 4] = c[0] / 255;

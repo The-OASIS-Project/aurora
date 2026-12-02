@@ -63,6 +63,9 @@ const MAX_LINKS = 40_000;
    intensity (about 0.55 at rest) scales it, and no glow. */
 const CARRIED_ALPHA = 0.8;
 const CARRIED_LINK_ALPHA = 0.3;
+/* A summary at rest: a small dim point. */
+const SUMMARY_REST_SIZE = 0.9;
+const SUMMARY_REST_ALPHA = 0.45;
 const MAX_NODES = 12_000;
 
 export class MemoryReactor implements ReactorCore {
@@ -508,7 +511,6 @@ export class MemoryReactor implements ReactorCore {
          this.nodes.pos[i * 3 + 1] = g.pos[i * 3 + 1];
          this.nodes.pos[i * 3 + 2] = g.pos[i * 3 + 2];
          const k = g.kind[i];
-         this.nodes.shape[i] = k === NodeKind.Summary ? 1 : 0;
          this.baseSize[i] = k === NodeKind.Entity ? g.weight[i] : k === NodeKind.Fact ? 0.75 : 2.5;
          this.baseAlpha[i] = k === NodeKind.Entity ? 1 : k === NodeKind.Fact ? 0.75 : 0.6;
          this.quietNode(i, k);
@@ -565,17 +567,20 @@ export class MemoryReactor implements ReactorCore {
    /* A summary and a conversation link take the core's intensity but not the depth's alpha. A
       memory the conversation carries is a soft white dot at any depth, with no glow. */
    private quietNode(i: number, k: number): void {
+      const summary = k === NodeKind.Summary;
       if (this.model.carried[i]) {
          const size = k === NodeKind.Fact ? 1.6 : this.baseSize[i];
-         this.nodes.style(i, size, FIXED.recalled, CARRIED_ALPHA, Own.Intensity);
+         this.nodes.style(i, size, FIXED.recalled, CARRIED_ALPHA, Own.Intensity, summary);
          return;
       }
+      /* A summary at rest is a small dim point; its square is for when it's lit, cited or
+         carried. */
       this.nodes.style(
          i,
-         this.baseSize[i],
+         summary ? SUMMARY_REST_SIZE : this.baseSize[i],
          this.kindColor(k),
-         this.baseAlpha[i],
-         k === NodeKind.Summary ? Own.Intensity : Own.None
+         summary ? SUMMARY_REST_ALPHA : this.baseAlpha[i],
+         summary ? Own.Intensity : Own.None
       );
    }
 
@@ -599,11 +604,14 @@ export class MemoryReactor implements ReactorCore {
             : k === LinkKind.Conversation
               ? this.frameTeal
               : this.shades.body;
+      /* Only a node's one resting conversation link shows at rest; the rest of its fan waits until
+         it, or a target, is hot. */
+      const hidden = k === LinkKind.Conversation && g !== null && !g.restLink[l];
       this.links.style(
          l,
          this.linkWidth[l],
          c,
-         this.linkAlpha[l],
+         hidden ? 0 : this.linkAlpha[l],
          k === LinkKind.Conversation ? Own.Intensity : Own.None
       );
    }
@@ -702,7 +710,14 @@ export class MemoryReactor implements ReactorCore {
                cite,
                this.s1
             );
-            this.nodes.style(i, size, ec, (0.5 + glowAmt * 0.5) * light, Own.Full);
+            this.nodes.style(
+               i,
+               size,
+               ec,
+               (0.5 + glowAmt * 0.5) * light,
+               Own.Full,
+               k === NodeKind.Summary
+            );
             if (glowAmt > 0.02) {
                const hc = cite > lit * 0.6 ? this.cGold : this.cWhite;
                this.glows.add(sx, sy, 16, specColor(hc, 0.5 * glowAmt * light, this.lin));
@@ -727,7 +742,19 @@ export class MemoryReactor implements ReactorCore {
          const ownLight =
             k !== NodeKind.Entity || (i !== g.selfNode && Math.max(lit, cite, heat) > 0.02);
          const touching = ownLight ? this.nodeLinks[i] : NO_LINKS;
-         for (let t = 0; t < touching.length; t++) this.hotLink(g, touching[t], R, mt, light);
+         for (let t = 0; t < touching.length; t++) {
+            const l = touching[t];
+            this.hotLink(g, l, R, mt, light);
+            /* A hot entity brings out the whole fan of each summary (or entity-less fact) linked to
+               it by conversation, not just the link to itself. */
+            if (k === NodeKind.Entity && g.linkKind[l] === LinkKind.Conversation) {
+               const fan = this.nodeLinks[g.linkA[l]];
+               for (let f = 0; f < fan.length; f++) {
+                  if (g.linkKind[fan[f]] === LinkKind.Conversation)
+                     this.hotLink(g, fan[f], R, mt, light);
+               }
+            }
+         }
       }
       this.prevHotCount = n;
       /* A relation lit or cited by itself (injected as a relation), even if neither end is hot. */

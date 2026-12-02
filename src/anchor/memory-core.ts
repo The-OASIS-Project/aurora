@@ -18,7 +18,7 @@
      cited and learned: that is information. */
 
 import { LinkKind, NodeKind, type MemoryGraph } from "./memory-graph.ts";
-import { IdRing } from "./id-ring.ts";
+import { IdRing, newestIds } from "./id-ring.ts";
 import { ContextGauge } from "./context-gauge.ts";
 import type { CoreState } from "./reactor-core.ts";
 
@@ -223,6 +223,7 @@ export class MemoryCore {
       this.carried = new Uint8Array(g.count);
       this.edgeCarried = new Uint8Array(links);
       this.graph = g;
+      this.ring.seed(newestIds(g.ids));
       this.mapCarried();
       this.retarget();
       for (const inc of this.incoming) if (inc.active) inc.target = this.dockOf(inc);
