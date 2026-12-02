@@ -34,7 +34,7 @@ const state = (cover?: string): MusicState => ({
    loading: false
 });
 
-it("shows the now-playing cover once it loads, and retries a failed one only after another", () => {
+it("shows the now-playing cover once it loads, and retries a failed one only after another loads", () => {
    class NoopObserver {
       observe(): void {}
       unobserve(): void {}
@@ -67,8 +67,13 @@ it("shows the now-playing cover once it loads, and retries a failed one only aft
    expect(img.hidden).toBe(true);
    player.setState(state("/b.jpg")); // the same failed cover: not asked for again
    expect(img.hasAttribute("src")).toBe(false);
+   player.setState(state()); // no cover, then another still loading: neither unlocks it
    player.setState(state("/a.jpg"));
-   player.setState(state("/b.jpg")); // after another, it's tried again
+   player.setState(state("/b.jpg"));
+   expect(img.hasAttribute("src")).toBe(false); // still not asked for
+   player.setState(state("/a.jpg"));
+   img.dispatchEvent(new Event("load")); // another has loaded: now it's tried again
+   player.setState(state("/b.jpg"));
    expect(img.getAttribute("src")).toBe("/b.jpg");
    player.destroy?.();
 });

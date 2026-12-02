@@ -245,11 +245,23 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
       refreshTimer = window.setTimeout(askQueue, 150);
    };
 
-   const rowButton = (title: string, sub: string, label: string): HTMLButtonElement => {
+   /* A row's main button (play or open), its cover inside it so a click on the art does the same. */
+   const rowButton = (
+      title: string,
+      sub: string,
+      label: string,
+      cover?: HTMLElement
+   ): HTMLButtonElement => {
       const b = el("button", "music-lib-main");
       b.type = "button";
       b.setAttribute("aria-label", label);
-      b.append(el("span", "music-lib-title", title || "Unknown"), el("span", "music-lib-sub", sub));
+      const text = el("span", "music-lib-text");
+      text.append(
+         el("span", "music-lib-title", title || "Unknown"),
+         el("span", "music-lib-sub", sub)
+      );
+      if (cover) b.appendChild(cover);
+      b.appendChild(text);
       return b;
    };
    const actionButton = (name: "plus" | "x", label: string): HTMLButtonElement => {
@@ -302,11 +314,11 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
       covered = true // an album's own track list doesn't repeat its cover on every row
    ): HTMLLIElement => {
       const li = el("li", "music-lib-row");
-      if (covered) li.appendChild(coverSlot(t.cover));
       const main = rowButton(
          t.title,
          [t.artist, t.album].filter(Boolean).join(" · "),
-         `Play ${t.title || "track"}`
+         `Play ${t.title || "track"}`,
+         covered ? coverSlot(t.cover) : undefined
       );
       /* One click plays. A double-click's second click (detail 2) would play the track again from
          the start a moment later, so it's ignored; the keyboard's click (detail 0) plays. */
@@ -442,7 +454,8 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
                [a.artist, `${a.tracks} track${a.tracks === 1 ? "" : "s"}`]
                   .filter(Boolean)
                   .join(" · "),
-               `Open ${a.name || "album"}`
+               `Open ${a.name || "album"}`,
+               coverSlot(a.cover)
             );
             main.addEventListener("click", () => {
                drill();
@@ -454,7 +467,7 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
                opts.control("add_album", albumRef(a));
                flash(add);
             });
-            li.append(coverSlot(a.cover), main, rowEnd(add));
+            li.append(main, rowEnd(add));
             list.appendChild(li);
          }
       }

@@ -184,6 +184,8 @@ describe("music library", () => {
       slots[0]?.querySelector("img")?.dispatchEvent(new Event("error"));
       expect(slots[0]?.querySelector("img")).toBeNull();
       expect(slots[0]?.querySelector("svg")).not.toBeNull();
+      /* The cover is part of the row's play button, so a click on it plays. */
+      expect(slots[0]?.closest("button")?.classList.contains("music-lib-main")).toBe(true);
       t.view.setLibrary({ kind: "album", name: "Album", tracks: [covered] });
       expect(t.rows()[0].querySelector(".music-lib-cover")).toBeNull();
    });

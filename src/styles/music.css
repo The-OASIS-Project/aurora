@@ -588,14 +588,21 @@
    flex: 1;
    min-width: 0;
    display: flex;
-   flex-direction: column;
-   align-items: flex-start;
+   align-items: center;
+   gap: 0.4rem;
    padding: 0.3rem 0.25rem;
    border: none;
    background: none;
    color: var(--text);
    font: inherit;
    text-align: left;
+}
+.music-lib-text {
+   flex: 1;
+   min-width: 0;
+   display: flex;
+   flex-direction: column;
+   align-items: flex-start;
 }
 .music-lib-main:hover .music-lib-title {
    color: var(--accent-glow);
@@ -680,13 +687,22 @@
 .music-lib-row:has(:focus-visible) .music-lib-end.bare {
    width: auto;
 }
-/* A screen that can be touched always shows it: a tap would reveal it and land on it at once. */
+/* A screen that can be touched always shows it (a tap would reveal it and land on it at once),
+   beside the duration rather than in its place. */
 @media (hover: none), (any-pointer: coarse) {
+   .music-lib-end {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+   }
    .music-lib-end .music-lib-act {
       opacity: 1;
    }
-   .music-lib-end .music-lib-dur {
-      display: none;
+   .music-lib-row:hover .music-lib-end .music-lib-dur {
+      opacity: 1;
+   }
+   .music-lib-row:has(:focus-visible) .music-lib-end .music-lib-dur {
+      opacity: 1;
    }
    .music-lib-end.bare {
       width: auto;
