@@ -745,9 +745,14 @@ export class MemoryReactor implements ReactorCore {
          for (let t = 0; t < touching.length; t++) {
             const l = touching[t];
             this.hotLink(g, l, R, mt, light);
-            /* A hot entity brings out the whole fan of each summary (or entity-less fact) linked to
-               it by conversation, not just the link to itself. */
-            if (k === NodeKind.Entity && g.linkKind[l] === LinkKind.Conversation) {
+            /* A hot entity, or a hot entity-less fact a summary links to (a conversation without
+               entities), brings out that summary's (or fact's) whole fan, not just the link to
+               itself. Not every fact linking to a fact: those chain across the conversation. */
+            if (
+               g.linkKind[l] === LinkKind.Conversation &&
+               g.linkB[l] === i &&
+               (k === NodeKind.Entity || g.kind[g.linkA[l]] === NodeKind.Summary)
+            ) {
                const fan = this.nodeLinks[g.linkA[l]];
                for (let f = 0; f < fan.length; f++) {
                   if (g.linkKind[fan[f]] === LinkKind.Conversation)

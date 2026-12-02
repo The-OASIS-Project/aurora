@@ -55,14 +55,30 @@ export class IdRing {
    /* The graph's newest memories for the ring at rest (see newestIds): empty slots take them at
       once, so a fresh load isn't a blank ring. Touched ids keep their place. */
    seed(itemIds: readonly string[]): void {
+      const before = new Set(this.seeds);
       this.seeds = itemIds
          .map(ringLabel)
          .filter((l) => l !== "")
          .slice(0, Math.max(0, RECENT_MAX - this.recent.length));
+      /* An idle slot still showing a seed no longer among the newest (a memory deleted, or newer
+         ones came) lets it go, and an unshown seed takes it below; touched ids and busy slots keep
+         theirs. */
+      const now = new Set(this.seeds);
+      for (let s = 0; s < SLOTS; s++) {
+         const l = this.label[s];
+         if (
+            this.kind[s] === SlotKind.Idle &&
+            before.has(l) &&
+            !now.has(l) &&
+            !this.recent.includes(l)
+         )
+            this.label[s] = "";
+      }
+      const shown = new Set(this.label);
+      const fresh = this.seeds.filter((l) => !shown.has(l));
       let next = 0;
-      for (let s = 0; s < SLOTS && next < this.seeds.length; s++) {
-         if (this.kind[s] === SlotKind.Idle && this.label[s] === "")
-            this.label[s] = this.seeds[next++];
+      for (let s = 0; s < SLOTS && next < fresh.length; s++) {
+         if (this.kind[s] === SlotKind.Idle && this.label[s] === "") this.label[s] = fresh[next++];
       }
    }
 
@@ -72,7 +88,7 @@ export class IdRing {
       const start = Math.floor(this.rng() * SLOTS);
       labels.slice(0, RECALL_SLOTS).forEach((l, n) => {
          const s = (start + n) % SLOTS;
-         this.label[s] = l;
+         this.place(s, l);
          this.kind[s] = SlotKind.Recall;
          this.age[s] = 0;
       });
@@ -113,7 +129,7 @@ export class IdRing {
       if (!label) return;
       const turn = Math.PI * 2;
       const s = (((Math.round(((angle - rotation) / turn) * SLOTS) % SLOTS) + SLOTS) % SLOTS) | 0;
-      this.label[s] = label;
+      this.place(s, label);
       this.kind[s] = SlotKind.New;
       this.age[s] = 0;
       this.remember(label);
@@ -133,15 +149,26 @@ export class IdRing {
          }
       }
       this.swapT += dt;
-      const pool = this.recent.length + this.seeds.length;
-      if (this.swapT < SWAP_EVERY || !pool) return;
+      if (this.swapT < SWAP_EVERY || !(this.recent.length + this.seeds.length)) return;
       this.swapT = 0;
       const s = Math.floor(this.rng() * SLOTS);
       if (this.kind[s] !== SlotKind.Idle) return;
-      const pick = Math.floor(this.rng() * pool);
-      this.label[s] =
-         pick < this.recent.length ? this.recent[pick] : this.seeds[pick - this.recent.length];
+      /* A label no other slot shows; with every one shown, the slot stays as it is. */
+      const shown = new Set(this.label.filter((_, o) => o !== s));
+      const pool = [...this.recent, ...this.seeds].filter((l) => !shown.has(l));
+      if (!pool.length) return;
+      this.label[s] = pool[Math.floor(this.rng() * pool.length)];
       this.age[s] = 0;
+   }
+
+   /* A recalled or learned id into slot s: an idle slot already showing it lets it go, so no id
+      shows twice. */
+   private place(s: number, label: string): void {
+      for (let o = 0; o < SLOTS; o++) {
+         if (o !== s && this.label[o] === label && this.kind[o] === SlotKind.Idle)
+            this.label[o] = "";
+      }
+      this.label[s] = label;
    }
 
    private remember(label: string): void {

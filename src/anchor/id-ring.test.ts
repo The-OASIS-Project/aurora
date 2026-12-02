@@ -111,3 +111,47 @@ describe("the ring at rest, before anything is touched", () => {
       expect(shown.every((l) => l.startsWith("S·"))).toBe(true); // the seeds have all given way
    });
 });
+
+describe("no id twice on the ring", () => {
+   const twice = (r: IdRing): string[] => {
+      const shown = r.label.filter(Boolean);
+      return shown.filter((l, i) => shown.indexOf(l) !== i);
+   };
+
+   it("with more ids than slots, a few hundred rest swaps never show one twice", () => {
+      const r = new IdRing(hashRandom("many"));
+      r.seed(Array.from({ length: 50 }, (_, i) => `fact:${i + 1}`));
+      for (let i = 0; i < 400; i++) {
+         r.tick(0.5);
+         expect(twice(r)).toEqual([]);
+      }
+   });
+
+   it("with fewer ids than slots, none twice, and the spare slots stay as they were", () => {
+      const r = new IdRing(hashRandom("few"));
+      r.seed(Array.from({ length: 10 }, (_, i) => `fact:${i + 1}`));
+      const empty = [...r.label.keys()].filter((s) => r.label[s] === "");
+      expect(empty.length).toBe(SLOTS - 10);
+      for (let i = 0; i < 400; i++) r.tick(0.5);
+      expect(twice(r)).toEqual([]);
+      for (const s of empty) expect(r.label[s]).toBe("");
+   });
+
+   it("a recall doesn't leave an id it shows on an idle slot too", () => {
+      const r = new IdRing(hashRandom("recall"));
+      r.seed(Array.from({ length: 50 }, (_, i) => `fact:${i + 1}`));
+      r.fillRecall(Array.from({ length: 10 }, (_, i) => `fact:${i + 1}`));
+      expect(twice(r)).toEqual([]);
+   });
+});
+
+describe("the ring after the graph is read again", () => {
+   it("lets go of seeds the new graph no longer has, keeping touched ids", () => {
+      const r = new IdRing(hashRandom("reseed"));
+      r.seed(Array.from({ length: 20 }, (_, i) => `fact:${i + 1}`));
+      r.landNew("fact:500", 0, 0); // touched this session
+      r.seed([]); // those memories are gone
+      const shown = r.label.filter(Boolean);
+      expect(shown).toEqual(["F·500"]);
+   });
+});

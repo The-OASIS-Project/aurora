@@ -94,6 +94,32 @@ describe("conversation links", () => {
       }
    });
 
+   it("show a summary's whole fan when one of its entity-less facts is recalled", () => {
+      const r = new MemoryReactor(true);
+      const g = new MemoryGraph({
+         entities: [{ id: "entity:1", self: true, factCount: 0, factIds: [] }],
+         facts: [
+            { id: "fact:1", conversationId: 9 },
+            { id: "fact:2", conversationId: 9 },
+            { id: "fact:3", conversationId: 9 }
+         ],
+         relations: [],
+         summaries: [{ id: "summary:1", conversationId: 9 }],
+         similar: []
+      });
+      r.setGraph(g);
+      const inside = r as unknown as Inside;
+      const summary = g.nodeOf("summary:1");
+      const fan: number[] = [];
+      for (let l = 0; l < g.linkA.length; l++)
+         if (g.linkKind[l] === LinkKind.Conversation && g.linkA[l] === summary) fan.push(l);
+      expect(fan.length).toBe(3);
+      r.setState("thinking");
+      r.setRecall([{ itemId: g.ids[g.linkB[fan[0]]], score: 1 }]);
+      frames(r);
+      for (const l of fan) expect(alpha(inside, l), `fan link ${l}`).toBeGreaterThan(0);
+   });
+
    it("aren't fanned out for the user's own entity", () => {
       const { r, g, inside } = core();
       r.setState("thinking");
