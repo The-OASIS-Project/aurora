@@ -171,18 +171,18 @@ export function mountMusicPlayer(
    coverEl.decoding = "async";
    coverEl.draggable = false; // a grab on it moves the player
    coverEl.hidden = true;
-   /* A cover that failed isn't asked for again until another one has loaded. */
-   let coverFailed = "";
+   /* Covers that failed aren't asked for again until another one has loaded. */
+   const coverFailed = new Set<string>();
    coverEl.addEventListener("load", () => {
       coverEl.hidden = false;
-      coverFailed = "";
+      coverFailed.clear();
    });
    coverEl.addEventListener("error", () => {
-      coverFailed = coverEl.getAttribute("src") ?? "";
+      coverFailed.add(coverEl.getAttribute("src") ?? "");
       coverEl.hidden = true;
    });
    const showCover = (url: string | undefined): void => {
-      if (!url || url === coverFailed) {
+      if (!url || coverFailed.has(url)) {
          coverEl.hidden = true;
          coverEl.removeAttribute("src");
       } else if (coverEl.getAttribute("src") !== url) {

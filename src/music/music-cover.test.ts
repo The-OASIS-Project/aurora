@@ -71,6 +71,12 @@ it("shows the now-playing cover once it loads, and retries a failed one only aft
    player.setState(state("/a.jpg"));
    player.setState(state("/b.jpg"));
    expect(img.hasAttribute("src")).toBe(false); // still not asked for
+   player.setState(state("/c.jpg"));
+   img.dispatchEvent(new Event("error")); // a second failure keeps the first one's
+   player.setState(state("/b.jpg"));
+   expect(img.hasAttribute("src")).toBe(false);
+   player.setState(state("/c.jpg"));
+   expect(img.hasAttribute("src")).toBe(false);
    player.setState(state("/a.jpg"));
    img.dispatchEvent(new Event("load")); // another has loaded: now it's tried again
    player.setState(state("/b.jpg"));
