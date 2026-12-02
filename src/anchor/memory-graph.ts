@@ -6,7 +6,9 @@
    - a fact with no entity to the entities of the other memories from its conversation;
    - by meaning (DAWN's `similar` pairs) only where nothing else links a node, drawn fainter.
    The layout is fixed per id (a hash), so a node keeps its place when the graph is read again
-   after memory changes. The user's own entity sits at the center with its facts around it.
+   after memory changes; a summary moves only when its conversation is now mostly about another
+   entity (a forget or undo changed that). The user's own entity sits at the center with its facts
+   around it.
 
    Positions are in graph units: the graph fills a sphere of radius 1. No pixels and no
    Three.js here; the layers draw from this. */
@@ -50,7 +52,10 @@ export interface GraphTarget {
 /* The user's own facts, around the center, reach this far; other entities start beyond it. */
 const SELF_CLOUD_R = 0.36;
 const ENTITY_R_MIN = 0.42;
-const SUMMARY_R = 0.4;
+/* A summary sits within this of its conversation's main entity; with none other than the user's,
+   somewhere in this band. */
+const SUMMARY_NEAR = 0.07;
+const SUMMARY_BAND = [0.3, 0.5] as const;
 /* A small entity's facts sit 0.035 to 0.085 from it; the shell grows with the square root of the
    facts it holds, to a cap. */
 const FACT_SHELL_MIN = 0.035;
@@ -78,6 +83,9 @@ export class MemoryGraph {
    readonly linkB: Int32Array;
    readonly linkKind: Uint8Array;
    readonly linkId: (string | null)[];
+   /* Per link: a conversation link that is its node's one link at rest (to its nearest target);
+      the others of the fan show only when it, or a target, is hot. */
+   readonly restLink: Uint8Array;
    readonly entityCount: number;
    readonly factCount: number; // drawn facts
    readonly knownCount: number; // entities + facts DAWN knows of (true counts, for the field grid)
@@ -151,11 +159,20 @@ export class MemoryGraph {
          if (!list) m.set(k, [v]);
          else if (!list.includes(v)) list.push(v);
       };
+      /* How much of each conversation is about each entity: its facts and relations there. */
+      const convWeight = new Map<number, Map<number, number>>();
+      const weigh = (conv: number, ent: number): void => {
+         const m = convWeight.get(conv) ?? new Map<number, number>();
+         m.set(ent, (m.get(ent) ?? 0) + 1);
+         convWeight.set(conv, m);
+      };
       for (const [node, conv] of convOf) {
          if (this.kind[node] !== NodeKind.Fact) continue;
          const ent = this.entityOf[node];
-         if (ent >= 0) push(convEntities, conv, ent);
-         else push(convFacts, conv, node);
+         if (ent >= 0) {
+            push(convEntities, conv, ent);
+            weigh(conv, ent);
+         } else push(convFacts, conv, node);
       }
 
       const la: number[] = [];
@@ -184,19 +201,36 @@ export class MemoryGraph {
          if (r.conversationId) {
             push(convEntities, r.conversationId, a);
             push(convEntities, r.conversationId, b);
+            weigh(r.conversationId, a);
+            weigh(r.conversationId, b);
          }
          const fi = r.factId ? this.index.get(r.factId) : undefined;
          if (fi !== undefined) this.factEdge.set(fi, li);
       }
-      /* Summaries and entity-less facts: to what their conversation produced. */
+      /* Summaries and entity-less facts: to what their conversation produced, its main entity
+         (the one most of it is about, ties by id; the user's own entity last) first, so the cap
+         never drops it. A summary's main entity other than the user's is where it sits. */
+      const idNum = (node: number): number => Number(ids[node].slice(ids[node].indexOf(":") + 1));
+      /* By id, so the order DAWN sends memories in never moves anything. */
+      const byId = (a: number, b: number): number =>
+         idNum(a) - idNum(b) || (ids[a] < ids[b] ? -1 : ids[a] > ids[b] ? 1 : 0);
+      const mainOf = new Map<number, number>(); // summary -> its main entity (the user's if only)
       for (let i = 0; i < n; i++) {
          const k = this.kind[i];
          const isOrphanFact = k === NodeKind.Fact && this.entityOf[i] < 0;
          if (k !== NodeKind.Summary && !isOrphanFact) continue;
          const conv = convOf.get(i);
          if (conv === undefined) continue;
-         let targets = convEntities.get(conv) ?? [];
-         if (!targets.length) targets = (convFacts.get(conv) ?? []).filter((f) => f !== i);
+         const weights = convWeight.get(conv);
+         let targets = [...(convEntities.get(conv) ?? [])].sort(
+            (a, b) =>
+               Number(a === selfNode) - Number(b === selfNode) ||
+               (weights?.get(b) ?? 0) - (weights?.get(a) ?? 0) ||
+               idNum(a) - idNum(b)
+         );
+         if (k === NodeKind.Summary && targets.length) mainOf.set(i, targets[0]);
+         if (!targets.length)
+            targets = (convFacts.get(conv) ?? []).filter((f) => f !== i).sort(byId); // stable caps
          for (const t of targets.slice(0, CONVERSATION_FAN)) link(i, t, LinkKind.Conversation);
       }
       /* By meaning, only for what nothing else links. */
@@ -238,31 +272,71 @@ export class MemoryGraph {
          this.place(i, h, r, r);
       }
       for (let i = entityCount; i < n; i++) {
-         const k = this.kind[i];
-         const h = hashRandom(ids[i]);
-         if (k === NodeKind.Summary) {
-            this.place(i, h, SUMMARY_R, SUMMARY_R);
-            continue;
-         }
+         if (this.kind[i] !== NodeKind.Fact) continue;
          const e = this.entityOf[i];
-         if (e >= 0) this.placeNear(i, e, h, shellOf(e));
+         if (e >= 0) this.placeNear(i, e, hashRandom(ids[i]), shellOf(e));
+      }
+      /* What each entity-less fact is linked to by conversation, the user's own entity only when
+         there's nothing else: it sits at the center, and the user is in most conversations. */
+      const convTargets = new Map<number, number[]>();
+      for (let l = 0; l < la.length; l++)
+         if (lk[l] === LinkKind.Conversation) push(convTargets, la[l], lb[l]);
+      const besideOf = (i: number): number[] => {
+         const all = convTargets.get(i) ?? [];
+         const others = all.filter((t) => t !== selfNode);
+         return others.length ? others : all;
+      };
+      /* A summary beside its main entity; with none, or only the user's (which would gather them
+         all at the center again), somewhere in the band. */
+      for (let i = entityCount; i < n; i++) {
+         if (this.kind[i] !== NodeKind.Summary) continue;
+         const h = hashRandom(ids[i]);
+         const main = mainOf.get(i);
+         if (main !== undefined && main !== selfNode) this.placeBeside(i, main, h);
+         else this.place(i, h, SUMMARY_BAND[0], SUMMARY_BAND[1]);
       }
       /* Entity-less facts beside something already placed that they're linked to. One linked only
-         to other entity-less facts takes a place of its own, and they gather beside it. */
+         to other entity-less facts takes a place of its own, and they gather beside it. In id
+         order, so the order DAWN sends memories in moves nothing. */
       const placed = new Uint8Array(n).fill(1);
       for (let i = entityCount; i < n; i++) {
          if (this.kind[i] === NodeKind.Fact && this.entityOf[i] < 0) placed[i] = 0;
       }
-      for (let i = entityCount; i < n; i++) {
-         if (placed[i]) continue;
+      const orphans: number[] = [];
+      for (let i = entityCount; i < n; i++) if (!placed[i]) orphans.push(i);
+      for (const i of orphans.sort(byId)) {
          const h = hashRandom(ids[i]);
-         const anchor = this.firstPlacedLinkOf(i, placed);
+         /* Beside its first placed target (its conversation's main entity first, the user's only
+            if nothing else); with none placed, the placed node linked to it that comes first by
+            id. */
+         const anchor =
+            besideOf(i).find((t) => placed[t]) ?? this.firstPlacedLinkOf(i, placed, byId);
          if (anchor >= 0 && radiusOf(this.pos, anchor) <= 1 - ORPHAN_SHELL) {
             this.placeNear(i, anchor, h, ORPHAN_SHELL);
          } else {
             this.place(i, h, ENTITY_R_MIN, 1 - ORPHAN_SHELL);
          }
          placed[i] = 1;
+      }
+
+      /* Each summary's and entity-less fact's one link at rest: a summary's to its main entity, an
+         entity-less fact's to its nearest target (the user's own entity only when there's no
+         other). Two entity-less facts linked both ways share one resting line. */
+      this.restLink = new Uint8Array(la.length);
+      const nearest = new Map<number, { l: number; d: number }>();
+      for (let l = 0; l < la.length; l++) {
+         if (lk[l] !== LinkKind.Conversation) continue;
+         const main = mainOf.get(la[l]);
+         if (main !== undefined ? lb[l] !== main : !besideOf(la[l]).includes(lb[l])) continue;
+         const d = distance(this.pos, la[l], lb[l]);
+         const best = nearest.get(la[l]);
+         if (!best || d < best.d) nearest.set(la[l], { l, d });
+      }
+      for (const [a, { l }] of nearest) {
+         /* A pair resting on each other share one line: the lower id's. */
+         const back = nearest.get(lb[l]);
+         if (back && lb[back.l] === a && byId(lb[l], a) < 0) continue;
+         this.restLink[l] = 1;
       }
    }
 
@@ -284,12 +358,19 @@ export class MemoryGraph {
       return { node: -1, edge: -1 };
    }
 
-   private firstPlacedLinkOf(i: number, placed: Uint8Array): number {
+   /* The placed node linked to i that comes first by id, or -1. */
+   private firstPlacedLinkOf(
+      i: number,
+      placed: Uint8Array,
+      byId: (a: number, b: number) => number
+   ): number {
+      let best = -1;
       for (let l = 0; l < this.linkA.length; l++) {
-         if (this.linkA[l] === i && placed[this.linkB[l]]) return this.linkB[l];
-         if (this.linkB[l] === i && placed[this.linkA[l]]) return this.linkA[l];
+         const other =
+            this.linkA[l] === i ? this.linkB[l] : this.linkB[l] === i ? this.linkA[l] : -1;
+         if (other >= 0 && placed[other] && (best < 0 || byId(other, best) < 0)) best = other;
       }
-      return -1;
+      return best;
    }
 
    /* A node at a random direction, at a radius between rMin and rMax. */
@@ -299,6 +380,14 @@ export class MemoryGraph {
       this.pos[i * 3] = x * r;
       this.pos[i * 3 + 1] = y * r;
       this.pos[i * 3 + 2] = z * r;
+   }
+
+   /* A summary beside its main entity (within SUMMARY_NEAR, hashed, so it keeps its place),
+      inside the graph's sphere. */
+   private placeBeside(i: number, main: number, h: () => number): void {
+      this.placeNear(i, main, h, SUMMARY_NEAR);
+      const r = radiusOf(this.pos, i);
+      if (r > 0.95) for (let k = 0; k < 3; k++) this.pos[i * 3 + k] *= 0.95 / r;
    }
 
    /* A node within `shell` of another, filling the volume (denser toward the middle). */
@@ -327,6 +416,14 @@ export function hashRandom(s: string): () => number {
       t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
    };
+}
+
+function distance(pos: Float32Array, a: number, b: number): number {
+   return Math.hypot(
+      pos[a * 3] - pos[b * 3],
+      pos[a * 3 + 1] - pos[b * 3 + 1],
+      pos[a * 3 + 2] - pos[b * 3 + 2]
+   );
 }
 
 function radiusOf(pos: Float32Array, i: number): number {
