@@ -161,12 +161,14 @@ export class IdRing {
       this.age[s] = 0;
    }
 
-   /* A recalled or learned id into slot s: an idle slot already showing it lets it go, so no id
-      shows twice. */
+   /* A recalled or learned id into slot s: any other slot showing it (even a learned id still
+      gold) lets it go, so no id shows twice. */
    private place(s: number, label: string): void {
       for (let o = 0; o < SLOTS; o++) {
-         if (o !== s && this.label[o] === label && this.kind[o] === SlotKind.Idle)
-            this.label[o] = "";
+         if (o === s || this.label[o] !== label) continue;
+         this.label[o] = "";
+         this.kind[o] = SlotKind.Idle;
+         this.age[o] = 0;
       }
       this.label[s] = label;
    }

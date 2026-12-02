@@ -155,3 +155,14 @@ describe("the ring after the graph is read again", () => {
       expect(shown).toEqual(["F·500"]);
    });
 });
+
+describe("a learned id recalled while it's still gold", () => {
+   it("shows once", () => {
+      const r = new IdRing(hashRandom("gold"));
+      r.landNew("fact:900", 0, 0);
+      r.startTurn();
+      r.fillRecall(["fact:900", "fact:901"]);
+      const shown = r.label.filter(Boolean);
+      expect(shown.filter((l) => l === "F·900").length).toBe(1);
+   });
+});

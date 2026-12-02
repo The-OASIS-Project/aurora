@@ -211,6 +211,9 @@ export class MemoryGraph {
          (the one most of it is about, ties by id; the user's own entity last) first, so the cap
          never drops it. A summary's main entity other than the user's is where it sits. */
       const idNum = (node: number): number => Number(ids[node].slice(ids[node].indexOf(":") + 1));
+      /* By id, so the order DAWN sends memories in never moves anything. */
+      const byId = (a: number, b: number): number =>
+         idNum(a) - idNum(b) || (ids[a] < ids[b] ? -1 : ids[a] > ids[b] ? 1 : 0);
       const mainOf = new Map<number, number>(); // summary -> its main entity (the user's if only)
       for (let i = 0; i < n; i++) {
          const k = this.kind[i];
@@ -226,7 +229,8 @@ export class MemoryGraph {
                idNum(a) - idNum(b)
          );
          if (k === NodeKind.Summary && targets.length) mainOf.set(i, targets[0]);
-         if (!targets.length) targets = (convFacts.get(conv) ?? []).filter((f) => f !== i);
+         if (!targets.length)
+            targets = (convFacts.get(conv) ?? []).filter((f) => f !== i).sort(byId); // stable caps
          for (const t of targets.slice(0, CONVERSATION_FAN)) link(i, t, LinkKind.Conversation);
       }
       /* By meaning, only for what nothing else links. */
@@ -292,15 +296,21 @@ export class MemoryGraph {
          else this.place(i, h, SUMMARY_BAND[0], SUMMARY_BAND[1]);
       }
       /* Entity-less facts beside something already placed that they're linked to. One linked only
-         to other entity-less facts takes a place of its own, and they gather beside it. */
+         to other entity-less facts takes a place of its own, and they gather beside it. In id
+         order, so the order DAWN sends memories in moves nothing. */
       const placed = new Uint8Array(n).fill(1);
       for (let i = entityCount; i < n; i++) {
          if (this.kind[i] === NodeKind.Fact && this.entityOf[i] < 0) placed[i] = 0;
       }
-      for (let i = entityCount; i < n; i++) {
-         if (placed[i]) continue;
+      const orphans: number[] = [];
+      for (let i = entityCount; i < n; i++) if (!placed[i]) orphans.push(i);
+      for (const i of orphans.sort(byId)) {
          const h = hashRandom(ids[i]);
-         const anchor = this.firstPlacedLinkOf(i, placed);
+         /* Beside its first placed target (its conversation's main entity first, the user's only
+            if nothing else); with none placed, the placed node linked to it that comes first by
+            id. */
+         const anchor =
+            besideOf(i).find((t) => placed[t]) ?? this.firstPlacedLinkOf(i, placed, byId);
          if (anchor >= 0 && radiusOf(this.pos, anchor) <= 1 - ORPHAN_SHELL) {
             this.placeNear(i, anchor, h, ORPHAN_SHELL);
          } else {
@@ -323,8 +333,9 @@ export class MemoryGraph {
          if (!best || d < best.d) nearest.set(la[l], { l, d });
       }
       for (const [a, { l }] of nearest) {
+         /* A pair resting on each other share one line: the lower id's. */
          const back = nearest.get(lb[l]);
-         if (back && lb[back.l] === a && this.restLink[back.l]) continue;
+         if (back && lb[back.l] === a && byId(lb[l], a) < 0) continue;
          this.restLink[l] = 1;
       }
    }
@@ -347,12 +358,19 @@ export class MemoryGraph {
       return { node: -1, edge: -1 };
    }
 
-   private firstPlacedLinkOf(i: number, placed: Uint8Array): number {
+   /* The placed node linked to i that comes first by id, or -1. */
+   private firstPlacedLinkOf(
+      i: number,
+      placed: Uint8Array,
+      byId: (a: number, b: number) => number
+   ): number {
+      let best = -1;
       for (let l = 0; l < this.linkA.length; l++) {
-         if (this.linkA[l] === i && placed[this.linkB[l]]) return this.linkB[l];
-         if (this.linkB[l] === i && placed[this.linkA[l]]) return this.linkA[l];
+         const other =
+            this.linkA[l] === i ? this.linkB[l] : this.linkB[l] === i ? this.linkA[l] : -1;
+         if (other >= 0 && placed[other] && (best < 0 || byId(other, best) < 0)) best = other;
       }
-      return -1;
+      return best;
    }
 
    /* A node at a random direction, at a radius between rMin and rMax. */

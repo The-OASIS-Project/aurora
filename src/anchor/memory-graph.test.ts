@@ -339,6 +339,46 @@ describe("a summary's main entity", () => {
       expect(radius(g, g.nodeOf("summary:2"))).toBeLessThanOrEqual(0.5);
    });
 
+   it("puts an entity-less fact beside its conversation's main entity, not the user's", () => {
+      const g = new MemoryGraph({
+         entities: [
+            { id: "entity:1", self: true, factCount: 1, factIds: ["fact:1"] },
+            { id: "entity:9", factCount: 3, factIds: ["fact:91", "fact:92", "fact:93"] },
+            { id: "entity:4", factCount: 1, factIds: ["fact:41"] }
+         ],
+         facts: [
+            { id: "fact:1", conversationId: 7 },
+            { id: "fact:91", conversationId: 7 },
+            { id: "fact:92", conversationId: 7 },
+            { id: "fact:93", conversationId: 7 },
+            { id: "fact:41", conversationId: 7 },
+            { id: "fact:50", conversationId: 7 }
+         ],
+         relations: [],
+         summaries: [],
+         similar: []
+      });
+      expect(between(g, "fact:50", "entity:9")).toBeLessThan(0.09);
+   });
+
+   it("keeps a conversation without entities in place, whatever order it arrives in", () => {
+      const d: MemoryGraphData = {
+         entities: [{ id: "entity:1", self: true, factCount: 0, factIds: [] }],
+         facts: Array.from({ length: 12 }, (_, i) => ({ id: `fact:${i + 1}`, conversationId: 4 })),
+         relations: [],
+         summaries: [{ id: "summary:1", conversationId: 4 }],
+         similar: []
+      };
+      const a = new MemoryGraph(d);
+      const b = new MemoryGraph({ ...d, facts: [...d.facts].reverse() });
+      for (const id of ["summary:1", ...d.facts.map((f) => f.id)]) {
+         const i = a.nodeOf(id);
+         const j = b.nodeOf(id);
+         for (let k = 0; k < 3; k++) expect(b.pos[j * 3 + k], id).toBeCloseTo(a.pos[i * 3 + k], 6);
+         expect(restTarget(b, id), id).toBe(restTarget(a, id));
+      }
+   });
+
    it("keeps its place when the graph is read again in another order", () => {
       const a = new MemoryGraph(data());
       const d = data();
