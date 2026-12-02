@@ -1021,6 +1021,20 @@ function frame(now: number): void {
 }
 requestAnimationFrame(frame);
 
+/* Development only: ?bench measures the reactor's frame time and the reconnect cost on this
+   machine (src/bench/), never in a build. */
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("bench")) {
+   const { mountBench } = await import("./bench/bench.ts");
+   mountBench({
+      anchor,
+      dawn,
+      restore: () => {
+         applyReactorStyle();
+         anchor.setBloom(display.bloom);
+      }
+   });
+}
+
 /* 7. Boot cinematic (the cold open, beats 1+2). Let the background nebula linger alone
       for a beat while the chrome sits hidden-but-in-layout (opacity:0, NOT display:none, so
       fonts rasterize, layout settles, and the reactor's Three shaders compile behind the
