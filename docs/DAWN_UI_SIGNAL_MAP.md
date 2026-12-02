@@ -178,6 +178,13 @@ queue). After a reconnect, the first `music_state` flushes the buffered audio un
 track still playing or paused: a restarted DAWN comes back stopped, and unfreezing a paused buffer
 would otherwise play ~2 s of the old track.
 
+**Album art** (DAWN #178, no flag, presence-detected): a track in `music_state`, the queue, search
+results and library browses, and an album in an `albums` browse, may carry `art`, the cover's name
+(32 lower-case hex digits and an image extension, a hash of its bytes). Aurora puts nothing else in a
+URL (`src/ingest/music-wire.ts` `coverUrl`) and shows `GET /api/music/art/<art>` (through `dawnUrl`,
+cached for good) beside the now-playing title and in the list rows; an error shows no cover. Covers are
+full size, so a long, deeply scrolled Albums list holds them all while it's shown.
+
 Requires one setup message: `music_subscribe` (`{quality, audio_codecs}`). After
 that the three frames above flow on their own. The binary `MUSIC_DATA` audio
 chunks (`0x20`) are a separate concern you can ignore for a display-only panel.

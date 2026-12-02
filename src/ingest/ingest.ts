@@ -240,6 +240,8 @@ export interface MusicTrack {
    artist: string;
    album: string;
    durationSec: number;
+   /* The album cover's URL, when DAWN has one (DAWN #178; absent on an older DAWN). */
+   cover?: string;
 }
 
 /* DAWN's music playback state, distilled from a music_state frame. */
@@ -284,7 +286,13 @@ export type MusicLibraryPage =
         kind: "albums";
         /* `key`: DAWN's id for the album (DAWN #138; absent on an older DAWN), sent back with the
            name and artist to open or add it, so albums sharing a name stay apart. */
-        albums: Array<{ name: string; artist: string; tracks: number; key?: string }>;
+        albums: Array<{
+           name: string;
+           artist: string;
+           tracks: number;
+           key?: string;
+           cover?: string;
+        }>;
         offset: number;
         total: number;
      }

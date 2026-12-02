@@ -3,19 +3,40 @@
 import type { MusicLibraryPage, MusicState, MusicTrack } from "./ingest.ts";
 import { str } from "./wire.ts";
 
+/* An album cover's name -> its URL, or undefined (none). */
+export type Cover = (art: unknown) => string | undefined;
+
+/* DAWN names a cover by its bytes' hash; anything else is never put in a URL. */
+const ART_NAME = /^[0-9a-f]{32}\.(jpg|png|webp|gif|bmp)$/;
+
+/* A track's or album's `art` -> the cover's URL (GET /api/music/art/<art>), through dawnUrl. */
+export function coverUrl(art: unknown, dawnUrl: (path: string) => string): string | undefined {
+   return typeof art === "string" && ART_NAME.test(art)
+      ? dawnUrl(`/api/music/art/${art}`)
+      : undefined;
+}
+
+const none: Cover = () => undefined;
+const withCover = (url: string | undefined): { cover?: string } => (url ? { cover: url } : {});
+
 /* One track row from a queue / search / library payload. */
-export function toMusicTrack(t: Record<string, unknown>): MusicTrack {
+export function toMusicTrack(t: Record<string, unknown>, cover: Cover = none): MusicTrack {
    return {
       path: str(t.path),
       title: str(t.title) || str(t.display_name),
       artist: str(t.artist),
       album: str(t.album),
-      durationSec: Number(t.duration_sec ?? 0) || 0
+      durationSec: Number(t.duration_sec ?? 0) || 0,
+      ...withCover(cover(t.art))
    };
 }
 
 /* A music_library_response payload -> one browse page (null for an unknown browse type). */
-export function toLibraryPage(p: Record<string, unknown>): MusicLibraryPage | null {
+export function toLibraryPage(
+   p: Record<string, unknown>,
+   cover: Cover = none
+): MusicLibraryPage | null {
+   const track = (t: Record<string, unknown>): MusicTrack => toMusicTrack(t, cover);
    const arr = (k: string): Array<Record<string, unknown>> =>
       Array.isArray(p[k]) ? (p[k] as Array<Record<string, unknown>>) : [];
    const num = (k: string): number => Number(p[k] ?? 0) || 0;
@@ -30,7 +51,7 @@ export function toLibraryPage(p: Record<string, unknown>): MusicLibraryPage | nu
       case "tracks":
          return {
             kind: "tracks",
-            tracks: arr("tracks").map(toMusicTrack),
+            tracks: arr("tracks").map(track),
             offset: num("offset"),
             total: num("total_count")
          };
@@ -52,15 +73,16 @@ export function toLibraryPage(p: Record<string, unknown>): MusicLibraryPage | nu
                name: str(a.name),
                artist: str(a.artist),
                tracks: Number(a.track_count ?? 0) || 0,
-               ...(typeof a.key === "string" && a.key ? { key: a.key } : {})
+               ...(typeof a.key === "string" && a.key ? { key: a.key } : {}),
+               ...withCover(cover(a.art))
             })),
             offset: num("offset"),
             total: num("total_count")
          };
       case "tracks_by_artist":
-         return { kind: "artist", name: str(p.artist), tracks: arr("tracks").map(toMusicTrack) };
+         return { kind: "artist", name: str(p.artist), tracks: arr("tracks").map(track) };
       case "tracks_by_album":
-         return { kind: "album", name: str(p.album), tracks: arr("tracks").map(toMusicTrack) };
+         return { kind: "album", name: str(p.album), tracks: arr("tracks").map(track) };
       default:
          return null;
    }
@@ -68,7 +90,7 @@ export function toLibraryPage(p: Record<string, unknown>): MusicLibraryPage | nu
 
 /* A music_state payload -> our MusicState. `track` is null when the queue is
    empty; `repeat_mode` is an int enum (0/1/2); `volume` is a server-stored hint. */
-export function toMusicState(p: Record<string, unknown>): MusicState {
+export function toMusicState(p: Record<string, unknown>, cover: Cover = none): MusicState {
    const t = p.track as Record<string, unknown> | null | undefined;
    let track: MusicTrack | null = null;
    if (t && typeof t === "object") {
@@ -77,7 +99,8 @@ export function toMusicState(p: Record<string, unknown>): MusicState {
          title: str(t.title),
          artist: str(t.artist),
          album: str(t.album),
-         durationSec: Number(t.duration_sec ?? 0)
+         durationSec: Number(t.duration_sec ?? 0),
+         ...withCover(cover(t.art))
       };
    }
    return {

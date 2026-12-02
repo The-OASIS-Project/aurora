@@ -91,6 +91,50 @@
    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--warn-glow) 45%, transparent));
 }
 
+.music-now {
+   display: flex;
+   align-items: center;
+   gap: 0.6rem;
+}
+.music-now .music-head {
+   flex: 1;
+   min-width: 0;
+}
+.music-cover {
+   flex: none;
+   width: 3rem;
+   height: 3rem;
+   object-fit: cover;
+   border-radius: 3px;
+   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.music-cover[hidden] {
+   display: none;
+}
+.music-lib-cover {
+   flex: none;
+   width: 2rem;
+   height: 2rem;
+   border-radius: 2px;
+   background: color-mix(in srgb, var(--accent) 6%, transparent);
+   overflow: hidden;
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+   color: var(--text-faint);
+}
+.music-lib-cover svg {
+   width: 0.9rem;
+   height: 0.9rem;
+   opacity: 0.6;
+}
+.music-lib-cover img {
+   display: block;
+   width: 100%;
+   height: 100%;
+   object-fit: cover;
+}
+
 .music-head {
    display: flex;
    flex-direction: column;
@@ -590,6 +634,63 @@
    border: none;
    background: none;
    color: var(--text-dim);
+}
+/* A row's duration and action share one place: the action shows on hover or keyboard focus (not
+   a mouse click's focus, which would leave it showing), over the row's full height. A mouse over
+   it always hovers the row, so it's visible whenever a click can reach it. A row without a
+   duration gives the place to its title until the action shows. */
+.music-lib-end {
+   flex: none;
+   align-self: stretch;
+   display: grid;
+   align-items: center;
+   justify-items: end;
+}
+.music-lib-end > * {
+   grid-area: 1 / 1;
+}
+/* Only text: faded, it would sit above the action (opacity makes a layer) and catch the pointer. */
+.music-lib-end .music-lib-dur {
+   pointer-events: none;
+}
+.music-lib-end .music-lib-act {
+   height: 100%;
+   opacity: 0;
+}
+.music-lib-end.bare {
+   width: 0;
+   overflow: hidden;
+}
+.music-lib-row:hover .music-lib-end .music-lib-act {
+   opacity: 1;
+}
+.music-lib-row:hover .music-lib-end .music-lib-dur {
+   opacity: 0;
+}
+.music-lib-row:hover .music-lib-end.bare {
+   width: auto;
+}
+/* Its own rules: a browser without :has drops just these, and hover still works. */
+.music-lib-row:has(:focus-visible) .music-lib-end .music-lib-act {
+   opacity: 1;
+}
+.music-lib-row:has(:focus-visible) .music-lib-end .music-lib-dur {
+   opacity: 0;
+}
+.music-lib-row:has(:focus-visible) .music-lib-end.bare {
+   width: auto;
+}
+/* A screen that can be touched always shows it: a tap would reveal it and land on it at once. */
+@media (hover: none), (any-pointer: coarse) {
+   .music-lib-end .music-lib-act {
+      opacity: 1;
+   }
+   .music-lib-end .music-lib-dur {
+      display: none;
+   }
+   .music-lib-end.bare {
+      width: auto;
+   }
 }
 .music-lib-act svg {
    width: 14px;

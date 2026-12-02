@@ -52,7 +52,7 @@ describe("music queue", () => {
       expect(t.rows()[0].querySelector(".music-lib-title")?.textContent).toBe("Song 1");
    });
 
-   it("plays a row on a click, and removes one with minus (then re-reads the queue)", () => {
+   it("plays a row on a click, and removes one with its × (then re-reads the queue)", () => {
       const t = setup();
       t.view.setQueue({ tracks: [track(1), track(2)], currentIndex: 0 });
       t.rows()[1].querySelector<HTMLButtonElement>(".music-lib-main")!.click();
@@ -168,6 +168,24 @@ describe("music library", () => {
       t.view.setLibrary({ kind: "tracks", tracks: [track(3)], offset: 2, total: 3 }); // a duplicate page is ignored
       expect(t.rows().length).toBe(3);
       expect(more.hidden).toBe(true);
+   });
+
+   it("shows each row's cover, a note without one, and none on an album's own tracks", () => {
+      const t = setup();
+      openLibrary(t);
+      const covered = { ...track(1), cover: "/api/music/art/x.jpg" };
+      t.view.setLibrary({ kind: "tracks", tracks: [covered, track(2)], offset: 0, total: 2 });
+      const slots = t.rows().map((r) => r.querySelector(".music-lib-cover"));
+      expect(slots[0]?.querySelector("img")?.getAttribute("src")).toBe("/api/music/art/x.jpg");
+      expect(slots[0]?.querySelector("img")?.loading).toBe("lazy");
+      expect(slots[1]?.querySelector("img")).toBeNull();
+      expect(slots[1]?.querySelector("svg")).not.toBeNull(); // the note
+      /* A cover that fails to load leaves the note in its place. */
+      slots[0]?.querySelector("img")?.dispatchEvent(new Event("error"));
+      expect(slots[0]?.querySelector("img")).toBeNull();
+      expect(slots[0]?.querySelector("svg")).not.toBeNull();
+      t.view.setLibrary({ kind: "album", name: "Album", tracks: [covered] });
+      expect(t.rows()[0].querySelector(".music-lib-cover")).toBeNull();
    });
 
    it("plays a track on a click and adds one with plus", () => {

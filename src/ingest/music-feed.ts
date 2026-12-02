@@ -7,7 +7,7 @@ import type { IngestSinks, MusicState } from "./ingest.ts";
 import { MusicAudio } from "../audio/music.ts";
 import { MusicSocketWatch, type MusicDeadReason } from "./music-watch.ts";
 import { MusicStateHold } from "./music-hold.ts";
-import { toLibraryPage, toMusicState, toMusicTrack } from "./music-wire.ts";
+import { coverUrl, toLibraryPage, toMusicState, toMusicTrack } from "./music-wire.ts";
 import { str } from "./wire.ts";
 
 /* The daemon prepends this opcode to every frame on the music socket. */
@@ -130,11 +130,14 @@ export class MusicFeed {
       this.musicHold.drop();
    }
 
+   /* An album cover's URL from its `art` name, tagged like every DAWN request. */
+   private readonly cover = (art: unknown): string | undefined => coverUrl(art, this.dawnUrl);
+
    /* Its frames (the core lists them in its switch). */
    onFrame(type: string, p: Record<string, unknown>): void {
       switch (type) {
          case "music_state": {
-            const st = toMusicState(p);
+            const st = toMusicState(p, this.cover);
             /* Another advance:"auto" state while one is held belongs to the same transition (a
                Plex track's loading state, then its ready state, or a skip past a bad track):
                it replaces the held one and the timer stands, so the latest state applies when
@@ -187,7 +190,7 @@ export class MusicFeed {
          case "music_queue_response": {
             const q = Array.isArray(p.queue) ? (p.queue as Array<Record<string, unknown>>) : [];
             this.sinks.music.setQueue?.({
-               tracks: q.map(toMusicTrack),
+               tracks: q.map((t) => toMusicTrack(t, this.cover)),
                currentIndex: Number(p.current_index ?? 0)
             });
             break;
@@ -195,12 +198,15 @@ export class MusicFeed {
 
          case "music_search_response": {
             const r = Array.isArray(p.results) ? (p.results as Array<Record<string, unknown>>) : [];
-            this.sinks.music.setSearchResults?.(str(p.query), r.map(toMusicTrack));
+            this.sinks.music.setSearchResults?.(
+               str(p.query),
+               r.map((t) => toMusicTrack(t, this.cover))
+            );
             break;
          }
 
          case "music_library_response": {
-            const page = toLibraryPage(p);
+            const page = toLibraryPage(p, this.cover);
             if (page) this.sinks.music.setLibrary?.(page);
             break;
          }
