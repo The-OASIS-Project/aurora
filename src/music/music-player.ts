@@ -168,7 +168,6 @@ export function mountMusicPlayer(
    const coverEl = document.createElement("img");
    coverEl.className = "music-cover";
    coverEl.alt = ""; // the title beside it names the track
-   coverEl.decoding = "async";
    coverEl.draggable = false; // a grab on it moves the player
    coverEl.hidden = true;
    /* Covers that failed aren't asked for again until another one has loaded. */
