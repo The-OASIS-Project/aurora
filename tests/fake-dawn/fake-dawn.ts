@@ -22,6 +22,9 @@ import {
    authStatus,
    connectFrames,
    defaultStore,
+   echoOk,
+   expiry,
+   weekFromNow,
    reasoningFields,
    resolveReasoning,
    unknownType,
@@ -197,6 +200,8 @@ export class FakeDawn {
 
    readonly scenario: Scenario;
    private memoryEmpty = false; // get_memory_graph answers with an empty store
+   private graphVersion = 1; // the memory graph's version, moved on by each change
+   private readonly fromWorker = new WeakSet<object>(); // replies DAWN sends later, unstamped
    /* The memories a loaded conversation's context holds (context_items): forty of the fake graph's
       facts, an entity and a relation (memory-graph.ts). */
    private carried = [
@@ -205,7 +210,8 @@ export class FakeDawn {
       "relation:2"
    ];
    /* Who is signed in now: starts as the scenario says, and changes with a login or logout. */
-   private signedIn: { authenticated: boolean; username: string };
+   /* Who is signed in, and when that login ends (a sign-in sets it; a heartbeat doesn't move it). */
+   private signedIn: { authenticated: boolean; username: string; expiresAt: number };
    /* CSRF tokens handed out by /api/auth/csrf (with when), and the ones a login has used. Like
       DAWN's signed tokens, several can be valid at once (two tabs), each works for one login
       attempt, and each expires; both records are bounded like DAWN's, so a dev server on the LAN
@@ -279,8 +285,13 @@ export class FakeDawn {
 
    forgetAllMemory(): void {
       this.memoryEmpty = true;
+      this.graphChanged();
+   }
+
+   /* Memory changed: the graph's version moves on and every tab hears it, as from DAWN. */
+   private graphChanged(): void {
       this.push(
-         { type: "memory_graph_changed", payload: { version: "fake-empty" } },
+         { type: "memory_graph_changed", payload: { version: `fake-${++this.graphVersion}` } },
          { except: "" }
       );
    }
@@ -317,7 +328,11 @@ export class FakeDawn {
       this.appLogins = scenario.features?.includes("app_logins") === true;
       this.turnWait = scenario.features?.includes("turn_wait") === true;
       this.savesStopped = scenario.features?.includes("stopped_replies_saved") === true;
-      this.signedIn = { authenticated: scenario.authenticated, username: scenario.username };
+      this.signedIn = {
+         authenticated: scenario.authenticated,
+         username: scenario.username,
+         expiresAt: scenario.expiresAt ?? weekFromNow()
+      };
    }
 
    /* The signed-in user's saved conversations. Each user has their own, as in DAWN, kept across
@@ -405,7 +420,7 @@ export class FakeDawn {
       if (method === "POST" && url.pathname === "/api/auth/logout") {
          this.askedTagged = false;
          if (this.signedIn.authenticated) {
-            this.signedIn = { authenticated: false, username: "" };
+            this.signedIn = { authenticated: false, username: "", expiresAt: 0 };
             this.endSessions();
             this.onSessionEnd?.();
          }
@@ -476,7 +491,7 @@ export class FakeDawn {
          this.endSessions(); // the browser's previous login, and its sessions
          this.onSessionEnd?.();
       }
-      this.signedIn = { authenticated: true, username };
+      this.signedIn = { authenticated: true, username, expiresAt: weekFromNow() };
       return { status: 200, body: { success: true, username, is_admin: false } };
    }
 
@@ -670,7 +685,7 @@ export class FakeDawn {
             made
          );
       else if (type === "get_memory_graph" && this.scenario.features?.includes("memory_graph"))
-         out = [memoryGraphReply(payload, this.memoryEmpty)];
+         out = [memoryGraphReply(payload, this.memoryEmpty, `fake-${this.graphVersion}`)];
       else if (ANSWERED.has(type)) {
          const s = c.session;
          out = answerFrame(type, payload, this.store, s.pick, s.follows);
@@ -704,10 +719,34 @@ export class FakeDawn {
          this.violate(`unexpected request: ${type || "(no type)"}`);
          out = [unknownType(type)];
       }
+      out = out.map((f) => this.echo(f, type, payload));
       /* A session the first frame made sends its connect frames before the answer. */
       if (type !== "init" && type !== "reconnect") out = [...made, ...out];
       for (const f of out) this.note("out", JSON.stringify(f));
       return out;
+   }
+
+   /* What DAWN adds to a frame sent while it handles a request (webui_server.c send_json_response,
+      webui_send.c): with request_refs, a reply carries the request's `req`, and an error its
+      `request_type` and `req`; with login_expiry, a pong carries when the login ends. */
+   private echo(f: object, type: string, payload: Record<string, unknown>): object {
+      const t = (f as { type?: unknown }).type;
+      const p = (f as { payload?: Record<string, unknown> }).payload;
+      if (t === "pong") return { type: t, payload: { ...p, ...expiry(this.current()) } };
+      /* A worker's reply, and an error DAWN queues (a full turn queue), go out after handling. */
+      if (!this.scenario.features?.includes("request_refs") || !p || this.fromWorker.has(f))
+         return f;
+      if (p.code === "TURN_QUEUE_FULL") return f;
+      const req =
+         typeof payload.req === "string" && echoOk(payload.req) ? { req: payload.req } : {};
+      if (t === "error")
+         return {
+            type: t,
+            payload: { ...p, ...(echoOk(type) ? { request_type: type } : {}), ...req }
+         };
+      if (typeof t === "string" && t.endsWith("_response"))
+         return { type: t, payload: { ...p, ...req } };
+      return f;
    }
 
    /* Stops every frame still scheduled (a transport closing down). The turns they belonged to
@@ -874,6 +913,18 @@ export class FakeDawn {
                     ? m.keep(payload)
                     : m.forget(payload);
             for (const f of pushed) this.push(f, { except: conn });
+            /* An undo or keep that changed a batch, and every forget, changes memory: DAWN tells
+               every tab the graph changed (memory_consolidation_undo.c, webui_conv_memory.c). */
+            const changed = pushed.length > 0 || type === "delete_memory_fact";
+            if (changed && this.scenario.features?.includes("memory_graph")) this.graphChanged();
+            /* DAWN's worker answers once done, after it handled the request, so with no `req`:
+               every request but a malformed one, which it refuses at once (webui_memory_batches.c
+               start_action; a forget always goes to the worker here). */
+            const id = (v: unknown): boolean => Number.isInteger(v) && (v as number) > 0;
+            const malformed =
+               type !== "delete_memory_fact" &&
+               (!id(payload.batch_id) || ("op_id" in payload && !id(payload.op_id)));
+            if (!malformed) this.fromWorker.add(reply);
             return [...pushed, reply];
          }
          default:
@@ -1188,7 +1239,16 @@ export class FakeDawn {
             type: "set_session_llm_response",
             payload: { success: true, ...config(s.pick), reasoning_adjusted: adjusted }
          },
-         { type: "context", payload: { current: 0, max: 200000, usage: 0, threshold: 80 } }
+         {
+            type: "context",
+            payload: {
+               current: 0,
+               max: 200000,
+               usage: 0,
+               threshold: 80,
+               ...(c.conversation ? { conversation_id: c.conversation } : {})
+            }
+         }
       ];
    }
 

@@ -13,6 +13,7 @@ type Op = {
    outside: boolean;
    outside_from: string | null;
    fact_id: number | null;
+   subject_entity_id: number | null;
    relation_id: null;
    entity_id: null;
    text: string | null;
@@ -63,6 +64,7 @@ function op(op_id: number, kind: string, text: string, over: Partial<Op> = {}): 
       outside: false,
       outside_from: null,
       fact_id: null,
+      subject_entity_id: null,
       relation_id: null,
       entity_id: null,
       text,
@@ -177,8 +179,9 @@ export class MemoryBatchStore {
       return { ...structuredClone(batch), conversation_title: title };
    }
 
-   private frame(batch: Batch): object {
-      return { type: "memory_batch", payload: this.wire(batch) };
+   /* Why it's sent (webui_broadcasts.c): only a batch just recorded is learning. */
+   private frame(batch: Batch, change: string): object {
+      return { type: "memory_batch", payload: { ...this.wire(batch), change } };
    }
 
    /* list_memory_batches: newest first, a keyset page from before_batch_id. */
@@ -233,7 +236,7 @@ export class MemoryBatchStore {
       }
       batch.status = statusOf(batch.ops);
       return {
-         pushed: undone.length > 0 ? [this.frame(batch)] : [],
+         pushed: undone.length > 0 ? [this.frame(batch, "undone")] : [],
          reply: undoReply(batchId, opId, "ok", undone, null)
       };
    }
@@ -262,7 +265,7 @@ export class MemoryBatchStore {
       );
       batch.counts = countsOf(batch.ops);
       batch.status = statusOf(batch.ops);
-      return { pushed: [this.frame(batch)], reply: keepReply(payload, "ok", factId, null) };
+      return { pushed: [this.frame(batch, "kept")], reply: keepReply(payload, "ok", factId, null) };
    }
 
    /* delete_memory_fact: every op naming the fact leaves its batch (forgetting removes them). */
@@ -275,7 +278,7 @@ export class MemoryBatchStore {
          if (b.ops.length !== before) {
             b.counts = countsOf(b.ops);
             b.status = statusOf(b.ops);
-            pushed.push(this.frame(b));
+            pushed.push(this.frame(b, "forgotten"));
          }
       }
       return {

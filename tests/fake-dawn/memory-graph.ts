@@ -34,13 +34,17 @@ function store(): Record<string, unknown> {
    return { entities, facts, relations, summaries, similar: [] };
 }
 
-export function memoryGraphReply(payload: Record<string, unknown>, empty = false): object {
+export function memoryGraphReply(
+   payload: Record<string, unknown>,
+   empty: boolean,
+   version: string
+): object {
    return {
       type: "get_memory_graph_response",
       payload: {
          success: true,
          ...(typeof payload.req === "string" ? { req: payload.req } : {}),
-         version: empty ? "fake-empty" : "fake-1",
+         version,
          truncated: false,
          ...(empty
             ? { entities: [], facts: [], relations: [], summaries: [], similar: [] }

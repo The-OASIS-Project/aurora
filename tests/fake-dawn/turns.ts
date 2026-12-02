@@ -177,7 +177,10 @@ export function turnFrames(input: TurnInput, timing: TurnTiming): TimedFrame[] {
       });
    }
    /* The context window, then idle (webui_text_processing.c:704-714). */
-   at(end, { type: "context", payload: { current: 0, max: 200000, usage: 0, threshold: 80 } });
+   at(end, {
+      type: "context",
+      payload: { current: 0, max: 200000, usage: 0, threshold: 80, conversation_id: conv }
+   });
    at(end, state("idle", conv));
    at(end, metrics("idle", conv, 0, 0));
    return out;
