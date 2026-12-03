@@ -309,6 +309,9 @@ describe("re-tightening as memory grows", () => {
       expect(drift.note(false, 20, 520)).toBe(false);
       expect(drift.note(false, 20, 540)).toBe(false);
       expect(drift.note(false, 20, 560)).toBe(true); // 60 of 560
+      /* Still due until a full relaxation lands (one superseded by a later read isn't lost). */
+      expect(drift.note(false, 0, 560)).toBe(true);
+      drift.tightened();
       expect(drift.note(false, 20, 580)).toBe(false); // counted again from there
       drift.note(false, 40, 620);
       expect(drift.note(true, 0, 620)).toBe(false); // a fresh read starts the count over
@@ -319,6 +322,8 @@ describe("re-tightening as memory grows", () => {
       expect(young.note(false, 5, 35)).toBe(false);
       expect(young.note(false, 15, 50)).toBe(false);
       expect(young.note(false, 5, 55)).toBe(true); // 25
+      young.tightened();
+      expect(young.note(false, 5, 60)).toBe(false);
    });
 
    it("tightens a layout that new entities loosened, keeping its shape", () => {

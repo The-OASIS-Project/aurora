@@ -51,16 +51,21 @@ export class LayoutDrift {
    private added = 0;
 
    /* A graph was read: `fresh` when it relaxes every entity anyway (a first read), else how many
-      of its `entities` are new. True when this read should relax them all. */
+      of its `entities` are new. True when this read should relax them all: until one has (the
+      count resets only when a full relaxation lands, so one superseded by a later read isn't
+      lost; that read's new entities are counted again, which only brings it sooner). */
    note(fresh: boolean, newEntities: number, entities: number): boolean {
       if (fresh) {
          this.added = 0;
          return false;
       }
       this.added += newEntities;
-      if (this.added < Math.max(RETIGHTEN * entities, RETIGHTEN_MIN)) return false;
+      return this.added >= Math.max(RETIGHTEN * entities, RETIGHTEN_MIN);
+   }
+
+   /* A full relaxation landed: the layout is tight again. */
+   tightened(): void {
       this.added = 0;
-      return true;
    }
 }
 

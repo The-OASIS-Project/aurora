@@ -488,14 +488,15 @@ export class Anchor implements Reactor {
          return;
       }
       /* Enough new entities since the last full relaxation: re-tighten them all this time. */
-      if (this.drift.note(this.settled.size === 0, g.newEntities, g.entityCount)) g.freeAll();
+      const full = this.drift.note(this.settled.size === 0, g.newEntities, g.entityCount);
+      if (full) g.freeAll();
       if (!g.needsRelax) this.keepPlaces(g);
-      else this.relaxLayout(g, seq);
+      else this.relaxLayout(g, seq, full);
    }
 
    /* Relax g's entities off the main thread; until it answers, the graph shows where they start.
       With no worker (it couldn't start), that start stays. */
-   private relaxLayout(g: MemoryGraph, seq: number): void {
+   private relaxLayout(g: MemoryGraph, seq: number, full: boolean): void {
       try {
          if (!this.layoutWorker) {
             const w = new Worker(new URL("./memory-layout.worker.ts", import.meta.url), {
@@ -522,6 +523,7 @@ export class Anchor implements Reactor {
          if (e.data.seq !== this.layoutSeq || this.memoryGraph !== g) return; // replaced since
          g.setEntityPositions(e.data.pos);
          this.keepPlaces(g);
+         if (full) this.drift.tightened();
          this.memory?.relaid();
       };
       const input = g.relaxInput();
