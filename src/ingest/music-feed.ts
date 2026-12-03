@@ -3,7 +3,7 @@
    state (the held end-of-track state, seek detection, flushes), the transport controls, and the
    queue and library reads. */
 
-import type { IngestSinks, MusicState } from "./ingest.ts";
+import type { CoverUrls, IngestSinks, MusicState } from "./ingest.ts";
 import { MusicAudio } from "../audio/music.ts";
 import { MusicSocketWatch, type MusicDeadReason } from "./music-watch.ts";
 import { MusicStateHold } from "./music-hold.ts";
@@ -68,7 +68,8 @@ export class MusicFeed {
       private readonly getSinks: () => Sinks,
       private readonly getWantConnected: () => boolean,
       private readonly getToken: () => string | null,
-      private readonly dawnUrl: (path: string) => string
+      private readonly dawnUrl: (path: string) => string,
+      private readonly hasFeature: (name: string) => boolean
    ) {}
 
    private get sinks(): Sinks {
@@ -130,8 +131,9 @@ export class MusicFeed {
       this.musicHold.drop();
    }
 
-   /* An album cover's URL from its `art` name, tagged like every DAWN request. */
-   private readonly cover = (art: unknown): string | undefined => coverUrl(art, this.dawnUrl);
+   /* An album cover's URLs from its `art` name, tagged like every DAWN request. */
+   private readonly cover = (art: unknown): CoverUrls | undefined =>
+      coverUrl(art, this.dawnUrl, this.hasFeature("music_art_sizes"));
 
    /* Its frames (the core lists them in its switch). */
    onFrame(type: string, p: Record<string, unknown>): void {

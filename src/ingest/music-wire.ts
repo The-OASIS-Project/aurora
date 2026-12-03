@@ -1,23 +1,32 @@
 /* DAWN's music frames -> the music player's types (track rows, library pages, state). */
 
-import type { MusicLibraryPage, MusicState, MusicTrack } from "./ingest.ts";
+import type { CoverUrls, MusicLibraryPage, MusicState, MusicTrack } from "./ingest.ts";
 import { str } from "./wire.ts";
 
-/* An album cover's name -> its URL, or undefined (none). */
-export type Cover = (art: unknown) => string | undefined;
+/* An album cover's name -> its URLs, or undefined (none). */
+export type Cover = (art: unknown) => CoverUrls | undefined;
 
 /* DAWN names a cover by its bytes' hash; anything else is never put in a URL. */
 const ART_NAME = /^[0-9a-f]{32}\.(jpg|png|webp|gif|bmp)$/;
 
-/* A track's or album's `art` -> the cover's URL (GET /api/music/art/<art>), through dawnUrl. */
-export function coverUrl(art: unknown, dawnUrl: (path: string) => string): string | undefined {
-   return typeof art === "string" && ART_NAME.test(art)
-      ? dawnUrl(`/api/music/art/${art}`)
-      : undefined;
+/* A track's or album's `art` -> the cover's URLs (GET /api/music/art/<art>), through dawnUrl.
+   `sized`: DAWN serves thumbnails (its `music_art_sizes` flag), 64 and 128 px on the longest edge;
+   an older DAWN serves the full cover for both. */
+export function coverUrl(
+   art: unknown,
+   dawnUrl: (path: string) => string,
+   sized = false
+): CoverUrls | undefined {
+   if (typeof art !== "string" || !ART_NAME.test(art)) return undefined;
+   const at = (query: string): string => dawnUrl(`/api/music/art/${art}${query}`);
+   return sized
+      ? { small: at("?size=64"), large: at("?size=128") }
+      : { small: at(""), large: at("") };
 }
 
 const none: Cover = () => undefined;
-const withCover = (url: string | undefined): { cover?: string } => (url ? { cover: url } : {});
+const withCover = (urls: CoverUrls | undefined): { cover?: CoverUrls } =>
+   urls ? { cover: urls } : {};
 
 /* One track row from a queue / search / library payload. */
 export function toMusicTrack(t: Record<string, unknown>, cover: Cover = none): MusicTrack {

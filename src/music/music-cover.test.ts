@@ -17,7 +17,7 @@ const state = (cover?: string): MusicState => ({
       artist: "Artist",
       album: "Album",
       durationSec: 200,
-      ...(cover ? { cover } : {})
+      ...(cover ? { cover: { small: `${cover}?size=64`, large: cover } } : {})
    },
    positionSec: 0,
    durationSec: 200,

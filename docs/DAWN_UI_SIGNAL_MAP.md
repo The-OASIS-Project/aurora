@@ -182,8 +182,9 @@ would otherwise play ~2 s of the old track.
 results and library browses, and an album in an `albums` browse, may carry `art`, the cover's name
 (32 lower-case hex digits and an image extension, a hash of its bytes). Aurora puts nothing else in a
 URL (`src/ingest/music-wire.ts` `coverUrl`) and shows `GET /api/music/art/<art>` (through `dawnUrl`,
-cached for good) beside the now-playing title and in the list rows; an error shows no cover. Covers are
-full size, so a long, deeply scrolled Albums list holds them all while it's shown.
+cached for good) beside the now-playing title and in the list rows; an error shows no cover. With
+`music_art_sizes` (DAWN #179) it asks for thumbnails, `?size=64` for the rows (128 offered for a screen
+denser than 2x) and `?size=128` for now playing; an older DAWN serves the full cover for both.
 
 Requires one setup message: `music_subscribe` (`{quality, audio_codecs}`). After
 that the three frames above flow on their own. The binary `MUSIC_DATA` audio
