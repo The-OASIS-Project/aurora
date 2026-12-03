@@ -52,10 +52,11 @@ export interface LayoutResult {
 const SAMPLES = 24; // others each entity is pushed by, per step
 const REST = 0.1; // a spring's length at rest
 const MIN_STEP = 0.003; // what every step may still move, once cooled
-/* The pull toward the user, per unit of distance. Repulsion is gentle, so the balance is narrow:
-   much weaker leaves the unrelated entities as a shell at the edge, much stronger draws the whole
-   graph in against the user's facts. */
-const PULL = 0.016;
+/* The pull toward the user, per unit of distance, as a multiple of the repulsion's strength, which
+   grows with the number of entities: so the balance holds at any size (tuned at 775 entities, where
+   it's 0.016). The balance is narrow: much weaker leaves the unrelated entities as a shell at the
+   edge, much stronger draws the whole graph in against the user's facts. */
+const PULL_PER_PUSH = 0.016 / ((1.4e-5 * 774) / SAMPLES);
 
 /* The entities' relaxed positions (a new array, the same layout as `pos`). */
 export function relax(input: RelaxInput, options: RelaxOptions): Float32Array {
@@ -66,6 +67,7 @@ export function relax(input: RelaxInput, options: RelaxOptions): Float32Array {
    const force = new Float64Array(pos.length);
    const rnd = hashRandom("layout");
    const push = (1.4e-5 * n) / SAMPLES;
+   const pull = PULL_PER_PUSH * push;
    for (let it = 0; it < options.iterations; it++) {
       const cool = options.cool * (1 - it / options.iterations) + MIN_STEP;
       force.fill(0);
@@ -109,9 +111,9 @@ export function relax(input: RelaxInput, options: RelaxOptions): Float32Array {
          against the edge of the sphere. */
       for (let k = 0; k < n; k++) {
          const i = order[k] * 3;
-         force[i] -= PULL * pos[i];
-         force[i + 1] -= PULL * pos[i + 1];
-         force[i + 2] -= PULL * pos[i + 2];
+         force[i] -= pull * pos[i];
+         force[i + 1] -= pull * pos[i + 1];
+         force[i + 2] -= pull * pos[i + 2];
       }
       for (let k = 0; k < n; k++) {
          const e = order[k];

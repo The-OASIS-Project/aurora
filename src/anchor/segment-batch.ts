@@ -74,7 +74,8 @@ float depthAlpha(float z) {
    }
    if (uDepthMode == 2) {
       float limb = 1.0 - abs(z);
-      return limb > 0.75 ? uDepthA.z : limb > 0.4 ? uDepthA.y : uDepthA.x;
+      float a = mix(uDepthA.x, uDepthA.y, smoothstep(0.3, 0.5, limb));
+      return mix(a, uDepthA.z, smoothstep(0.65, 0.85, limb));
    }
    return 1.0;
 }`;

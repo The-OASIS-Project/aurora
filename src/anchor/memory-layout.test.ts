@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LinkKind, MemoryGraph, NodeKind, type MemoryGraphData } from "./memory-graph.ts";
 import { RELAX, relax } from "./memory-layout.ts";
-import { standInGraphData } from "./graph-standin.ts";
+import { scaledShape, standInGraphData } from "./graph-standin.ts";
 
 /* The relaxed layout: related entities together, the user's facts thinning outward and leaning
    toward what each one's conversation was about, the same layout for the same memories, and a
@@ -79,6 +79,23 @@ describe("the relaxed layout", () => {
       };
       expect(band(0.6, 0.75)).toBeGreaterThan(band(0.75, 0.9));
       expect(band(0.75, 0.9)).toBeGreaterThan(band(0.9, 1.01));
+   });
+
+   it("holds the entities' spread at any store size", () => {
+      for (const entities of [300, 775, 3000]) {
+         const h = entities === 775 ? g : relaxed(standInGraphData(scaledShape(entities)));
+         let wall = 0;
+         let innermost = 0;
+         let count = 0;
+         for (let i = 0; i < h.entityCount; i++) {
+            if (i === h.selfNode) continue;
+            count++;
+            if (radius(h, i) > 0.9) wall++;
+            if (radius(h, i) <= 0.425) innermost++; // packed against the inner bound (0.42)
+         }
+         expect(wall / count, `${entities} at the edge`).toBeLessThan(0.03);
+         expect(innermost / count, `${entities} at the inner bound`).toBeLessThanOrEqual(0.4);
+      }
    });
 
    it("thins the user's facts outward with no empty ring before the entities", () => {
