@@ -55,7 +55,9 @@ const GAUGE_R = 172;
 const EQ_R = 194;
 const EQ_BANDS = 72;
 const EQ_BLOCKS = 6;
-const BAND_ALPHA = new THREE.Vector3(0.22, 0.45, 0.8); // the graph's depth bands, back to front
+/* The graph's depth levels, back to front: what's behind dims; nothing is brighter for being in
+   front (a bright near side reads as dots coming at you). */
+const BAND_ALPHA = new THREE.Vector3(0.22, 0.45, 0.45);
 const GRID_ALPHA = new THREE.Vector3(0.022, 0.05, 0.12); // the field grid, face-on to edge-on
 const RING_ARCS = 96; // a full circle drawn as this many arcs
 const MAX_LINKS = 40_000;

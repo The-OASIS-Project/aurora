@@ -61,10 +61,30 @@ describe("the relaxed layout", () => {
       expect(radius(g, g.selfNode)).toBe(0);
    });
 
+   it("leaves no shell of entities against the edge, and no empty band inside it", () => {
+      let wall = 0;
+      let entities = 0;
+      for (let i = 0; i < g.entityCount; i++) {
+         if (i === g.selfNode) continue;
+         entities++;
+         if (radius(g, i) > 0.9) wall++;
+      }
+      expect(wall / entities).toBeLessThan(0.03); // with no pull toward the user: 15%
+      /* The entities thin out toward the edge rather than gathering there. */
+      const band = (lo: number, hi: number): number => {
+         let n = 0;
+         for (let i = 0; i < g.entityCount; i++)
+            if (i !== g.selfNode && radius(g, i) >= lo && radius(g, i) < hi) n++;
+         return n;
+      };
+      expect(band(0.6, 0.75)).toBeGreaterThan(band(0.75, 0.9));
+      expect(band(0.75, 0.9)).toBeGreaterThan(band(0.9, 1.01));
+   });
+
    it("thins the user's facts outward with no empty ring before the entities", () => {
       const r: number[] = [];
       for (let i = 0; i < g.count; i++) if (g.entityOf[i] === g.selfNode) r.push(radius(g, i));
-      expect(Math.max(...r)).toBeLessThanOrEqual(0.6 + 1e-6);
+      expect(Math.max(...r)).toBeLessThanOrEqual(0.7 + 1e-6);
       const inBand = (lo: number, hi: number): number => r.filter((d) => d >= lo && d < hi).length;
       expect(inBand(0.36, 0.42)).toBeGreaterThan(0); // where the old cloud's border was
       /* Denser near the user: per unit of volume, the inner shell holds far more than the outer. */
@@ -100,7 +120,7 @@ describe("the relaxed layout", () => {
          if (!main) continue;
          const i = g.nodeOf(f);
          const m = g.nodeOf(main);
-         if (radius(g, i) < 0.45) continue; // nearer the user the lean fades, keeping the core round
+         if (radius(g, i) < 0.5) continue; // nearer the user the lean fades, keeping the core round
          const dot =
             g.pos[i * 3] * g.pos[m * 3] +
             g.pos[i * 3 + 1] * g.pos[m * 3 + 1] +
@@ -149,7 +169,7 @@ describe("the relaxed layout", () => {
          rSum += r;
          n++;
       }
-      expect(n).toBeGreaterThan(500);
+      expect(n).toBeGreaterThan(300);
       expect(Math.hypot(...inner) / n).toBeLessThan(0.1 * (rSum / n)); // a full lean: 0.72
    });
 

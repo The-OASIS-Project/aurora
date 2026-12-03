@@ -81,7 +81,7 @@ describe("the memory graph", () => {
       expect(radius(g, g.selfNode)).toBe(0);
       for (let i = 0; i < g.count; i++) {
          expect(radius(g, i)).toBeLessThanOrEqual(1 + 1e-6); // inside the orbits
-         if (g.entityOf[i] === g.selfNode) expect(radius(g, i)).toBeLessThanOrEqual(0.6 + 1e-6);
+         if (g.entityOf[i] === g.selfNode) expect(radius(g, i)).toBeLessThanOrEqual(0.7 + 1e-6);
          if (g.kind[i] === NodeKind.Entity && i !== g.selfNode) {
             expect(radius(g, i)).toBeGreaterThanOrEqual(0.42 - 1e-6);
          }

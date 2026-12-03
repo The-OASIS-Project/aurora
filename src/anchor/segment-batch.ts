@@ -1,8 +1,8 @@
 /* A batch of line segments drawn as quads of exact pixel width, in one call. Each segment joins two
    3D points that the vertex shader rotates and projects onto the reactor's flat plane (design
    pixels), so a rotating graph or field costs one uniform per frame, not a re-upload. Segments can
-   be dashed. Their brightness falls with depth, either through the graph's three depth bands or by
-   the field's limb (a shell seen edge-on is brightest).
+   be dashed. Their brightness falls with depth, either through the graph's depth levels (back,
+   middle, front, blended smoothly) or by the field's limb (a shell seen edge-on is brightest).
 
    Colours are given as the design's sRGB colour and alpha and turned into linear, premultiplied
    light in the shader, so they add like the design's canvas did. An item's alpha is its own
@@ -65,7 +65,13 @@ vec3 project(vec3 p) {
 uniform int uDepthMode;
 uniform vec3 uDepthA;  // band alphas (back, middle, front), or limb alphas (face-on .. edge-on)
 float depthAlpha(float z) {
-   if (uDepthMode == 1) return z < -0.33 ? uDepthA.x : z < 0.33 ? uDepthA.y : uDepthA.z;
+   /* Bands: back, middle and front levels, blended smoothly so nothing changes in a step as the
+      graph turns. */
+   if (uDepthMode == 1) {
+      return z < 0.0
+         ? mix(uDepthA.x, uDepthA.y, smoothstep(-1.0, 0.0, z))
+         : mix(uDepthA.y, uDepthA.z, smoothstep(0.0, 1.0, z));
+   }
    if (uDepthMode == 2) {
       float limb = 1.0 - abs(z);
       return limb > 0.75 ? uDepthA.z : limb > 0.4 ? uDepthA.y : uDepthA.x;

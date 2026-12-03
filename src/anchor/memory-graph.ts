@@ -58,7 +58,7 @@ export interface GraphTarget {
    (SELF_FACT_LEAN: how much of a hashed direction mixes in at the edge). */
 const ENTITY_R_MIN = 0.42;
 const SELF_FACT_NEAR = 0.04;
-const SELF_FACT_FAR = 0.6;
+const SELF_FACT_FAR = 0.7;
 const SELF_FACT_TAPER = 0.75;
 const SELF_FACT_LEAN = 0.42;
 /* A conversation chain's pull on its entities, against a relation's 1. */
@@ -292,8 +292,8 @@ export class MemoryGraph {
          this.weight[i] = Math.min(ENTITY_WEIGHT_CAP, 1 + 0.5 * Math.sqrt(factTotal(i)));
          if (i === selfNode) continue; // the center
          moving.push(i);
-         /* Far enough out to clear the user's facts, close enough that its own facts stay inside
-            the graph's sphere (the gauge orbits pass just outside it). */
+         /* Beyond the user's densest facts, close enough that its own facts stay inside the
+            graph's sphere (the gauge orbits pass just outside it). */
          this.outer[i] = 1 - shellOf(i);
          const was = start?.get(ids[i]);
          if (was) {

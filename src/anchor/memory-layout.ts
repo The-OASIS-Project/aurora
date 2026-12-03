@@ -6,9 +6,11 @@
 
    - Springs pull: a relation between two entities, neither the user's (those would drag
      everything inward); and, more weakly, a chain through each conversation's entities.
+   - A gentle pull toward the user, on every entity, keeps those nothing else pulls from being
+     pushed out against the edge of the sphere.
    - Repulsion pushes: each entity against a sample of the others, from a seeded sequence.
    - Each step moves an entity along its net force by at most a cooling amount, and keeps it
-     within its band (clear of the user's facts, inside the sphere with room for its own facts).
+     within its band (beyond the user's densest facts, inside the sphere with room for its own).
 
    Only the entities marked free move; the others still pull and push. A page load relaxes them
    all; a re-read frees only the new ones, so what's already there never shifts while you watch
@@ -50,6 +52,10 @@ export interface LayoutResult {
 const SAMPLES = 24; // others each entity is pushed by, per step
 const REST = 0.1; // a spring's length at rest
 const MIN_STEP = 0.003; // what every step may still move, once cooled
+/* The pull toward the user, per unit of distance. Repulsion is gentle, so the balance is narrow:
+   much weaker leaves the unrelated entities as a shell at the edge, much stronger draws the whole
+   graph in against the user's facts. */
+const PULL = 0.016;
 
 /* The entities' relaxed positions (a new array, the same layout as `pos`). */
 export function relax(input: RelaxInput, options: RelaxOptions): Float32Array {
@@ -98,6 +104,14 @@ export function relax(input: RelaxInput, options: RelaxOptions): Float32Array {
          force[b] -= ex * f;
          force[b + 1] -= ey * f;
          force[b + 2] -= ez * f;
+      }
+      /* A gentle pull toward the user, so an entity related to nothing else isn't pushed out
+         against the edge of the sphere. */
+      for (let k = 0; k < n; k++) {
+         const i = order[k] * 3;
+         force[i] -= PULL * pos[i];
+         force[i + 1] -= PULL * pos[i + 1];
+         force[i + 2] -= PULL * pos[i + 2];
       }
       for (let k = 0; k < n; k++) {
          const e = order[k];
