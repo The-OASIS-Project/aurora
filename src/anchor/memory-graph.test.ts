@@ -76,12 +76,12 @@ describe("the memory graph", () => {
       expect(g.knownCount).toBe(kinds[0] + kinds[1]);
    });
 
-   it("puts the user at the center inside their facts, and other entities beyond them", () => {
+   it("puts the user at the center among their facts, and other entities beyond them", () => {
       const g = new MemoryGraph(standInGraphData());
       expect(radius(g, g.selfNode)).toBe(0);
       for (let i = 0; i < g.count; i++) {
          expect(radius(g, i)).toBeLessThanOrEqual(1 + 1e-6); // inside the orbits
-         if (g.entityOf[i] === g.selfNode) expect(radius(g, i)).toBeLessThanOrEqual(0.36 + 1e-6);
+         if (g.entityOf[i] === g.selfNode) expect(radius(g, i)).toBeLessThanOrEqual(0.7 + 1e-6);
          if (g.kind[i] === NodeKind.Entity && i !== g.selfNode) {
             expect(radius(g, i)).toBeGreaterThanOrEqual(0.42 - 1e-6);
          }
@@ -217,10 +217,11 @@ describe("summaries and entity-less facts", () => {
       }
    });
 
-   it("rests on the nearest of its fan", () => {
+   it("rests an entity-less fact on the nearest of its fan", () => {
       for (let l = 0; l < g.linkA.length; l++) {
          if (!g.restLink[l]) continue;
          const a = g.linkA[l];
+         if (g.kind[a] !== NodeKind.Fact) continue; // a summary rests on its main entity
          const d = (b: number): number =>
             Math.hypot(
                g.pos[a * 3] - g.pos[b * 3],

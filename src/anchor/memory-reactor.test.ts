@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { LinkKind, MemoryGraph, NodeKind } from "./memory-graph.ts";
 import { scaledShape, standInGraphData } from "./graph-standin.ts";
+import { RELAX, relax } from "./memory-layout.ts";
 
 /* What the memory core draws for the graph's conversation links (no GPU: the batches' own arrays
    are what would be uploaded). */
@@ -44,6 +45,54 @@ describe("conversation links", () => {
          if (g.linkKind[l] !== LinkKind.Conversation) continue;
          expect(alpha(inside, l) > 0, `link ${l}`).toBe(g.restLink[l] === 1);
       }
+   });
+
+   it("rest on the lines the settled layout picks, once it arrives", () => {
+      const { r, g, inside } = core();
+      frames(r);
+      g.setEntityPositions(relax(g.relaxInput(), RELAX));
+      r.relaid();
+      frames(r, 60); // past the glide
+      for (let l = 0; l < g.linkA.length; l++) {
+         if (g.linkKind[l] !== LinkKind.Conversation) continue;
+         expect(alpha(inside, l) > 0, `link ${l}`).toBe(g.restLink[l] === 1);
+      }
+   });
+
+   it("glide to the settled layout over 0.6 s, the lines' ends moving with their nodes", () => {
+      const r = new MemoryReactor(false);
+      const g = new MemoryGraph(standInGraphData(scaledShape(80)));
+      r.setGraph(g);
+      const drawn = r as unknown as {
+         nodes: { pos: Float32Array };
+         links: { a: Float32Array; b: Float32Array; count: number };
+      };
+      const before = g.pos.slice();
+      g.setEntityPositions(relax(g.relaxInput(), RELAX));
+      const after = g.pos.slice();
+      const moved = [...Array(g.entityCount).keys()].find(
+         (i) => i !== g.selfNode && Math.abs(after[i * 3] - before[i * 3]) > 0.01
+      )!;
+      /* Each line's ends sit on its two nodes, wherever they are drawn. */
+      const endsOnNodes = (): void => {
+         for (let l = 0; l < drawn.links.count; l++) {
+            for (let c = 0; c < 3; c++) {
+               expect(drawn.links.a[l * 3 + c]).toBe(drawn.nodes.pos[g.linkA[l] * 3 + c]);
+               expect(drawn.links.b[l * 3 + c]).toBe(drawn.nodes.pos[g.linkB[l] * 3 + c]);
+            }
+         }
+      };
+      r.relaid();
+      frames(r, 18); // 0.3 s: on the way
+      const x = drawn.nodes.pos[moved * 3];
+      expect(Math.abs(x - before[moved * 3])).toBeGreaterThan(1e-4);
+      expect(Math.abs(x - after[moved * 3])).toBeGreaterThan(1e-4);
+      expect(Math.min(before[moved * 3], after[moved * 3])).toBeLessThan(x);
+      expect(Math.max(before[moved * 3], after[moved * 3])).toBeGreaterThan(x);
+      endsOnNodes();
+      frames(r, 30); // past 0.6 s: there
+      for (let i = 0; i < g.count; i++) expect(drawn.nodes.pos[i * 3]).toBe(after[i * 3]);
+      endsOnNodes();
    });
 
    it("show a recalled summary's whole fan", () => {

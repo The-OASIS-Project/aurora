@@ -88,7 +88,10 @@ instead: the graph of entities, facts, relations and summaries (`get_memory_grap
 each turn recalls (`context_injection`), gold where the reply cites it (`context_citations`), new
 memories flying in as DAWN learns them (`memory_batch`, `memory_learned`), the context window as a
 gauge, and the ids it touched on a ring. It is offered only while DAWN sends a graph, and keeps
-the reactor dim enough behind the raised conversation panel for its text to stay readable.
+the reactor dim enough behind the raised conversation panel for its text to stay readable. The
+graph's layout (`memory-graph.ts`) relaxes its entities so related ones sit together; the
+relaxation (`memory-layout.ts`) runs in a worker the anchor owns, and a re-read relaxes only new
+entities, so what's there doesn't move.
 
 The anchor is a full-screen canvas that also holds the drifting particle nebula, so
 there is no compositing seam between the background and the reactor. (The bloom pass

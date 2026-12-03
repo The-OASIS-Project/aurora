@@ -5,13 +5,16 @@
    - a summary to the entities (else the facts) learned in its conversation;
    - a fact with no entity to the entities of the other memories from its conversation;
    - by meaning (DAWN's `similar` pairs) only where nothing else links a node, drawn fainter.
-   The layout is fixed per id (a hash), so a node keeps its place when the graph is read again
-   after memory changes; a summary moves only when its conversation is now mostly about another
-   entity (a forget or undo changed that). The user's own entity sits at the center with its facts
-   around it.
+   The layout: the user's own entity at the center, its facts thinning outward from it and leaning
+   toward what each fact's conversation was about; other entities in a band around it, each first
+   at a place hashed from its id, then relaxed (memory-layout.ts) so related entities sit together;
+   facts, summaries and entity-less facts beside what they belong to. A graph read again keeps its
+   entities where they were (`start`) and relaxes only new ones, so what's there never shifts.
 
    Positions are in graph units: the graph fills a sphere of radius 1. No pixels and no
    Three.js here; the layers draw from this. */
+
+import type { RelaxInput } from "./memory-layout.ts";
 
 export interface MemoryGraphData {
    entities: ReadonlyArray<{
@@ -49,9 +52,17 @@ export interface GraphTarget {
    edge: number; // relation edge index (a link index), or -1
 }
 
-/* The user's own facts, around the center, reach this far; other entities start beyond it. */
-const SELF_CLOUD_R = 0.36;
+/* Other entities sit beyond this. The user's own facts thin out from near the center to
+   SELF_FACT_FAR (overlapping the entities' band, so there's no empty ring), denser inward
+   (SELF_FACT_TAPER), each leaning toward its conversation's main entity, more the farther out
+   (SELF_FACT_LEAN: how much of a hashed direction mixes in at the edge). */
 const ENTITY_R_MIN = 0.42;
+const SELF_FACT_NEAR = 0.04;
+const SELF_FACT_FAR = 0.7;
+const SELF_FACT_TAPER = 0.75;
+const SELF_FACT_LEAN = 0.42;
+/* A conversation chain's pull on its entities, against a relation's 1. */
+const CONVERSATION_SPRING = 0.35;
 /* A summary sits within this of its conversation's main entity; with none other than the user's,
    somewhere in this band. */
 const SUMMARY_NEAR = 0.07;
@@ -93,8 +104,16 @@ export class MemoryGraph {
    private readonly edgeIndex = new Map<string, number>();
    /* The relation a fact was learned from, by fact node (lights with its edge). */
    readonly factEdge = new Map<number, number>();
+   /* What the entities' relaxation needs (relaxInput), and placing everything else around them. */
+   private readonly springs: Float32Array;
+   private readonly moving: Int32Array;
+   private readonly free: Uint8Array; // entities the relaxation may move: those with no place yet
+   private readonly outer: Float32Array;
+   private readonly placeAround: () => void;
 
-   constructor(data: MemoryGraphData) {
+   /* `start`: where entities were in the graph this one replaces (by id), so a re-read starts from
+      the last relaxed layout; any other entity starts at its hashed place. */
+   constructor(data: MemoryGraphData, start?: ReadonlyMap<string, ArrayLike<number>>) {
       const kinds: number[] = [];
       const ids: string[] = [];
       const add = (id: string, k: NodeKind): number => {
@@ -233,11 +252,17 @@ export class MemoryGraph {
             targets = (convFacts.get(conv) ?? []).filter((f) => f !== i).sort(byId); // stable caps
          for (const t of targets.slice(0, CONVERSATION_FAN)) link(i, t, LinkKind.Conversation);
       }
-      /* By meaning, only for what nothing else links. */
+      /* By meaning, only for what nothing else links. In id order: which pairs are drawn depends
+         on the order (a pair is skipped once both ends are linked), so the order DAWN sends them
+         in moves nothing. */
+      const similar: [number, number][] = [];
       for (const s of data.similar) {
          const a = this.index.get(s.a);
          const b = this.index.get(s.b);
-         if (a === undefined || b === undefined || a === b) continue;
+         if (a !== undefined && b !== undefined && a !== b) similar.push([a, b]);
+      }
+      similar.sort((p, q) => byId(p[0], q[0]) || byId(p[1], q[1]));
+      for (const [a, b] of similar) {
          if (linked[a] && linked[b]) continue;
          link(a, b, LinkKind.Similar);
       }
@@ -256,26 +281,65 @@ export class MemoryGraph {
       }
       const factTotal = (e: number): number => Math.max(factsOf.get(e) ?? 0, statedFacts[e] ?? 0);
       const shellOf = (e: number): number =>
-         e === selfNode
-            ? SELF_CLOUD_R
-            : Math.min(
-                 FACT_SHELL_CAP,
-                 FACT_SHELL_MIN + FACT_SHELL_SPAN * Math.sqrt(factTotal(e) / FACT_SHELL_REF)
-              );
+         Math.min(
+            FACT_SHELL_CAP,
+            FACT_SHELL_MIN + FACT_SHELL_SPAN * Math.sqrt(factTotal(e) / FACT_SHELL_REF)
+         );
+      this.outer = new Float32Array(entityCount);
+      this.free = new Uint8Array(entityCount);
+      const moving: number[] = [];
       for (let i = 0; i < entityCount; i++) {
          this.weight[i] = Math.min(ENTITY_WEIGHT_CAP, 1 + 0.5 * Math.sqrt(factTotal(i)));
          if (i === selfNode) continue; // the center
+         moving.push(i);
+         /* Beyond the user's densest facts, close enough that its own facts stay inside the
+            graph's sphere (the gauge orbits pass just outside it). */
+         this.outer[i] = 1 - shellOf(i);
+         const was = start?.get(ids[i]);
+         if (was) {
+            /* Where it was, moved in only if it no longer fits (more facts need more room inside
+               the sphere; past rounding, which would move what hasn't changed). */
+            const r = Math.hypot(was[0], was[1], was[2]) || 1;
+            const fit = r > this.outer[i] + 1e-6 ? this.outer[i] / r : 1;
+            for (let k = 0; k < 3; k++) this.pos[i * 3 + k] = was[k] * fit;
+            continue;
+         }
+         this.free[i] = 1;
          const h = hashRandom(ids[i]);
-         /* Far enough out to clear the user's facts, close enough that its own facts stay inside
-            the graph's sphere (the gauge orbits pass just outside it). */
-         const r = ENTITY_R_MIN + Math.sqrt(h()) * (1 - shellOf(i) - ENTITY_R_MIN);
+         const r = ENTITY_R_MIN + Math.sqrt(h()) * (this.outer[i] - ENTITY_R_MIN);
          this.place(i, h, r, r);
       }
-      for (let i = entityCount; i < n; i++) {
-         if (this.kind[i] !== NodeKind.Fact) continue;
-         const e = this.entityOf[i];
-         if (e >= 0) this.placeNear(i, e, hashRandom(ids[i]), shellOf(e));
+      this.moving = Int32Array.from(moving.sort(byId));
+      /* The relaxation's springs: relations between entities other than the user's, and a chain
+         through each conversation's entities other than the user's, in id order. Sorted, so the
+         order DAWN sends them in moves nothing. */
+      const springs: [number, number, number][] = [];
+      const spring = (a: number, b: number, w: number): void => {
+         if (a === selfNode || b === selfNode || a === b) return;
+         springs.push(byId(a, b) < 0 ? [a, b, w] : [b, a, w]);
+      };
+      for (let l = 0; l < la.length; l++)
+         if (lk[l] === LinkKind.Relation && la[l] < entityCount && lb[l] < entityCount)
+            spring(la[l], lb[l], 1);
+      for (const ents of convEntities.values()) {
+         const chain = ents.filter((e) => e !== selfNode).sort(byId);
+         for (let k = 1; k < chain.length; k++) spring(chain[k - 1], chain[k], CONVERSATION_SPRING);
       }
+      springs.sort((p, q) => byId(p[0], q[0]) || byId(p[1], q[1]) || p[2] - q[2]);
+      this.springs = Float32Array.from(springs.flat());
+      /* Each conversation's main entity other than the user's, which the user's facts from it lean
+         toward. */
+      const convMain = new Map<number, number>();
+      for (const [conv, ents] of convEntities) {
+         const weights = convWeight.get(conv);
+         const main = ents
+            .filter((e) => e !== selfNode)
+            .sort(
+               (a, b) => (weights?.get(b) ?? 0) - (weights?.get(a) ?? 0) || idNum(a) - idNum(b)
+            )[0];
+         if (main !== undefined) convMain.set(conv, main);
+      }
+
       /* What each entity-less fact is linked to by conversation, the user's own entity only when
          there's nothing else: it sits at the center, and the user is in most conversations. */
       const convTargets = new Map<number, number[]>();
@@ -286,58 +350,93 @@ export class MemoryGraph {
          const others = all.filter((t) => t !== selfNode);
          return others.length ? others : all;
       };
-      /* A summary beside its main entity; with none, or only the user's (which would gather them
-         all at the center again), somewhere in the band. */
-      for (let i = entityCount; i < n; i++) {
-         if (this.kind[i] !== NodeKind.Summary) continue;
-         const h = hashRandom(ids[i]);
-         const main = mainOf.get(i);
-         if (main !== undefined && main !== selfNode) this.placeBeside(i, main, h);
-         else this.place(i, h, SUMMARY_BAND[0], SUMMARY_BAND[1]);
-      }
-      /* Entity-less facts beside something already placed that they're linked to. One linked only
-         to other entity-less facts takes a place of its own, and they gather beside it. In id
-         order, so the order DAWN sends memories in moves nothing. */
-      const placed = new Uint8Array(n).fill(1);
-      for (let i = entityCount; i < n; i++) {
-         if (this.kind[i] === NodeKind.Fact && this.entityOf[i] < 0) placed[i] = 0;
-      }
       const orphans: number[] = [];
-      for (let i = entityCount; i < n; i++) if (!placed[i]) orphans.push(i);
-      for (const i of orphans.sort(byId)) {
-         const h = hashRandom(ids[i]);
-         /* Beside its first placed target (its conversation's main entity first, the user's only
-            if nothing else); with none placed, the placed node linked to it that comes first by
-            id. */
-         const anchor =
-            besideOf(i).find((t) => placed[t]) ?? this.firstPlacedLinkOf(i, placed, byId);
-         if (anchor >= 0 && radiusOf(this.pos, anchor) <= 1 - ORPHAN_SHELL) {
-            this.placeNear(i, anchor, h, ORPHAN_SHELL);
-         } else {
-            this.place(i, h, ENTITY_R_MIN, 1 - ORPHAN_SHELL);
-         }
-         placed[i] = 1;
-      }
-
-      /* Each summary's and entity-less fact's one link at rest: a summary's to its main entity, an
-         entity-less fact's to its nearest target (the user's own entity only when there's no
-         other). Two entity-less facts linked both ways share one resting line. */
+      for (let i = entityCount; i < n; i++)
+         if (this.kind[i] === NodeKind.Fact && this.entityOf[i] < 0) orphans.push(i);
+      orphans.sort(byId);
       this.restLink = new Uint8Array(la.length);
-      const nearest = new Map<number, { l: number; d: number }>();
-      for (let l = 0; l < la.length; l++) {
-         if (lk[l] !== LinkKind.Conversation) continue;
-         const main = mainOf.get(la[l]);
-         if (main !== undefined ? lb[l] !== main : !besideOf(la[l]).includes(lb[l])) continue;
-         const d = distance(this.pos, la[l], lb[l]);
-         const best = nearest.get(la[l]);
-         if (!best || d < best.d) nearest.set(la[l], { l, d });
-      }
-      for (const [a, { l }] of nearest) {
-         /* A pair resting on each other share one line: the lower id's. */
-         const back = nearest.get(lb[l]);
-         if (back && lb[back.l] === a && byId(lb[l], a) < 0) continue;
-         this.restLink[l] = 1;
-      }
+
+      /* Everything placed relative to the entities, again whenever they move. */
+      this.placeAround = (): void => {
+         for (let i = entityCount; i < n; i++) {
+            if (this.kind[i] !== NodeKind.Fact) continue;
+            const e = this.entityOf[i];
+            if (e === selfNode) this.placeSelfFact(i, convMain.get(convOf.get(i) ?? 0));
+            else if (e >= 0) this.placeNear(i, e, hashRandom(ids[i]), shellOf(e));
+         }
+         /* A summary beside its main entity; with none, or only the user's (which would gather
+            them all at the center again), somewhere in the band. */
+         for (let i = entityCount; i < n; i++) {
+            if (this.kind[i] !== NodeKind.Summary) continue;
+            const h = hashRandom(ids[i]);
+            const main = mainOf.get(i);
+            if (main !== undefined && main !== selfNode) this.placeBeside(i, main, h);
+            else this.place(i, h, SUMMARY_BAND[0], SUMMARY_BAND[1]);
+         }
+         /* Entity-less facts beside something already placed that they're linked to. One linked
+            only to other entity-less facts takes a place of its own, and they gather beside it.
+            In id order, so the order DAWN sends memories in moves nothing. */
+         const placed = new Uint8Array(n).fill(1);
+         for (const i of orphans) placed[i] = 0;
+         for (const i of orphans) {
+            const h = hashRandom(ids[i]);
+            /* Beside its first placed target (its conversation's main entity first, the user's
+               only if nothing else); with none placed, the placed node linked to it that comes
+               first by id. */
+            const anchor =
+               besideOf(i).find((t) => placed[t]) ?? this.firstPlacedLinkOf(i, placed, byId);
+            if (anchor >= 0 && radiusOf(this.pos, anchor) <= 1 - ORPHAN_SHELL) {
+               this.placeNear(i, anchor, h, ORPHAN_SHELL);
+            } else {
+               this.place(i, h, ENTITY_R_MIN, 1 - ORPHAN_SHELL);
+            }
+            placed[i] = 1;
+         }
+
+         /* Each summary's and entity-less fact's one link at rest: a summary's to its main entity,
+            an entity-less fact's to its nearest target (the user's own entity only when there's no
+            other). Two entity-less facts linked both ways share one resting line. */
+         this.restLink.fill(0);
+         const nearest = new Map<number, { l: number; d: number }>();
+         for (let l = 0; l < la.length; l++) {
+            if (lk[l] !== LinkKind.Conversation) continue;
+            const main = mainOf.get(la[l]);
+            if (main !== undefined ? lb[l] !== main : !besideOf(la[l]).includes(lb[l])) continue;
+            const d = distance(this.pos, la[l], lb[l]);
+            const best = nearest.get(la[l]);
+            if (!best || d < best.d) nearest.set(la[l], { l, d });
+         }
+         for (const [a, { l }] of nearest) {
+            /* A pair resting on each other share one line: the lower id's. */
+            const back = nearest.get(lb[l]);
+            if (back && lb[back.l] === a && byId(lb[l], a) < 0) continue;
+            this.restLink[l] = 1;
+         }
+      };
+      this.placeAround();
+   }
+
+   /* Whether any entity still needs relaxing (a first read, or a re-read with new entities). */
+   get needsRelax(): boolean {
+      return this.free.includes(1);
+   }
+
+   /* What the relaxation of the entities needs (memory-layout.ts): copies, for a worker. */
+   relaxInput(): RelaxInput {
+      return {
+         pos: this.pos.slice(0, this.entityCount * 3),
+         order: this.moving.slice(),
+         free: this.free.slice(),
+         springs: this.springs.slice(),
+         inner: ENTITY_R_MIN,
+         outer: this.outer.slice()
+      };
+   }
+
+   /* The relaxed entities' positions (relax's result): everything else follows them. */
+   setEntityPositions(entityPos: Float32Array): void {
+      this.pos.set(entityPos.subarray(0, this.entityCount * 3));
+      this.placeAround();
    }
 
    /* The node for an item id, or -1. */
@@ -388,6 +487,31 @@ export class MemoryGraph {
       this.placeNear(i, main, h, SUMMARY_NEAR);
       const r = radiusOf(this.pos, i);
       if (r > 0.95) for (let k = 0; k < 3; k++) this.pos[i * 3 + k] *= 0.95 / r;
+   }
+
+   /* One of the user's own facts: denser near the center and thinning outward, leaning toward
+      its conversation's main entity (`toward`, if any), with a hashed spread. */
+   private placeSelfFact(i: number, toward: number | undefined): void {
+      const h = hashRandom(this.ids[i]);
+      let [x, y, z] = unitVector(h);
+      const d = SELF_FACT_NEAR + (SELF_FACT_FAR - SELF_FACT_NEAR) * Math.pow(h(), SELF_FACT_TAPER);
+      if (toward !== undefined) {
+         /* The lean grows with the square of the distance: none beside the user, so the core
+            around them stays round however many of their facts are about one thing (a straight
+            line still pulls it a quarter of its radius off center); full at the cloud's edge. */
+         const t = (d - SELF_FACT_NEAR) / (SELF_FACT_FAR - SELF_FACT_NEAR);
+         const k = (t * t) / (radiusOf(this.pos, toward) || 1);
+         x = this.pos[toward * 3] * k + SELF_FACT_LEAN * x;
+         y = this.pos[toward * 3 + 1] * k + SELF_FACT_LEAN * y;
+         z = this.pos[toward * 3 + 2] * k + SELF_FACT_LEAN * z;
+         const len = Math.hypot(x, y, z) || 1;
+         x /= len;
+         y /= len;
+         z /= len;
+      }
+      this.pos[i * 3] = x * d;
+      this.pos[i * 3 + 1] = y * d;
+      this.pos[i * 3 + 2] = z * d;
    }
 
    /* A node within `shell` of another, filling the volume (denser toward the middle). */

@@ -55,14 +55,17 @@ const GAUGE_R = 172;
 const EQ_R = 194;
 const EQ_BANDS = 72;
 const EQ_BLOCKS = 6;
-const BAND_ALPHA = new THREE.Vector3(0.22, 0.45, 0.8); // the graph's depth bands, back to front
+/* The graph's depth levels, back to front: what's behind dims; nothing is brighter for being in
+   front (a bright near side reads as dots coming at you). */
+const BAND_ALPHA = new THREE.Vector3(0.22, 0.45, 0.45);
 const GRID_ALPHA = new THREE.Vector3(0.022, 0.05, 0.12); // the field grid, face-on to edge-on
 const RING_ARCS = 96; // a full circle drawn as this many arcs
 const MAX_LINKS = 40_000;
 /* A memory the conversation carries, at rest: about half of recall's brightness once the core's
    intensity (about 0.55 at rest) scales it, and no glow. */
 const CARRIED_ALPHA = 0.8;
-const CARRIED_LINK_ALPHA = 0.3;
+const CARRIED_LINK_ALPHA = 0.25;
+const EASE_S = 0.6; // seconds the graph takes to glide to its settled layout
 /* A summary at rest: a small dim point. */
 const SUMMARY_REST_SIZE = 0.9;
 const SUMMARY_REST_ALPHA = 0.45;
@@ -116,6 +119,11 @@ export class MemoryReactor implements ReactorCore {
    private baseAlpha = new Float32Array(0);
    private nodeLinks: Int32Array[] = []; // links touching each node
    private linkAlpha = new Float32Array(0); // a quiet link's own alpha (before depth and intensity)
+   /* Where each memory is drawn: the graph's places, or on the way to them after the layout
+      settled (relaid). */
+   private at = new Float32Array(0);
+   private easeFrom: Float32Array | null = null;
+   private easeT = 0;
    private linkWidth = new Float32Array(0);
    /* The links restyled hot this frame (each once), to go quiet next frame. */
    private linkHot = new Uint8Array(0);
@@ -183,6 +191,7 @@ export class MemoryReactor implements ReactorCore {
    /* The graph to draw (null: none, until the next one). */
    setGraph(g: MemoryGraph | null): void {
       this.graph = g;
+      this.easeFrom = null;
       if (!g) {
          this.nodes.commitLayout(0);
          this.links.commit(0);
@@ -190,6 +199,16 @@ export class MemoryReactor implements ReactorCore {
       }
       this.model.setGraph(g);
       this.layoutGraph(g);
+   }
+
+   /* The graph's places changed (its layout settled): glide there from where things are drawn. */
+   relaid(): void {
+      const g = this.graph;
+      if (!g) return;
+      this.restyleQuiet(); // the resting lines moved with it
+      this.easeFrom = this.at.slice();
+      this.easeT = 0;
+      if (this.reduced) this.stepEase(1);
    }
    setRecall(items: readonly RecallItem[], memoryTokens?: number): void {
       this.model.setRecall(items, memoryTokens);
@@ -254,6 +273,7 @@ export class MemoryReactor implements ReactorCore {
 
    frame(f: CoreFrame): void {
       const { dt, mt, bootGain, lightGain } = f;
+      if (this.easeFrom) this.stepEase(dt);
       const unit = (this.root.userData.unit as number | undefined) ?? 0.009;
       /* y flipped: the design's maths is a canvas's, y pointing down. */
       const sc = unit * (0.72 + 0.28 * bootGain);
@@ -506,10 +526,9 @@ export class MemoryReactor implements ReactorCore {
       const n = Math.min(g.count, MAX_NODES);
       this.baseSize = new Float32Array(n);
       this.baseAlpha = new Float32Array(n);
+      this.at = g.pos.slice();
+      this.nodes.pos.set(this.at.subarray(0, n * 3));
       for (let i = 0; i < n; i++) {
-         this.nodes.pos[i * 3] = g.pos[i * 3];
-         this.nodes.pos[i * 3 + 1] = g.pos[i * 3 + 1];
-         this.nodes.pos[i * 3 + 2] = g.pos[i * 3 + 2];
          const k = g.kind[i];
          this.baseSize[i] = k === NodeKind.Entity ? g.weight[i] : k === NodeKind.Fact ? 0.75 : 2.5;
          this.baseAlpha[i] = k === NodeKind.Entity ? 1 : k === NodeKind.Fact ? 0.75 : 0.6;
@@ -530,20 +549,24 @@ export class MemoryReactor implements ReactorCore {
          touching[a].push(l);
          touching[b].push(l);
          const k = g.linkKind[l];
+         /* Quiet at rest, so the structure reads: the user's own relations (spokes from the
+            center to most of the graph) quietest of all. */
          this.linkAlpha[l] =
             k === LinkKind.Relation
-               ? 0.3
+               ? a === g.selfNode || b === g.selfNode
+                  ? 0.08
+                  : 0.24
                : k === LinkKind.Tether
-                 ? 0.15
+                 ? 0.045
                  : k === LinkKind.Conversation
                    ? 0.22
-                   : 0.12;
+                   : 0.07;
          this.linkWidth[l] = k === LinkKind.Relation ? 0.8 : k === LinkKind.Conversation ? 1 : 0.6;
          this.links.set(
             l,
-            g.pos,
+            this.at,
             a * 3,
-            g.pos,
+            this.at,
             b * 3,
             0,
             this.frameTeal,
@@ -558,6 +581,31 @@ export class MemoryReactor implements ReactorCore {
       this.linkHot = new Uint8Array(links);
       this.hotLinks = new Int32Array(links);
       this.hotLinkCount = 0;
+   }
+
+   /* Part of the glide to the graph's settled places (0.6 s, eased), uploading only positions. */
+   private stepEase(dt: number): void {
+      const g = this.graph;
+      const from = this.easeFrom;
+      if (!g || !from) return;
+      this.easeT = Math.min(1, this.easeT + dt / EASE_S);
+      const t = this.easeT;
+      const k = t * t * (3 - 2 * t);
+      for (let i = 0; i < this.at.length; i++) this.at[i] = from[i] + (g.pos[i] - from[i]) * k;
+      const n = Math.min(g.count, MAX_NODES);
+      this.nodes.pos.set(this.at.subarray(0, n * 3));
+      for (let l = 0; l < this.links.count; l++) {
+         const a = g.linkA[l] * 3;
+         const b = g.linkB[l] * 3;
+         if (a >= n * 3 || b >= n * 3) continue; // past the drawn nodes
+         for (let c = 0; c < 3; c++) {
+            this.links.a[l * 3 + c] = this.at[a + c];
+            this.links.b[l * 3 + c] = this.at[b + c];
+         }
+      }
+      this.nodes.commitPositions();
+      this.links.commitEnds();
+      if (t >= 1) this.easeFrom = null;
    }
 
    private kindColor(k: number): Rgb {
@@ -617,11 +665,11 @@ export class MemoryReactor implements ReactorCore {
    }
 
    /* A point of the graph on screen (design px), through this frame's rotation and perspective. */
-   private project(g: MemoryGraph, i: number, R: number): number[] {
+   private project(i: number, R: number): number[] {
       const e = this.rot.elements;
-      const x = g.pos[i * 3];
-      const y = g.pos[i * 3 + 1];
-      const z = g.pos[i * 3 + 2];
+      const x = this.at[i * 3];
+      const y = this.at[i * 3 + 1];
+      const z = this.at[i * 3 + 2];
       const qx = e[0] * x + e[3] * y + e[6] * z;
       const qy = e[1] * x + e[4] * y + e[7] * z;
       const qz = e[2] * x + e[5] * y + e[8] * z;
@@ -676,7 +724,7 @@ export class MemoryReactor implements ReactorCore {
             the bright center. */
          const fromFacts = i === g.selfNode || k !== NodeKind.Entity ? 0 : m.lift[i] * 0.6;
          const glowAmt = Math.max(lit, cite, heat, fromFacts);
-         const sp = this.project(g, i, R);
+         const sp = this.project(i, R);
          const sx = sp[0];
          const sy = sp[1];
          let size: number;
@@ -799,10 +847,10 @@ export class MemoryReactor implements ReactorCore {
          this.links.style(l, 1 + on * 0.6, c, (0.2 + on * 0.65) * light, Own.Full);
          /* A signal dot runs along it. */
          const f = (mt * 0.9 + l * 0.37) % 1;
-         const pa = this.project(g, a, R);
+         const pa = this.project(a, R);
          const ax = pa[0];
          const ay = pa[1];
-         const pb = this.project(g, b, R);
+         const pb = this.project(b, R);
          this.glows.add(
             ax + (pb[0] - ax) * f,
             ay + (pb[1] - ay) * f,
@@ -838,7 +886,7 @@ export class MemoryReactor implements ReactorCore {
          let tx = 0;
          let ty = 0;
          if (g && inc.target >= 0) {
-            const p = this.project(g, inc.target, R);
+            const p = this.project(inc.target, R);
             tx = p[0];
             ty = p[1];
          }

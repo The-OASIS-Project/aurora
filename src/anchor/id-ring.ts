@@ -151,7 +151,13 @@ export class IdRing {
       this.swapT += dt;
       if (this.swapT < SWAP_EVERY || !(this.recent.length + this.seeds.length)) return;
       this.swapT = 0;
-      const s = Math.floor(this.rng() * SLOTS);
+      /* An empty idle slot first (one a recall or a learned id cleared), else any. */
+      const empty: number[] = [];
+      for (let o = 0; o < SLOTS; o++)
+         if (this.kind[o] === SlotKind.Idle && this.label[o] === "") empty.push(o);
+      const s = empty.length
+         ? empty[Math.floor(this.rng() * empty.length)]
+         : Math.floor(this.rng() * SLOTS);
       if (this.kind[s] !== SlotKind.Idle) return;
       /* A label no other slot shows; with every one shown, the slot stays as it is. */
       const shown = new Set(this.label.filter((_, o) => o !== s));

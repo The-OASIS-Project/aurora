@@ -1,7 +1,10 @@
 /* A generated memory graph shaped like a real DAWN store, for tests and development only (the
    reactor draws DAWN's own graph from get_memory_graph). A real store is hub-shaped: the user's
    own entity holds most of the facts, most other entities hold none or a few, the facts the
-   `remember` tool stores have no entity, and some memories predate conversation tracking.
+   `remember` tool stores have no entity, and some memories predate conversation tracking. Real
+   memories cluster (work, family, a project), so each entity other than the user's belongs to a
+   topic, and most relations and conversations stay inside one: random links would look like a
+   tangle no layout could organize.
    The defaults follow one real store's counts. Like DAWN, it adds a meaning link only for a node
    nothing else links.
 
@@ -56,18 +59,28 @@ export function scaledShape(entities: number, seed = "aurora"): StandInShape {
 export function standInGraphData(shape: StandInShape = REAL_SHAPE): MemoryGraphData {
    const rnd = hashRandom(shape.seed);
    let factId = 1000;
-   const conv = (): number | undefined =>
-      rnd() < shape.untrackedShare ? undefined : 1 + Math.floor(rnd() * shape.conversations);
+   /* Topics, and each topic's own conversations (-1: any topic). */
+   const topics = Math.max(4, Math.round(shape.entities / 30));
+   const topicOf = (i: number): number =>
+      i === 0 ? -1 : Math.floor(hashRandom(`topic:${i}`)() * topics);
+   const perTopic = Math.max(1, Math.floor(shape.conversations / topics));
+   const conv = (topic: number): number | undefined => {
+      if (rnd() < shape.untrackedShare) return undefined;
+      const t = topic < 0 ? Math.floor(rnd() * topics) : topic;
+      return 1 + t * perTopic + Math.floor(rnd() * perTopic);
+   };
+   const members: number[][] = Array.from({ length: topics }, () => []);
+   for (let i = 1; i < shape.entities; i++) members[topicOf(i)].push(i);
 
    const facts: { id: string; conversationId?: number }[] = [];
-   const newFact = (): string => {
+   const newFact = (topic: number): string => {
       const id = `fact:${factId++}`;
-      facts.push({ id, conversationId: conv() });
+      facts.push({ id, conversationId: conv(topic) });
       return id;
    };
    const entities: { id: string; self?: boolean; factCount: number; factIds: string[] }[] = [];
    const selfIds: string[] = [];
-   for (let i = 0; i < shape.selfFacts; i++) selfIds.push(newFact());
+   for (let i = 0; i < shape.selfFacts; i++) selfIds.push(newFact(-1));
    entities.push({ id: "entity:1", self: true, factCount: shape.selfFacts, factIds: selfIds });
 
    /* Other entities: a share hold nothing; the rest share the facts on a long tail. */
@@ -79,12 +92,12 @@ export function standInGraphData(shape: StandInShape = REAL_SHAPE): MemoryGraphD
    if (holders.length) {
       for (let f = 0; f < shape.otherFacts; f++) {
          const pick = holders[Math.floor(Math.pow(rnd(), 2.2) * holders.length)];
-         entities[pick].factIds.push(newFact());
+         entities[pick].factIds.push(newFact(topicOf(pick)));
          entities[pick].factCount++;
       }
    }
    /* Entity-less facts (the `remember` tool's) come with no conversation more often. */
-   for (let i = 0; i < shape.orphanFacts; i++) newFact();
+   for (let i = 0; i < shape.orphanFacts; i++) newFact(-1);
    const orphanStart = facts.length - shape.orphanFacts;
 
    const relations: {
@@ -95,9 +108,13 @@ export function standInGraphData(shape: StandInShape = REAL_SHAPE): MemoryGraphD
       conversationId?: number;
    }[] = [];
    for (let i = 0; i < shape.relations; i++) {
-      /* Most relations involve the user. */
+      /* Most relations involve the user; most others stay inside the topic. */
       const a = rnd() < 0.55 ? 0 : 1 + Math.floor(rnd() * (shape.entities - 1));
-      const b = 1 + Math.floor(rnd() * (shape.entities - 1));
+      const mates = a === 0 ? [] : members[topicOf(a)];
+      const b =
+         mates.length > 1 && rnd() < 0.85
+            ? mates[Math.floor(rnd() * mates.length)]
+            : 1 + Math.floor(rnd() * (shape.entities - 1));
       if (a === b) continue;
       const owner = entities[a];
       relations.push({
@@ -107,12 +124,12 @@ export function standInGraphData(shape: StandInShape = REAL_SHAPE): MemoryGraphD
          factId: owner.factIds.length
             ? owner.factIds[Math.floor(rnd() * owner.factIds.length)]
             : undefined,
-         conversationId: conv()
+         conversationId: conv(topicOf(a === 0 ? b : a))
       });
    }
    const summaries: { id: string; conversationId?: number }[] = [];
    for (let i = 0; i < shape.summaries; i++) {
-      summaries.push({ id: `summary:${100 + i}`, conversationId: conv() });
+      summaries.push({ id: `summary:${100 + i}`, conversationId: conv(-1) });
    }
    for (let i = orphanStart; i < facts.length; i++) {
       if (rnd() < 0.5) facts[i].conversationId = undefined;

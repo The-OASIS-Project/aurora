@@ -19,6 +19,7 @@ import type { CoreState, ReactorCore } from "./reactor-core.ts";
 import { ClassicCore } from "./classic-core.ts";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { MemoryGraph, type MemoryGraphData } from "./memory-graph.ts";
+import { RELAX, type LayoutJob, type LayoutResult } from "./memory-layout.ts";
 import type { LearnedItem, RecallItem } from "./memory-core.ts";
 import { hexToRgb, luminanceCap } from "./core-palette.ts";
 
@@ -118,6 +119,13 @@ export class Anchor implements Reactor {
    private readonly classic: ReactorCore;
    private memory: MemoryReactor | null = null; // made on first use
    private memoryGraph: MemoryGraph | null = null;
+   /* The memory graph's layout is relaxed in a worker (memory-layout.ts), made on first use; each
+      job is numbered so a result for a graph since replaced is dropped. The entities' settled
+      places, by id, are where a re-read starts them. */
+   private layoutWorker: Worker | null = null;
+   private layoutSeq = 0;
+   private layoutPosted = 0; // the last job sent to the worker
+   private settled = new Map<string, Float32Array>();
    private style: ReactorStyle = "classic";
    private state: ReactorState = "idle";
    private levels: Float32Array | null = null;
@@ -470,8 +478,63 @@ export class Anchor implements Reactor {
    }
 
    setMemoryGraph(data: MemoryGraphData | null): void {
-      this.memoryGraph = data ? new MemoryGraph(data) : null;
-      this.memory?.setGraph(this.memoryGraph);
+      const g = data ? new MemoryGraph(data, this.settled) : null;
+      this.memoryGraph = g;
+      this.memory?.setGraph(g);
+      const seq = ++this.layoutSeq;
+      if (!g) this.settled.clear();
+      else if (!g.needsRelax) this.keepPlaces(g);
+      else this.relaxLayout(g, seq);
+   }
+
+   /* Relax g's entities off the main thread; until it answers, the graph shows where they start.
+      With no worker (it couldn't start), that start stays. */
+   private relaxLayout(g: MemoryGraph, seq: number): void {
+      try {
+         if (!this.layoutWorker) {
+            const w = new Worker(new URL("./memory-layout.worker.ts", import.meta.url), {
+               type: "module"
+            });
+            /* It failed to load or to run: the graph keeps where it started. Say so once. */
+            let told = false;
+            w.onerror = (e: Event): void => {
+               w.onmessage = null;
+               const why = e instanceof ErrorEvent ? e.message : "it couldn't load";
+               if (!told) console.warn("[memory core] layout worker failed:", why);
+               told = true;
+            };
+            this.layoutWorker = w;
+         }
+      } catch (e) {
+         console.warn("[memory core] layout worker couldn't start:", e);
+         return;
+      }
+      this.layoutWorker.onmessage = (e: MessageEvent<LayoutResult>): void => {
+         /* The last job sent has answered: let go of g (until the next job). */
+         if (e.data.seq === this.layoutPosted && this.layoutWorker)
+            this.layoutWorker.onmessage = null;
+         if (e.data.seq !== this.layoutSeq || this.memoryGraph !== g) return; // replaced since
+         g.setEntityPositions(e.data.pos);
+         this.keepPlaces(g);
+         this.memory?.relaid();
+      };
+      const input = g.relaxInput();
+      const job: LayoutJob = { seq, input, options: RELAX };
+      this.layoutPosted = seq;
+      this.layoutWorker.postMessage(job, [
+         input.pos.buffer,
+         input.order.buffer,
+         input.free.buffer,
+         input.springs.buffer,
+         input.outer.buffer
+      ]);
+   }
+
+   /* Where g's entities are now, for the next read to start from. */
+   private keepPlaces(g: MemoryGraph): void {
+      this.settled = new Map();
+      for (let i = 0; i < g.entityCount; i++)
+         this.settled.set(g.ids[i], g.pos.slice(i * 3, i * 3 + 3));
    }
 
    /* Set the reactor's conversation state (idle/listening/thinking/speaking/
@@ -631,6 +694,7 @@ export class Anchor implements Reactor {
       this.liveListener = null;
       this.classic.dispose();
       this.memory?.dispose();
+      this.layoutWorker?.terminate();
       this.nebula.geometry.dispose();
       (this.nebula.material as THREE.Material).dispose();
       for (const s of this.clouds.children) {
