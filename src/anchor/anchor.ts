@@ -19,7 +19,7 @@ import type { CoreState, ReactorCore } from "./reactor-core.ts";
 import { ClassicCore } from "./classic-core.ts";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { MemoryGraph, type MemoryGraphData } from "./memory-graph.ts";
-import { RELAX, type LayoutJob, type LayoutResult } from "./memory-layout.ts";
+import { LayoutDrift, RELAX, type LayoutJob, type LayoutResult } from "./memory-layout.ts";
 import type { LearnedItem, RecallItem } from "./memory-core.ts";
 import { hexToRgb, luminanceCap } from "./core-palette.ts";
 
@@ -126,6 +126,7 @@ export class Anchor implements Reactor {
    private layoutSeq = 0;
    private layoutPosted = 0; // the last job sent to the worker
    private settled = new Map<string, Float32Array>();
+   private readonly drift = new LayoutDrift();
    private style: ReactorStyle = "classic";
    private state: ReactorState = "idle";
    private levels: Float32Array | null = null;
@@ -482,14 +483,20 @@ export class Anchor implements Reactor {
       this.memoryGraph = g;
       this.memory?.setGraph(g);
       const seq = ++this.layoutSeq;
-      if (!g) this.settled.clear();
-      else if (!g.needsRelax) this.keepPlaces(g);
-      else this.relaxLayout(g, seq);
+      if (!g) {
+         this.settled.clear();
+         return;
+      }
+      /* Enough new entities since the last full relaxation: re-tighten them all this time. */
+      const full = this.drift.note(this.settled.size === 0, g.newEntities, g.entityCount);
+      if (full) g.freeAll();
+      if (!g.needsRelax) this.keepPlaces(g);
+      else this.relaxLayout(g, seq, full);
    }
 
    /* Relax g's entities off the main thread; until it answers, the graph shows where they start.
       With no worker (it couldn't start), that start stays. */
-   private relaxLayout(g: MemoryGraph, seq: number): void {
+   private relaxLayout(g: MemoryGraph, seq: number, full: boolean): void {
       try {
          if (!this.layoutWorker) {
             const w = new Worker(new URL("./memory-layout.worker.ts", import.meta.url), {
@@ -516,6 +523,7 @@ export class Anchor implements Reactor {
          if (e.data.seq !== this.layoutSeq || this.memoryGraph !== g) return; // replaced since
          g.setEntityPositions(e.data.pos);
          this.keepPlaces(g);
+         if (full) this.drift.tightened();
          this.memory?.relaid();
       };
       const input = g.relaxInput();

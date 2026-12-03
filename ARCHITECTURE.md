@@ -91,7 +91,8 @@ gauge, and the ids it touched on a ring. It is offered only while DAWN sends a g
 the reactor dim enough behind the raised conversation panel for its text to stay readable. The
 graph's layout (`memory-graph.ts`) relaxes its entities so related ones sit together; the
 relaxation (`memory-layout.ts`) runs in a worker the anchor owns, and a re-read relaxes only new
-entities, so what's there doesn't move.
+entities, so what's there doesn't move; once the new ones reach a tenth of the graph (at least 25), the next
+re-read relaxes them all from where they are, so the groups don't slowly loosen.
 
 The anchor is a full-screen canvas that also holds the drifting particle nebula, so
 there is no compositing seam between the background and the reactor. (The bloom pass

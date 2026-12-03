@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LinkKind, MemoryGraph, NodeKind, type MemoryGraphData } from "./memory-graph.ts";
-import { RELAX, relax } from "./memory-layout.ts";
+import { LayoutDrift, RELAX, relax } from "./memory-layout.ts";
 import { scaledShape, standInGraphData } from "./graph-standin.ts";
 
 /* The relaxed layout: related entities together, the user's facts thinning outward and leaning
@@ -273,5 +273,78 @@ describe("the relaxed layout", () => {
       );
       /* Nothing new: nothing to relax. */
       expect(new MemoryGraph(data, entityPlaces(g)).needsRelax).toBe(false);
+   });
+});
+
+describe("re-tightening as memory grows", () => {
+   /* The store as it stood when its first `count` entities existed. */
+   const upTo = (count: number): MemoryGraphData => {
+      const keep = new Set(data.entities.slice(0, count).map((e) => e.id));
+      const entities = data.entities.slice(0, count);
+      const facts = new Set(entities.flatMap((e) => e.factIds));
+      return {
+         entities,
+         facts: data.facts.filter((f) => facts.has(f.id)),
+         relations: data.relations.filter((r) => keep.has(r.a) && keep.has(r.b)),
+         summaries: [],
+         similar: []
+      };
+   };
+   const meanRelation = (h: MemoryGraph): number => {
+      let sum = 0;
+      let n = 0;
+      for (let l = 0; l < h.linkA.length; l++) {
+         const a = h.linkA[l];
+         const b = h.linkB[l];
+         if (h.linkKind[l] !== LinkKind.Relation || a === h.selfNode || b === h.selfNode) continue;
+         sum += between(h, a, b);
+         n++;
+      }
+      return sum / n;
+   };
+
+   it("asks for a full relaxation once new entities reach a tenth of the graph", () => {
+      const drift = new LayoutDrift();
+      expect(drift.note(true, 500, 500)).toBe(false); // a first read relaxes everything anyway
+      expect(drift.note(false, 20, 520)).toBe(false);
+      expect(drift.note(false, 20, 540)).toBe(false);
+      expect(drift.note(false, 20, 560)).toBe(true); // 60 of 560
+      /* Still due until a full relaxation lands (one superseded by a later read isn't lost). */
+      expect(drift.note(false, 0, 560)).toBe(true);
+      drift.tightened();
+      expect(drift.note(false, 20, 580)).toBe(false); // counted again from there
+      drift.note(false, 40, 620);
+      expect(drift.note(true, 0, 620)).toBe(false); // a fresh read starts the count over
+      expect(drift.note(false, 50, 670)).toBe(false);
+      /* A young store: a tenth is a handful, so it waits for at least 25. */
+      const young = new LayoutDrift();
+      young.note(true, 30, 30);
+      expect(young.note(false, 5, 35)).toBe(false);
+      expect(young.note(false, 15, 50)).toBe(false);
+      expect(young.note(false, 5, 55)).toBe(true); // 25
+      young.tightened();
+      expect(young.note(false, 5, 60)).toBe(false);
+   });
+
+   it("tightens a layout that new entities loosened, keeping its shape", () => {
+      const base = 388;
+      let h = relaxed(upTo(base));
+      for (let count = base + 8; count <= base * 1.2; count += 8)
+         h = relaxed(upTo(count), entityPlaces(h));
+      const loose = meanRelation(h);
+      const again = new MemoryGraph(upTo(h.entityCount), entityPlaces(h)); // the same memories
+      expect(again.newEntities).toBe(0);
+      again.freeAll();
+      again.setEntityPositions(relax(again.relaxInput(), RELAX));
+      const fresh = relaxed(upTo(again.entityCount));
+      expect(loose).toBeGreaterThan(1.3 * meanRelation(fresh)); // it had drifted
+      expect(meanRelation(again)).toBeLessThan(1.05 * meanRelation(fresh)); // and is tight again
+      /* From where it was, so it keeps its shape: most entities move less than from scratch. */
+      const median = (k: MemoryGraph): number => {
+         const d: number[] = [];
+         for (let i = 0; i < h.entityCount; i++) d.push(moved(h, k, i));
+         return d.sort((x, y) => x - y)[d.length >> 1];
+      };
+      expect(median(again)).toBeLessThan(median(fresh));
    });
 });
