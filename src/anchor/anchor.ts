@@ -19,7 +19,7 @@ import type { CoreState, ReactorCore } from "./reactor-core.ts";
 import { ClassicCore } from "./classic-core.ts";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { MemoryGraph, type MemoryGraphData } from "./memory-graph.ts";
-import { RELAX, type LayoutJob, type LayoutResult } from "./memory-layout.ts";
+import { LayoutDrift, RELAX, type LayoutJob, type LayoutResult } from "./memory-layout.ts";
 import type { LearnedItem, RecallItem } from "./memory-core.ts";
 import { hexToRgb, luminanceCap } from "./core-palette.ts";
 
@@ -126,6 +126,7 @@ export class Anchor implements Reactor {
    private layoutSeq = 0;
    private layoutPosted = 0; // the last job sent to the worker
    private settled = new Map<string, Float32Array>();
+   private readonly drift = new LayoutDrift();
    private style: ReactorStyle = "classic";
    private state: ReactorState = "idle";
    private levels: Float32Array | null = null;
@@ -482,8 +483,13 @@ export class Anchor implements Reactor {
       this.memoryGraph = g;
       this.memory?.setGraph(g);
       const seq = ++this.layoutSeq;
-      if (!g) this.settled.clear();
-      else if (!g.needsRelax) this.keepPlaces(g);
+      if (!g) {
+         this.settled.clear();
+         return;
+      }
+      /* Enough new entities since the last full relaxation: re-tighten them all this time. */
+      if (this.drift.note(this.settled.size === 0, g.newEntities, g.entityCount)) g.freeAll();
+      if (!g.needsRelax) this.keepPlaces(g);
       else this.relaxLayout(g, seq);
    }
 

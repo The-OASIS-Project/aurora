@@ -13,9 +13,9 @@
      within its band (beyond the user's densest facts, inside the sphere with room for its own).
 
    Only the entities marked free move; the others still pull and push. A page load relaxes them
-   all; a re-read frees only the new ones, so what's already there never shifts while you watch
-   (a later page load, relaxing everything at once, can arrange the same memories a little
-   differently). The same input gives the same output: the entities go in id order and the
+   all; a re-read frees only the new ones, so what's already there doesn't shift while you watch,
+   until enough new ones have come to re-tighten them all (LayoutDrift). A later page load,
+   relaxing everything at once, can arrange the same memories a little differently. The same input gives the same output: the entities go in id order and the
    samples come from a fixed seed. */
 
 import { hashRandom } from "./memory-graph.ts";
@@ -35,6 +35,34 @@ export interface RelaxOptions {
 }
 
 export const RELAX: RelaxOptions = { iterations: 160, cool: 0.05 };
+
+/* Re-reads relax only new entities, settling them among neighbours that can't move to meet them,
+   so the groups slowly loosen as memory grows (relations 22% longer than a fresh layout's once the
+   store has grown a tenth, 40% at a fifth). Once the new entities since the last full relaxation
+   reach RETIGHTEN of the graph, the next one relaxes them all, from where they are: the layout
+   tightens again and keeps its shape. At a real store's pace (about 12% a month) that's a gentle
+   settle every few weeks on a screen left running; a page load relaxes everything anyway. And at
+   least RETIGHTEN_MIN of them, so a young store (where a tenth is a handful) doesn't move whole
+   on nearly every new memory. */
+const RETIGHTEN = 0.1;
+const RETIGHTEN_MIN = 25;
+
+export class LayoutDrift {
+   private added = 0;
+
+   /* A graph was read: `fresh` when it relaxes every entity anyway (a first read), else how many
+      of its `entities` are new. True when this read should relax them all. */
+   note(fresh: boolean, newEntities: number, entities: number): boolean {
+      if (fresh) {
+         this.added = 0;
+         return false;
+      }
+      this.added += newEntities;
+      if (this.added < Math.max(RETIGHTEN * entities, RETIGHTEN_MIN)) return false;
+      this.added = 0;
+      return true;
+   }
+}
 
 /* A job for the worker (memory-layout.worker.ts) and its answer, numbered so a stale one is
    dropped. */

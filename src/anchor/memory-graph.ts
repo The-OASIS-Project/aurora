@@ -9,7 +9,8 @@
    toward what each fact's conversation was about; other entities in a band around it, each first
    at a place hashed from its id, then relaxed (memory-layout.ts) so related entities sit together;
    facts, summaries and entity-less facts beside what they belong to. A graph read again keeps its
-   entities where they were (`start`) and relaxes only new ones, so what's there never shifts.
+   entities where they were (`start`) and relaxes only new ones, so what's there doesn't shift
+   (until freeAll re-tightens them all).
 
    Positions are in graph units: the graph fills a sphere of radius 1. No pixels and no
    Three.js here; the layers draw from this. */
@@ -107,7 +108,9 @@ export class MemoryGraph {
    /* What the entities' relaxation needs (relaxInput), and placing everything else around them. */
    private readonly springs: Float32Array;
    private readonly moving: Int32Array;
-   private readonly free: Uint8Array; // entities the relaxation may move: those with no place yet
+   private readonly free: Uint8Array; // entities the relaxation may move: new ones, or all (freeAll)
+   /* How many entities are new: no place in `start`, so the relaxation settles them. */
+   readonly newEntities: number;
    private readonly outer: Float32Array;
    private readonly placeAround: () => void;
 
@@ -310,6 +313,7 @@ export class MemoryGraph {
          this.place(i, h, r, r);
       }
       this.moving = Int32Array.from(moving.sort(byId));
+      this.newEntities = this.free.reduce((n, f) => n + f, 0);
       /* The relaxation's springs: relations between entities other than the user's, and a chain
          through each conversation's entities other than the user's, in id order. Sorted, so the
          order DAWN sends them in moves nothing. */
@@ -419,6 +423,12 @@ export class MemoryGraph {
    /* Whether any entity still needs relaxing (a first read, or a re-read with new entities). */
    get needsRelax(): boolean {
       return this.free.includes(1);
+   }
+
+   /* Let every entity move in the next relaxation, from where it is now: the layout re-tightens
+      (groups that new entities loosened pull back together) without losing its shape. */
+   freeAll(): void {
+      for (const e of this.moving) this.free[e] = 1;
    }
 
    /* What the relaxation of the entities needs (memory-layout.ts): copies, for a worker. */
