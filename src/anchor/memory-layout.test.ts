@@ -72,7 +72,7 @@ describe("the relaxed layout", () => {
       expect(density(0.05, 0.2)).toBeGreaterThan(5 * density(0.4, 0.55));
    });
 
-   it("leans each of the user's facts toward its conversation's main entity", () => {
+   it("leans the user's outer facts toward their conversation's main entity", () => {
       /* The main entity other than the user's: most facts and relations there, ties by the lower id. */
       const weight = new Map<number, Map<string, number>>();
       const add = (conv: number | undefined, e: string): void => {
@@ -100,6 +100,7 @@ describe("the relaxed layout", () => {
          if (!main) continue;
          const i = g.nodeOf(f);
          const m = g.nodeOf(main);
+         if (radius(g, i) < 0.45) continue; // nearer the user the lean fades, keeping the core round
          const dot =
             g.pos[i * 3] * g.pos[m * 3] +
             g.pos[i * 3 + 1] * g.pos[m * 3 + 1] +
@@ -107,8 +108,49 @@ describe("the relaxed layout", () => {
          sum += dot / (radius(g, i) * radius(g, m));
          count++;
       }
-      expect(count).toBeGreaterThan(1000);
+      expect(count).toBeGreaterThan(500);
       expect(sum / count).toBeGreaterThanOrEqual(0.8);
+   });
+
+   it("keeps the core round when one entity is what most of the user's facts are about", () => {
+      /* Every conversation the user's facts came from is mostly about one entity. */
+      const self = data.entities[0];
+      const about = data.entities[40];
+      const convOf = new Map(data.facts.map((f) => [f.id, f.conversationId]));
+      const convs = new Set(self.factIds.map((f) => convOf.get(f)).filter((c) => c));
+      const owned: MemoryGraphData = {
+         ...data,
+         relations: [
+            ...data.relations,
+            ...[...convs].map((c, k) => ({
+               id: `relation:${70000 + k}`,
+               a: about.id,
+               b: data.entities[41].id,
+               conversationId: c
+            })),
+            ...[...convs].map((c, k) => ({
+               id: `relation:${80000 + k}`,
+               a: about.id,
+               b: data.entities[42].id,
+               conversationId: c
+            }))
+         ]
+      };
+      const h = relaxed(owned);
+      /* The inner cloud's center of mass stays near the user: no jet toward that entity. */
+      const inner = [0, 0, 0];
+      let n = 0;
+      let rSum = 0;
+      for (const f of self.factIds) {
+         const i = h.nodeOf(f);
+         const r = radius(h, i);
+         if (r >= 0.2) continue;
+         for (let k = 0; k < 3; k++) inner[k] += h.pos[i * 3 + k];
+         rSum += r;
+         n++;
+      }
+      expect(n).toBeGreaterThan(500);
+      expect(Math.hypot(...inner) / n).toBeLessThan(0.1 * (rSum / n)); // a full lean: 0.72
    });
 
    it("keeps the graph's other rules: everything linked, one resting line each, fans of six", () => {

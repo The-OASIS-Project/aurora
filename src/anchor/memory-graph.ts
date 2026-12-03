@@ -54,8 +54,8 @@ export interface GraphTarget {
 
 /* Other entities sit beyond this. The user's own facts thin out from near the center to
    SELF_FACT_FAR (overlapping the entities' band, so there's no empty ring), denser inward
-   (SELF_FACT_TAPER), each leaning toward its conversation's main entity (SELF_FACT_LEAN: how much
-   of a hashed direction mixes in). */
+   (SELF_FACT_TAPER), each leaning toward its conversation's main entity, more the farther out
+   (SELF_FACT_LEAN: how much of a hashed direction mixes in at the edge). */
 const ENTITY_R_MIN = 0.42;
 const SELF_FACT_NEAR = 0.04;
 const SELF_FACT_FAR = 0.6;
@@ -496,10 +496,14 @@ export class MemoryGraph {
       let [x, y, z] = unitVector(h);
       const d = SELF_FACT_NEAR + (SELF_FACT_FAR - SELF_FACT_NEAR) * Math.pow(h(), SELF_FACT_TAPER);
       if (toward !== undefined) {
-         const r = radiusOf(this.pos, toward) || 1;
-         x = this.pos[toward * 3] / r + SELF_FACT_LEAN * x;
-         y = this.pos[toward * 3 + 1] / r + SELF_FACT_LEAN * y;
-         z = this.pos[toward * 3 + 2] / r + SELF_FACT_LEAN * z;
+         /* The lean grows with the square of the distance: none beside the user, so the core
+            around them stays round however many of their facts are about one thing (a straight
+            line still pulls it a quarter of its radius off center); full at the cloud's edge. */
+         const t = (d - SELF_FACT_NEAR) / (SELF_FACT_FAR - SELF_FACT_NEAR);
+         const k = (t * t) / (radiusOf(this.pos, toward) || 1);
+         x = this.pos[toward * 3] * k + SELF_FACT_LEAN * x;
+         y = this.pos[toward * 3 + 1] * k + SELF_FACT_LEAN * y;
+         z = this.pos[toward * 3 + 2] * k + SELF_FACT_LEAN * z;
          const len = Math.hypot(x, y, z) || 1;
          x /= len;
          y /= len;
