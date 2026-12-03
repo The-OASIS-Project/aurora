@@ -157,6 +157,11 @@ export class NodeBatch {
       this.hi = -1;
    }
 
+   /* Upload only the drawn nodes' positions (they moved; nothing else did). */
+   commitPositions(): void {
+      uploadRange(this.fixed, 0, this.count - 1);
+   }
+
    /* Upload only the nodes restyled since the last upload. */
    commitState(): void {
       uploadRange(this.dynamic, this.lo, Math.min(this.hi, this.count - 1));

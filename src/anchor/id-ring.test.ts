@@ -166,3 +166,15 @@ describe("a learned id recalled while it's still gold", () => {
       expect(shown.filter((l) => l === "F·900").length).toBe(1);
    });
 });
+
+describe("a slot a recall or a learned id freed", () => {
+   it("is the next the rest stream fills", () => {
+      const r = new IdRing(hashRandom("freed"));
+      r.seed(Array.from({ length: 50 }, (_, i) => `fact:${i + 1}`));
+      const shown = r.label.indexOf("F·1");
+      r.landNew("fact:1", ((shown + 16) % SLOTS) * ((Math.PI * 2) / SLOTS), 0); // lands elsewhere
+      expect(r.label[shown]).toBe("");
+      r.tick(0.5);
+      expect(r.label[shown]).not.toBe("");
+   });
+});

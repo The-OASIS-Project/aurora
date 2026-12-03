@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { MemoryReactor } from "./memory-reactor.ts";
 import { LinkKind, MemoryGraph, NodeKind } from "./memory-graph.ts";
 import { scaledShape, standInGraphData } from "./graph-standin.ts";
+import { RELAX, relax } from "./memory-layout.ts";
 
 /* What the memory core draws for the graph's conversation links (no GPU: the batches' own arrays
    are what would be uploaded). */
@@ -40,6 +41,18 @@ describe("conversation links", () => {
    it("at rest show only each node's one resting link", () => {
       const { r, g, inside } = core();
       frames(r);
+      for (let l = 0; l < g.linkA.length; l++) {
+         if (g.linkKind[l] !== LinkKind.Conversation) continue;
+         expect(alpha(inside, l) > 0, `link ${l}`).toBe(g.restLink[l] === 1);
+      }
+   });
+
+   it("rest on the lines the settled layout picks, once it arrives", () => {
+      const { r, g, inside } = core();
+      frames(r);
+      g.setEntityPositions(relax(g.relaxInput(), RELAX));
+      r.relaid();
+      frames(r, 60); // past the glide
       for (let l = 0; l < g.linkA.length; l++) {
          if (g.linkKind[l] !== LinkKind.Conversation) continue;
          expect(alpha(inside, l) > 0, `link ${l}`).toBe(g.restLink[l] === 1);

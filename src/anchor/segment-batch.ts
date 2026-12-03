@@ -130,6 +130,7 @@ export class SegmentBatch {
    readonly own: Float32Array;
    private readonly attrs: THREE.InstancedBufferAttribute[];
    private readonly styleAttrs: THREE.InstancedBufferAttribute[]; // colour, width, own
+   private readonly endAttrs: THREE.InstancedBufferAttribute[]; // a, b
    private lo = Infinity; // the items restyled since the last upload
    private hi = -1;
    count = 0;
@@ -163,14 +164,8 @@ export class SegmentBatch {
       const color = attr("iColor", this.color, 4);
       const own = attr("iOwn", this.own, 1);
       this.styleAttrs = [width, color, own];
-      this.attrs = [
-         attr("iA", this.a, 3),
-         attr("iB", this.b, 3),
-         attr("iDash", this.dash, 1),
-         width,
-         color,
-         own
-      ];
+      this.endAttrs = [attr("iA", this.a, 3), attr("iB", this.b, 3)];
+      this.attrs = [...this.endAttrs, attr("iDash", this.dash, 1), width, color, own];
       this.geo.instanceCount = 0;
       this.mat = new THREE.ShaderMaterial({
          uniforms: {
@@ -243,6 +238,11 @@ export class SegmentBatch {
       uploadRange(this.attrs, 0, this.count - 1);
       this.lo = Infinity;
       this.hi = -1;
+   }
+
+   /* Upload only the drawn segments' ends (they moved; nothing else did). */
+   commitEnds(): void {
+      uploadRange(this.endAttrs, 0, this.count - 1);
    }
 
    /* Upload only the segments restyled since the last upload. */
