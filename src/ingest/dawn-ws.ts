@@ -320,7 +320,8 @@ export class DawnIngest implements Ingest {
       () => this.sinks,
       () => this.wantConnected,
       () => localStorage.getItem(TOKEN_KEY),
-      (path) => this.dawnUrl(path)
+      (path) => this.dawnUrl(path),
+      (name) => this.hasFeature(name)
    );
    /* Voice input: the mic, push-to-talk, continuous listening (voice-input.ts). */
    private readonly voiceInput: VoiceInput = new VoiceInput({

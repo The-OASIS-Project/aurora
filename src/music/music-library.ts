@@ -15,7 +15,13 @@
  * DAWN data: textContent only.
  */
 
-import type { MusicLibraryPage, MusicQueue, MusicState, MusicTrack } from "../ingest/ingest.ts";
+import type {
+   CoverUrls,
+   MusicLibraryPage,
+   MusicQueue,
+   MusicState,
+   MusicTrack
+} from "../ingest/ingest.ts";
 
 export interface MusicLibraryOptions {
    control(action: string, params?: Record<string, unknown>): void;
@@ -280,17 +286,19 @@ export function mountMusicLibrary(opts: MusicLibraryOptions): MusicLibraryView {
    };
 
    /* A row's cover slot: the album cover, or a small note when there's none (or it fails), so the
-      rows stay aligned. Loaded as it scrolls into view (covers are full size). */
-   const coverSlot = (url: string | undefined): HTMLElement => {
+      rows stay aligned. Loaded as it scrolls into view. The small thumbnail suits up to a 2x
+      screen; the large one is offered for denser ones (the same full cover from an older DAWN). */
+   const coverSlot = (cover: CoverUrls | undefined): HTMLElement => {
       const slot = el("span", "music-lib-cover");
-      if (url) {
+      if (cover) {
          const img = el("img");
          img.alt = "";
          img.loading = "lazy";
          img.decoding = "async";
          img.draggable = false;
          img.addEventListener("error", () => img.replaceWith(glyph("note")));
-         img.src = url;
+         if (cover.large !== cover.small) img.srcset = `${cover.small} 2x, ${cover.large} 4x`;
+         img.src = cover.small;
          slot.appendChild(img);
       } else slot.appendChild(glyph("note"));
       return slot;

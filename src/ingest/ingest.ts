@@ -240,8 +240,15 @@ export interface MusicTrack {
    artist: string;
    album: string;
    durationSec: number;
-   /* The album cover's URL, when DAWN has one (DAWN #178; absent on an older DAWN). */
-   cover?: string;
+   /* The album cover, when DAWN has one (DAWN #178; absent on an older DAWN). */
+   cover?: CoverUrls;
+}
+
+/* An album cover's URLs: a small one for list rows (64 px), a large one for now playing (128 px);
+   the same full cover in both from a DAWN without thumbnails. */
+export interface CoverUrls {
+   small: string;
+   large: string;
 }
 
 /* DAWN's music playback state, distilled from a music_state frame. */
@@ -291,7 +298,7 @@ export type MusicLibraryPage =
            artist: string;
            tracks: number;
            key?: string;
-           cover?: string;
+           cover?: CoverUrls;
         }>;
         offset: number;
         total: number;

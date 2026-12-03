@@ -173,10 +173,14 @@ describe("music library", () => {
    it("shows each row's cover, a note without one, and none on an album's own tracks", () => {
       const t = setup();
       openLibrary(t);
-      const covered = { ...track(1), cover: "/api/music/art/x.jpg" };
+      const covered = { ...track(1), cover: { small: "/art/x?size=64", large: "/art/x?size=128" } };
       t.view.setLibrary({ kind: "tracks", tracks: [covered, track(2)], offset: 0, total: 2 });
       const slots = t.rows().map((r) => r.querySelector(".music-lib-cover"));
-      expect(slots[0]?.querySelector("img")?.getAttribute("src")).toBe("/api/music/art/x.jpg");
+      expect(slots[0]?.querySelector("img")?.getAttribute("src")).toBe("/art/x?size=64");
+      /* The larger thumbnail for a denser screen. */
+      expect(slots[0]?.querySelector("img")?.getAttribute("srcset")).toBe(
+         "/art/x?size=64 2x, /art/x?size=128 4x"
+      );
       expect(slots[0]?.querySelector("img")?.loading).toBe("lazy");
       expect(slots[1]?.querySelector("img")).toBeNull();
       expect(slots[1]?.querySelector("svg")).not.toBeNull(); // the note

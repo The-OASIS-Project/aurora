@@ -382,7 +382,7 @@ export function mountMusicPlayer(
       }
       el.classList.add("on");
       const t = state.track;
-      showCover(t.cover);
+      showCover(t.cover?.large);
       const title = t.title || "Unknown";
       const sub = state.loading ? "Loading…" : [t.artist, t.album].filter(Boolean).join("  •  ");
       if (titleEl.textContent !== title) titleEl.textContent = title;
