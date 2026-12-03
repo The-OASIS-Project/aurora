@@ -491,10 +491,22 @@ export class Anchor implements Reactor {
       With no worker (it couldn't start), that start stays. */
    private relaxLayout(g: MemoryGraph, seq: number): void {
       try {
-         this.layoutWorker ??= new Worker(new URL("./memory-layout.worker.ts", import.meta.url), {
-            type: "module"
-         });
-      } catch {
+         if (!this.layoutWorker) {
+            const w = new Worker(new URL("./memory-layout.worker.ts", import.meta.url), {
+               type: "module"
+            });
+            /* It failed to load or to run: the graph keeps where it started. Say so once. */
+            let told = false;
+            w.onerror = (e: Event): void => {
+               w.onmessage = null;
+               const why = e instanceof ErrorEvent ? e.message : "it couldn't load";
+               if (!told) console.warn("[memory core] layout worker failed:", why);
+               told = true;
+            };
+            this.layoutWorker = w;
+         }
+      } catch (e) {
+         console.warn("[memory core] layout worker couldn't start:", e);
          return;
       }
       this.layoutWorker.onmessage = (e: MessageEvent<LayoutResult>): void => {

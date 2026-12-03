@@ -65,6 +65,12 @@ export function relax(input: RelaxInput, options: RelaxOptions): Float32Array {
       force.fill(0);
       for (let k = 0; k < n; k++) {
          const i = order[k] * 3;
+         /* A fixed entity's own push goes unused: draw its samples (so the sequence, and every
+            other entity's, stays the same) and skip the arithmetic. It still pushes the others. */
+         if (!free[order[k]]) {
+            for (let m = 0; m < SAMPLES; m++) rnd();
+            continue;
+         }
          for (let m = 0; m < SAMPLES; m++) {
             const j = order[Math.floor(rnd() * n)] * 3;
             if (j === i) continue;
