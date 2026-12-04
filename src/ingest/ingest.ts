@@ -905,6 +905,8 @@ export interface MemoryBatchesSink {
    /* A conversation's title changed: the batches it heads show the new one. */
    renameConversation(conversationId: number, title: string): void;
    actionDone(result: MemoryActionResult): void;
+   /* Open this batch in the panel (shown, expanded and lit), even if it's outside the pages read. */
+   focusBatch(batch: MemoryBatch): void;
    /* The socket dropped: a page or action in flight won't be answered. */
    linkDown(): void;
    /* A new connection: what changed meanwhile comes from a fresh first page. */

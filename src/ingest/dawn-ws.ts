@@ -62,7 +62,7 @@ import {
 } from "../util/user-state.ts";
 import type { ModelControl } from "../model/model.ts";
 import { str } from "./wire.ts";
-import { MemoryFeed } from "./memory-feed.ts";
+import { MEMORY_NOTICE_ID, MemoryFeed } from "./memory-feed.ts";
 import { MemoryGraphFeed } from "./memory-graph-feed.ts";
 import { parseContextItems, parseRecall } from "./memory-graph-wire.ts";
 import { HAFeed } from "./ha-feed.ts";
@@ -2940,6 +2940,10 @@ export class DawnIngest implements Ingest {
       }
       if (id === PHONE_NOTICE_ID) {
          this.phone.action(action); // Answer / Reject / Hang Up / Minimize / Expand
+         return;
+      }
+      if (id === MEMORY_NOTICE_ID) {
+         this.memoryFeed.onNoticeAction(action); // an undo's "Show it"
          return;
       }
       this.alarmsFeed.noticeAction(id, action, value);
