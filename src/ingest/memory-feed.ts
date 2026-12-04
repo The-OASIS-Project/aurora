@@ -122,10 +122,11 @@ export class MemoryFeed {
          case "list_memory_batches_response": {
             const asked = this.memoryReplied(p);
             if (asked?.kind === "reveal") {
-               const batch = parseMemoryBatchPage(p).batches.find(
-                  (b) => b.batchId === asked.batchId
-               );
-               if (batch) this.sinks.memoryBatches.focusBatch(batch);
+               const read = parseMemoryBatchPage(p);
+               const batch = read.batches.find((b) => b.batchId === asked.batchId);
+               if (read.error)
+                  this.memoryNotice(read.error, true); // DAWN couldn't read it
+               else if (batch) this.sinks.memoryBatches.focusBatch(batch);
                /* Gone, or from a conversation since made private (the list leaves those out). */
                else this.memoryNotice("That batch isn't in the Learned list now.", false);
                break;

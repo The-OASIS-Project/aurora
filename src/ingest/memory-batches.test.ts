@@ -176,6 +176,9 @@ describe("the Learned list over the wire", () => {
          ],
          next_before_batch_id: null
       });
+      /* A read DAWN couldn't do says so, not that the batch is gone. */
+      c.ing.noticeAction("memory-batch", "show"); // no Show it pending now: nothing sent
+      expect(c.sent.at(-1)).toBe(ask);
       const focused = c.calls.filter(([name]) => name === "focusBatch");
       expect(focused).toHaveLength(1);
       expect((focused[0][1] as { batchId: number }).batchId).toBe(418);
@@ -221,6 +224,20 @@ describe("the Learned list over the wire", () => {
          error: "A later conversation built on this. Undo that one first."
       });
       expect(old.noticeActions).toEqual([undefined]);
+      /* Show it whose read DAWN couldn't do: its error, not a missing batch. */
+      c.frame("undo_memory_batch_response", {
+         batch_id: 412,
+         status: "stale",
+         blocked: [9001],
+         blocked_by: [{ batch_id: 418, conversation_id: 77 }],
+         error: "A later conversation built on this. Undo that one first."
+      });
+      c.ing.noticeAction("memory-batch", "show");
+      c.frame("list_memory_batches_response", {
+         req: c.sent.at(-1)!.payload!.req,
+         error: "Couldn't load what memory learned."
+      });
+      expect(c.notices.at(-1)).toBe("Couldn't load what memory learned.");
    });
 
    it("a reply with no usable ids still ends the action that was running", () => {
