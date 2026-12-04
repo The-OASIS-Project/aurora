@@ -50,7 +50,7 @@
       "@fontsource/ibm-plex-sans": "^5.3.0",
       "@fontsource/orbitron": "^5.3.0",
       "dompurify": "^3.5.0",
-      "marked": "^18.2.0",
+      "marked": "^18.2.1",
       "three": "^0.187.0"
    }
 }
