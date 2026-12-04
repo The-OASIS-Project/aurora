@@ -12,7 +12,12 @@ type MemoryReq =
    | { kind: "undo"; batchId: number; opId: number | null }
    | { kind: "keep"; batchId: number; opId: number }
    | { kind: "forget"; factId: number }
-   | { kind: "marks"; id: number; conversationId: number };
+   | { kind: "marks"; id: number; conversationId: number }
+   | { kind: "reveal"; batchId: number };
+
+/* The Learned list's notices (one at a time); its "Show it" action comes back through
+   Ingest.noticeAction with this id. */
+export const MEMORY_NOTICE_ID = "memory-batch";
 
 /* A Learned-list page (DAWN allows up to 50). */
 const MEMORY_BATCH_PAGE = 20;
@@ -38,6 +43,8 @@ export class MemoryFeed {
       answer, and settles it as failed. */
    private memoryReqs = new Map<string, MemoryReq>();
    private memoryReqSeq = 0;
+   /* The later batch an undo was held back by, which the notice's "Show it" opens. */
+   private blocker = 0;
    /* What memory learned from the conversation on screen, drawn as marks in it. */
    private marks = new MemoryMarks(
       (conversationId, before) => this.listConversationBatches(conversationId, before),
@@ -114,6 +121,15 @@ export class MemoryFeed {
 
          case "list_memory_batches_response": {
             const asked = this.memoryReplied(p);
+            if (asked?.kind === "reveal") {
+               const batch = parseMemoryBatchPage(p).batches.find(
+                  (b) => b.batchId === asked.batchId
+               );
+               if (batch) this.sinks.memoryBatches.focusBatch(batch);
+               /* Gone, or from a conversation since made private (the list leaves those out). */
+               else this.memoryNotice("That batch isn't in the Learned list now.", false);
+               break;
+            }
             /* The per-conversation form (conversation_id echoed) is the marks'; the other is the
                Learned list's page. */
             if (p.conversation_id != null) {
@@ -264,6 +280,10 @@ export class MemoryFeed {
          this.marks.failed(pending.id);
          return true;
       }
+      if (pending.kind === "reveal") {
+         this.memoryNotice(message, true);
+         return true;
+      }
       if (pending.kind === "list") {
          this.sinks.memoryBatches.setPage({
             before: pending.before,
@@ -306,20 +326,37 @@ export class MemoryFeed {
          p,
          (r) => r.kind === "undo" && (batchId === 0 || (r.batchId === batchId && r.opId === opId))
       );
-      const undone = Array.isArray(p.undone) ? p.undone.length : 0;
-      const stale = Array.isArray(p.stale) ? p.stale.length : 0;
+      const count = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
+      const undone = count(p.undone);
+      const stale = count(p.stale);
+      const blocked = count(p.blocked);
       const error = typeof p.error === "string" && p.error ? p.error : "";
+      /* What holds some back, when a later batch does (DAWN #181: nearest first). */
+      const first = Array.isArray(p.blocked_by) ? (p.blocked_by[0] as unknown) : undefined;
+      const blocker =
+         first && typeof first === "object"
+            ? (rowId((first as { batch_id?: unknown }).batch_id) ?? 0)
+            : 0;
       /* Done: the pushed batch already shows it. Anything else is said once, calmly. */
       if (p.status === "ok") {
          if (undone === 0) this.memoryNotice("Nothing left to undo", false);
       } else if (p.status === "partial") {
-         const them =
-            stale === 1
-               ? "1 item changed since and stayed as it is"
-               : `${stale} items changed since and stayed as they are`;
-         this.memoryNotice(`Undid ${undone}; ${them}.`, false);
+         const left: string[] = [];
+         if (stale) left.push(stale === 1 ? "1 changed since" : `${stale} changed since`);
+         if (blocked)
+            left.push(
+               blocker
+                  ? `${blocked} needed by later memories`
+                  : `${blocked} held by other changes in this batch`
+            );
+         this.memoryNotice(`Undid ${undone}; left ${left.join(" and ")}.`, false, blocker);
       } else if (p.status === "stale") {
-         this.memoryNotice(error || "This memory changed since; nothing was undone.", false);
+         /* Changed since, or held back by later work: DAWN's own words say which. */
+         this.memoryNotice(
+            error || "This memory changed since; nothing was undone.",
+            false,
+            blocker
+         );
       } else {
          this.memoryNotice(error || "Couldn't undo this.", true);
       }
@@ -363,11 +400,30 @@ export class MemoryFeed {
       this.sinks.memoryBatches.actionDone({ kind: "forget", factId, ok });
    }
 
-   private memoryNotice(text: string, failed: boolean): void {
-      this.spikeNotice("memory-batch", failed ? "attention" : "memory", text, {
+   /* `blocker`: a later batch held the undo back; the notice offers to show it (only where its
+      reply can be told from a Learned-list page, request_refs). */
+   private memoryNotice(text: string, failed: boolean, blocker = 0): void {
+      const show = blocker > 0 && this.hasFeature("request_refs");
+      this.blocker = show ? blocker : 0;
+      this.spikeNotice(MEMORY_NOTICE_ID, failed ? "attention" : "memory", text, {
          hold: failed ? 6 : 5,
-         ...(failed ? { tone: "attention" as const } : {})
+         ...(failed ? { tone: "attention" as const } : {}),
+         ...(show ? { actions: [{ id: "show", label: "Show it" }] } : {})
       });
+   }
+
+   /* The notice's "Show it": that batch, read alone (the one before the next id), then opened in
+      the Memory panel. */
+   onNoticeAction(action: string): void {
+      if (action !== "show" || this.blocker <= 0) return;
+      const batchId = this.blocker;
+      this.blocker = 0;
+      const sent = this.sendMemory(
+         "list_memory_batches",
+         { before_batch_id: batchId + 1, limit: 1 },
+         { kind: "reveal", batchId }
+      );
+      if (!sent) this.memoryNotice("Not connected to DAWN - try again in a moment.", true);
    }
 
    /* Delete one of the user's own memories from the Context panel. Maps the row's item_id

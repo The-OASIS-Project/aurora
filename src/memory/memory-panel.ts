@@ -90,7 +90,7 @@ const STATUS: Record<string, { label: string; tone: "muted" | "warn" | "good"; h
    stale: {
       label: "Changed since",
       tone: "warn",
-      help: "Changed since this batch, so it can no longer be undone."
+      help: "Changed since this batch. Undo checks again each time, so it may work later."
    },
    kept: { label: "Kept", tone: "good", help: "You kept this." },
    consumed: { label: "Taken up later", tone: "muted", help: "A later batch decided this." },

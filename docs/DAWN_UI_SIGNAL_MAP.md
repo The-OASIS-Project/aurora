@@ -1163,8 +1163,15 @@ per batch"; batches exist only with `[memory] consolidator = "agent"`). The Memo
   confirmed), `keep_memory_op`, and Forget = `delete_memory_fact` with the op's `fact_id`
   (confirmed; its reply echoes `fact_id`, which routes it back to the panel). Each change shows
   only the `action` DAWN marks on it. Undo and Keep share one per-user slot at DAWN, so one runs
-  at a time; their replies come when DAWN's worker ends, after the changed batch's push.
-- **Refusals:** with `request_refs` (DAWN #116) the four requests carry a `req`; an `error` naming
+  at a time; their replies come when DAWN's worker ends, after the changed batch's push. Since
+  DAWN #181 an undo can be held back by later work standing on it (`blocked`, and `blocked_by`
+  naming the later batches, nearest first, when another batch is what holds it): when everything
+  asked was held back, `status` is `stale` with `stale` empty, so the lists say which (a whole
+  batch with some held is `partial`), and DAWN's `error` text is shown as is.
+  When a later batch holds it, the notice offers "Show it", which reads that one batch
+  (`before_batch_id` = its id + 1, `limit` 1, only with `request_refs`) and opens it in the panel.
+  A stale change keeps its Undo: DAWN re-checks it on every attempt.
+- **Refusals:** with `request_refs` (DAWN #116) the five requests (with the Show it read) carry a `req`; an `error` naming
   one (SERVICE_UNAVAILABLE when DAWN can't check the login, say) is its only answer and settles it
   as failed (the list stops loading, the buttons come back; nothing is resent). Without the flag a
   refused request waits for the next connect.

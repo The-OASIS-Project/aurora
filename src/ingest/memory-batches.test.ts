@@ -16,6 +16,7 @@ function client(features: string[] = ["memory_batches"], conversation?: object) 
       { get: (_t, name) => (arg: unknown) => calls.push([String(name), arg]) }
    );
    const notices: string[] = [];
+   const noticeActions: unknown[] = [];
    const sink = new Proxy({}, { get: () => () => undefined });
    const sinks = new Proxy(
       {},
@@ -27,7 +28,10 @@ function client(features: string[] = ["memory_batches"], conversation?: object) 
                  ? conversation
                  : name === "notifications"
                    ? {
-                        notify: (n: { summary: string }) => notices.push(n.summary),
+                        notify: (n: { summary: string; actions?: unknown }) => {
+                           notices.push(n.summary);
+                           noticeActions.push(n.actions);
+                        },
                         remove: () => undefined
                      }
                    : sink
@@ -46,7 +50,7 @@ function client(features: string[] = ["memory_batches"], conversation?: object) 
    ing.serverFeatures = new Set(features);
    const frame = (type: string, payload: object): void =>
       ing.onFrame(JSON.stringify({ type, payload }));
-   return { ing, sent, calls, notices, frame };
+   return { ing, sent, calls, notices, noticeActions, frame };
 }
 
 beforeEach(() => {
@@ -131,7 +135,7 @@ describe("the Learned list over the wire", () => {
          error: "Couldn't undo this right now. Try again in a moment."
       });
       expect(c.notices).toEqual([
-         "Undid 2; 1 item changed since and stayed as it is.",
+         "Undid 2; left 1 changed since.",
          "Couldn't undo this right now. Try again in a moment."
       ]);
       expect(c.calls.map(([, r]) => r)).toEqual([
@@ -139,6 +143,84 @@ describe("the Learned list over the wire", () => {
          { kind: "undo", batchId: 4, opId: null, ok: false },
          { kind: "undo", batchId: 4, opId: 2, ok: false }
       ]);
+   });
+
+   it("an undo held back by later work says so, and offers to show the batch that holds it", () => {
+      const c = client(["memory_batches", "request_refs"]);
+      c.frame("undo_memory_batch_response", {
+         batch_id: 412,
+         op_id: 9001,
+         status: "stale",
+         undone: [],
+         stale: [],
+         blocked: [9001],
+         blocked_by: [
+            { batch_id: 418, conversation_id: 77 },
+            { batch_id: 420, conversation_id: null }
+         ],
+         error: "A later conversation built on this. Undo that one first."
+      });
+      expect(c.notices).toEqual(["A later conversation built on this. Undo that one first."]);
+      expect(c.noticeActions).toEqual([[{ id: "show", label: "Show it" }]]);
+      /* Show it: that batch alone (the one before the next id), opened in the panel. */
+      c.ing.noticeAction("memory-batch", "show");
+      const ask = c.sent.at(-1)!;
+      expect(ask).toMatchObject({
+         type: "list_memory_batches",
+         payload: { before_batch_id: 419, limit: 1 }
+      });
+      c.frame("list_memory_batches_response", {
+         req: ask.payload!.req,
+         batches: [
+            { batch_id: 418, conversation_id: 77, created_at: 1, status: "applied", ops: [] }
+         ],
+         next_before_batch_id: null
+      });
+      const focused = c.calls.filter(([name]) => name === "focusBatch");
+      expect(focused).toHaveLength(1);
+      expect((focused[0][1] as { batchId: number }).batchId).toBe(418);
+      expect(c.calls.some(([name]) => name === "setPage")).toBe(false); // not a page of the list
+      /* Held back by the same batch: DAWN's words, nothing to show. */
+      c.frame("undo_memory_batch_response", {
+         batch_id: 412,
+         op_id: 9002,
+         status: "stale",
+         undone: [],
+         stale: [],
+         blocked: [9002],
+         error: "Something else learned in the same conversation depends on it. Undo that first."
+      });
+      expect(c.noticeActions.at(-1)).toBeUndefined();
+      c.frame("undo_memory_batch_response", {
+         batch_id: 412,
+         status: "partial",
+         undone: [9010],
+         stale: [],
+         blocked: [9011]
+      });
+      expect(c.notices.at(-1)).toBe("Undid 1; left 1 held by other changes in this batch.");
+      /* A whole batch, some changed since and some held back. */
+      c.frame("undo_memory_batch_response", {
+         batch_id: 412,
+         status: "partial",
+         undone: [9003],
+         stale: [9004],
+         blocked: [9005, 9006],
+         blocked_by: [{ batch_id: 418, conversation_id: 77 }]
+      });
+      expect(c.notices.at(-1)).toBe(
+         "Undid 1; left 1 changed since and 2 needed by later memories."
+      );
+      /* Without request_refs its reply couldn't be told from a page of the list: no Show it. */
+      const old = client();
+      old.frame("undo_memory_batch_response", {
+         batch_id: 412,
+         status: "stale",
+         blocked: [9001],
+         blocked_by: [{ batch_id: 418, conversation_id: 77 }],
+         error: "A later conversation built on this. Undo that one first."
+      });
+      expect(old.noticeActions).toEqual([undefined]);
    });
 
    it("a reply with no usable ids still ends the action that was running", () => {
