@@ -17,9 +17,11 @@ import { MsaaRenderPass } from "./msaa-render-pass.ts";
 import { CONVO_PANEL, PALETTE } from "../design/tokens.ts";
 import type { CoreState, ReactorCore } from "./reactor-core.ts";
 import { ClassicCore } from "./classic-core.ts";
-import { MemoryReactor } from "./memory-reactor.ts";
+import { CORE_SCALE, MemoryReactor } from "./memory-reactor.ts";
+import type { FocusInfo, FocusMark } from "./memory-focus.ts";
+import { clientToDesign } from "./inspect-view.ts";
 import { MemoryGraph, type MemoryGraphData } from "./memory-graph.ts";
-import { LayoutDrift, RELAX, type LayoutJob, type LayoutResult } from "./memory-layout.ts";
+import { GraphLayout } from "./graph-layout.ts";
 import type { LearnedItem, RecallItem } from "./memory-core.ts";
 import { hexToRgb, luminanceCap } from "./core-palette.ts";
 
@@ -61,6 +63,32 @@ const BOOT_DUR = 1.8;
 export type ReactorState = CoreState;
 export type ReactorStyle = "classic" | "memory";
 
+/* Exploring the memory core (the inspect mode, src/inspect/): its gestures in client px. */
+export interface MemoryInspect {
+   /* Entering or leaving: holds the pointer parallax and the conversation panel's dimming of the
+      reactor off while exploring; leaving resets the view. */
+   setActive(on: boolean): void;
+   /* Within the frame's circle (a double-click there enters). */
+   insideFrame(clientX: number, clientY: number): boolean;
+   wheel(clientX: number, clientY: number, deltaY: number): void;
+   /* A drag's step in client px: turn, or (pan) move the view. */
+   drag(dx: number, dy: number, pan: boolean): void;
+   setDragging(on: boolean): void;
+   reset(): void;
+   /* Client px per design px (a drag's 4 design px threshold). */
+   pxPerDesign(): number;
+   /* The memory drawn at a client point, or -1. */
+   pick(clientX: number, clientY: number): number;
+   /* Focus a memory (-1: let go). */
+   focus(node: number): void;
+   focused(): boolean;
+   /* Changes whenever the focus or its details do. */
+   focusVersion(): number;
+   focusDetails(): FocusInfo | null;
+   /* This frame's labels, in client px (written into `out`, which is returned). */
+   marks(out: FocusMark[]): FocusMark[];
+}
+
 /* What the composition root drives: the Anchor, or reactor.ts's stand-in when the browser has no
    WebGL2. */
 export interface Reactor {
@@ -85,6 +113,8 @@ export interface Reactor {
    setCoreColor(hex: string): void;
    /* The memory graph the memory core draws (null: none yet). */
    setMemoryGraph(data: MemoryGraphData | null): void;
+   /* The memory core's inspect controls, while it shows (null otherwise). */
+   inspect(): MemoryInspect | null;
    /* What DAWN's turns do to memory, for the memory core while it shows: this turn's recall, the
       reply's citations, memories just learned, the context window in use, another conversation
       opening, and the reply's size so far. */
@@ -119,14 +149,11 @@ export class Anchor implements Reactor {
    private readonly classic: ReactorCore;
    private memory: MemoryReactor | null = null; // made on first use
    private memoryGraph: MemoryGraph | null = null;
-   /* The memory graph's layout is relaxed in a worker (memory-layout.ts), made on first use; each
-      job is numbered so a result for a graph since replaced is dropped. The entities' settled
-      places, by id, are where a re-read starts them. */
-   private layoutWorker: Worker | null = null;
-   private layoutSeq = 0;
-   private layoutPosted = 0; // the last job sent to the worker
-   private settled = new Map<string, Float32Array>();
-   private readonly drift = new LayoutDrift();
+   /* Each graph read, laid out from where its entities settled (relaxed in a worker). */
+   private readonly layout = new GraphLayout(
+      () => new Worker(new URL("./memory-layout.worker.ts", import.meta.url), { type: "module" }),
+      () => this.memory?.relaid()
+   );
    private style: ReactorStyle = "classic";
    private state: ReactorState = "idle";
    private levels: Float32Array | null = null;
@@ -135,6 +162,9 @@ export class Anchor implements Reactor {
    /* Design pixels (the 1280x880 design size) to world units, and to device pixels. */
    private worldPerPx = 0.009;
    private devicePxPerPx = 1;
+   private fit = 1; // the core's design px to CSS px, before its own scale
+   private inspecting = false;
+   private inspectControls: MemoryInspect | null = null;
    private coreColor: string | null = null; // null: the core's default
    private replyTokens = 0; // the reply so far (or the last one), replayed with the reading
    private carried: readonly string[] = [];
@@ -266,6 +296,7 @@ export class Anchor implements Reactor {
    }
 
    private onPointerMove = (e: PointerEvent): void => {
+      if (this.inspecting) return; // the background holds still while exploring
       this.parallaxTarget.set(
          (e.clientX / window.innerWidth) * 2 - 1,
          (e.clientY / window.innerHeight) * 2 - 1
@@ -382,6 +413,7 @@ export class Anchor implements Reactor {
       const viewHeight =
          2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.position.z;
       const fit = Math.min(w, h) / 880;
+      this.fit = fit;
       this.worldPerPx = (viewHeight / h) * fit;
       this.devicePxPerPx = fit * dpr;
       this.memory?.setScale(this.worldPerPx, this.devicePxPerPx);
@@ -390,6 +422,10 @@ export class Anchor implements Reactor {
    setStyle(style: ReactorStyle): void {
       if (style === this.style) return;
       this.style = style;
+      if (style !== "memory" && this.inspecting) {
+         this.inspecting = false; // the mode leaves with the memory core (src/inspect/)
+         this.memory?.resetView();
+      }
       this.scene.remove(this.core.root);
       if (style === "memory") {
          if (!this.memory) {
@@ -426,7 +462,9 @@ export class Anchor implements Reactor {
       bottom left; the canvas's standby drift moves the reactor under a panel that stays put. */
    private updateCap(): void {
       const r = this.occlusion;
-      const on = this.style === "memory" && r !== null;
+      /* Not while exploring: the conversation panel is hidden then, so a turn raising it must not
+         dim the graph behind nothing. */
+      const on = this.style === "memory" && r !== null && !this.inspecting;
       this.cap.enabled = on;
       if (!on || !r) return;
       const dpr = this.renderer.getPixelRatio();
@@ -440,6 +478,50 @@ export class Anchor implements Reactor {
       );
       u.uFeather.value = CONVO_PANEL.blurPx * dpr;
       u.uActive.value = 1;
+   }
+
+   inspect(): MemoryInspect | null {
+      if (this.style !== "memory" || !this.memory) return null;
+      this.inspectControls ??= this.makeInspect();
+      return this.inspectControls;
+   }
+
+   private makeInspect(): MemoryInspect {
+      const core = (): MemoryReactor | null => (this.style === "memory" ? this.memory : null);
+      const px = (): number => this.fit * CORE_SCALE;
+      const at = (x: number, y: number): [number, number] =>
+         clientToDesign(x, y, window.innerWidth, window.innerHeight, px());
+      return {
+         setActive: (on) => {
+            this.inspecting = on;
+            if (on) this.parallaxTarget.set(0, 0);
+            else core()?.resetView();
+         },
+         insideFrame: (x, y) => core()?.insideFrame(...at(x, y)) ?? false,
+         wheel: (x, y, deltaY) => core()?.wheelAt(...at(x, y), deltaY),
+         drag: (dx, dy, pan) => core()?.dragBy(dx / px(), dy / px(), pan),
+         setDragging: (on) => core()?.setDragging(on),
+         reset: () => core()?.resetView(),
+         pxPerDesign: px,
+         pick: (x, y) => core()?.pickAt(...at(x, y)) ?? -1,
+         focus: (node) => core()?.setFocus(node),
+         focused: () => (core()?.view.focus ?? -1) >= 0,
+         focusVersion: () => core()?.focusVersion ?? 0,
+         focusDetails: () => core()?.focusDetails() ?? null,
+         marks: (out) => {
+            const src = core()?.focusMarks() ?? [];
+            const k = px();
+            out.length = src.length;
+            for (let j = 0; j < src.length; j++) {
+               const m = (out[j] ??= { label: "", x: 0, y: 0, focus: false });
+               m.label = src[j].label;
+               m.x = window.innerWidth / 2 + src[j].x * k;
+               m.y = window.innerHeight / 2 + src[j].y * k;
+               m.focus = src[j].focus;
+            }
+            return out;
+         }
+      };
    }
 
    setCoreColor(hex: string): void {
@@ -479,70 +561,9 @@ export class Anchor implements Reactor {
    }
 
    setMemoryGraph(data: MemoryGraphData | null): void {
-      const g = data ? new MemoryGraph(data, this.settled) : null;
+      const g = this.layout.read(data);
       this.memoryGraph = g;
       this.memory?.setGraph(g);
-      const seq = ++this.layoutSeq;
-      if (!g) {
-         this.settled.clear();
-         return;
-      }
-      /* Enough new entities since the last full relaxation: re-tighten them all this time. */
-      const full = this.drift.note(this.settled.size === 0, g.newEntities, g.entityCount);
-      if (full) g.freeAll();
-      if (!g.needsRelax) this.keepPlaces(g);
-      else this.relaxLayout(g, seq, full);
-   }
-
-   /* Relax g's entities off the main thread; until it answers, the graph shows where they start.
-      With no worker (it couldn't start), that start stays. */
-   private relaxLayout(g: MemoryGraph, seq: number, full: boolean): void {
-      try {
-         if (!this.layoutWorker) {
-            const w = new Worker(new URL("./memory-layout.worker.ts", import.meta.url), {
-               type: "module"
-            });
-            /* It failed to load or to run: the graph keeps where it started. Say so once. */
-            let told = false;
-            w.onerror = (e: Event): void => {
-               w.onmessage = null;
-               const why = e instanceof ErrorEvent ? e.message : "it couldn't load";
-               if (!told) console.warn("[memory core] layout worker failed:", why);
-               told = true;
-            };
-            this.layoutWorker = w;
-         }
-      } catch (e) {
-         console.warn("[memory core] layout worker couldn't start:", e);
-         return;
-      }
-      this.layoutWorker.onmessage = (e: MessageEvent<LayoutResult>): void => {
-         /* The last job sent has answered: let go of g (until the next job). */
-         if (e.data.seq === this.layoutPosted && this.layoutWorker)
-            this.layoutWorker.onmessage = null;
-         if (e.data.seq !== this.layoutSeq || this.memoryGraph !== g) return; // replaced since
-         g.setEntityPositions(e.data.pos);
-         this.keepPlaces(g);
-         if (full) this.drift.tightened();
-         this.memory?.relaid();
-      };
-      const input = g.relaxInput();
-      const job: LayoutJob = { seq, input, options: RELAX };
-      this.layoutPosted = seq;
-      this.layoutWorker.postMessage(job, [
-         input.pos.buffer,
-         input.order.buffer,
-         input.free.buffer,
-         input.springs.buffer,
-         input.outer.buffer
-      ]);
-   }
-
-   /* Where g's entities are now, for the next read to start from. */
-   private keepPlaces(g: MemoryGraph): void {
-      this.settled = new Map();
-      for (let i = 0; i < g.entityCount; i++)
-         this.settled.set(g.ids[i], g.pos.slice(i * 3, i * 3 + 3));
    }
 
    /* Set the reactor's conversation state (idle/listening/thinking/speaking/
@@ -702,7 +723,7 @@ export class Anchor implements Reactor {
       this.liveListener = null;
       this.classic.dispose();
       this.memory?.dispose();
-      this.layoutWorker?.terminate();
+      this.layout.dispose();
       this.nebula.geometry.dispose();
       (this.nebula.material as THREE.Material).dispose();
       for (const s of this.clouds.children) {

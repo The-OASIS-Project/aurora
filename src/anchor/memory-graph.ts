@@ -105,6 +105,8 @@ export class MemoryGraph {
    private readonly edgeIndex = new Map<string, number>();
    /* The relation a fact was learned from, by fact node (lights with its edge). */
    readonly factEdge = new Map<number, number>();
+   /* The conversation each fact or summary came from (none for one that predates tracking). */
+   private readonly convOf = new Map<number, number>();
    /* What the entities' relaxation needs (relaxInput), and placing everything else around them. */
    private readonly springs: Float32Array;
    private readonly moving: Int32Array;
@@ -165,7 +167,7 @@ export class MemoryGraph {
          if (entityOfList[i] !== undefined) this.entityOf[i] = entityOfList[i];
 
       /* Conversations: which entities and facts each one produced. */
-      const convOf = new Map<number, number>(); // node -> conversation id
+      const convOf = this.convOf; // node -> conversation id
       for (const f of data.facts) {
          const i = this.index.get(f.id);
          if (i !== undefined && f.conversationId) convOf.set(i, f.conversationId);
@@ -447,6 +449,11 @@ export class MemoryGraph {
    setEntityPositions(entityPos: Float32Array): void {
       this.pos.set(entityPos.subarray(0, this.entityCount * 3));
       this.placeAround();
+   }
+
+   /* The conversation a fact or summary came from, or 0. */
+   conversationOf(i: number): number {
+      return this.convOf.get(i) ?? 0;
    }
 
    /* The node for an item id, or -1. */

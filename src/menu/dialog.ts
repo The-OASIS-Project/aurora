@@ -117,7 +117,10 @@ export function openDialog(opts: DialogOptions): void {
       if (!closeOpen && !replacing) drainWaiting();
    };
    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") {
+         e.preventDefault(); // handled: what's under the dialog (exploring memory) leaves it alone
+         close();
+      }
       /* Modal: Tab cycles within the card, so focus can't leave it (or wander from a safe
          initial choice to a destructive one and then out of sight). */
       if (e.key === "Tab") {

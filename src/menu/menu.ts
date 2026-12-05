@@ -50,6 +50,14 @@ export interface MenuSlider {
    available?: () => boolean;
 }
 
+/* A menu row that does something once (closing the menu), rather than a setting. */
+export interface MenuAction {
+   label: string;
+   onClick: () => void;
+   /* Shown only while this says so (checked each time the menu is drawn). */
+   available?: () => boolean;
+}
+
 export interface MenuOptions {
    getPanels: () => MenuPanel[];
    onTogglePanel: (id: string) => void;
@@ -60,6 +68,9 @@ export interface MenuOptions {
    displaySlider?: MenuSlider;
    /* Optional slider right below the Display toggles (e.g. the memory core's colour). */
    displayColor?: MenuSlider;
+   /* Actions at the bottom of the Display menu, after a divider (e.g. "Explore Memory"); each
+      closes the menu. */
+   displayActions?: MenuAction[];
    /* System menu actions: open the Connection, Microphone, and About dialogs. Optional; a
       missing one renders its row as an inert stub. */
    onConnection?: () => void;
@@ -121,7 +132,9 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
                onChange: () => t.toggle()
             })),
       opts.displaySlider,
-      opts.displayColor
+      opts.displayColor,
+      () => (opts.displayActions ?? []).filter((a) => a.available?.() ?? true),
+      closeAll
    );
    /* System: preference toggles (e.g. Alarm sounds) above the Connection, Microphone, and
       About dialogs (each active when wired). New Chat now lives in the picker's header. */
@@ -215,8 +228,10 @@ function toggleMenu(
    size) below a divider. Like toggleMenu but with the extra control kind. */
 function displayMenu(
    getRows: () => ToggleRow[],
-   slider?: MenuSlider,
-   color?: MenuSlider
+   slider: MenuSlider | undefined,
+   color: MenuSlider | undefined,
+   getActions: () => MenuAction[],
+   close: () => void
 ): { el: HTMLElement; refresh: () => void } {
    const { el, dropdown } = menuGroup("Display");
    const refresh = (): void => {
@@ -243,6 +258,12 @@ function displayMenu(
          divider.className = "menu-divider";
          rows.push(divider, sliderRow(slider));
       }
+      const actions = getActions();
+      if (actions.length > 0) {
+         const divider = document.createElement("div");
+         divider.className = "menu-divider";
+         rows.push(divider, ...actions.map((a) => actionRow(a, close)));
+      }
       /* Rebuilt under a keyboard user's focus (a toggle that brings rows in or out): keep it on
          the same control. */
       const controls = (): HTMLElement[] => [
@@ -254,6 +275,27 @@ function displayMenu(
    };
    refresh();
    return { el, refresh };
+}
+
+/* A row that runs its action and closes the menu (click, Enter or Space). */
+function actionRow(a: MenuAction, close: () => void): HTMLElement {
+   const row = document.createElement("div");
+   row.className = "menu-row menu-row-action";
+   row.setAttribute("role", "button");
+   row.tabIndex = 0;
+   row.textContent = a.label;
+   const fire = (): void => {
+      a.onClick();
+      close();
+   };
+   row.addEventListener("click", fire);
+   row.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+         e.preventDefault();
+         fire();
+      }
+   });
+   return row;
 }
 
 /* A labelled stepped-slider row: label, a range input snapped to the ladder, and a
@@ -354,25 +396,12 @@ function systemMenu(
          rows.push(divider);
       }
       for (const r of getActions()) {
-         const row = document.createElement("div");
          if (r.onClick) {
-            row.className = "menu-row menu-row-action";
-            row.setAttribute("role", "button");
-            row.tabIndex = 0;
-            const fire = (): void => {
-               r.onClick!();
-               close();
-            };
-            row.addEventListener("click", fire);
-            row.addEventListener("keydown", (e) => {
-               if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  fire();
-               }
-            });
-         } else {
-            row.className = "menu-row menu-row-stub";
+            rows.push(actionRow({ label: r.label, onClick: r.onClick }, close));
+            continue;
          }
+         const row = document.createElement("div");
+         row.className = "menu-row menu-row-stub";
          row.textContent = r.label;
          rows.push(row);
       }

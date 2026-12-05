@@ -1847,6 +1847,7 @@ export function mountConversation(
       dropHint?.classList.remove("shown");
       if (!hasFiles(e)) return;
       e.preventDefault();
+      if (form.closest("[inert]")) return; // the composer is out of reach (exploring memory): no upload
       onFilesPicked(Array.from(e.dataTransfer!.files)); // onFilesPicked routes docs vs images (+vision)
    };
 

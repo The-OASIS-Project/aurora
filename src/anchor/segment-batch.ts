@@ -9,7 +9,9 @@
    (Own.Full: a hot item, coloured by the reactor), takes the core's intensity (Own.Intensity), or
    takes the depth's alpha and the intensity too (Own.None); the last two are pulled toward alert
    on error in the shader, so a quiet graph needs no re-upload to turn. That pull is one colour for
-   every quiet item, coarser than the per-kind tint the reactor gives a hot one. */
+   every quiet item, coarser than the per-kind tint the reactor gives a hot one. Inspecting, the
+   quiet items (Own.None, Own.Intensity) dim by uDim, and a focused memory's links and neighbours
+   (Own.Focus) take uFocus, so they fade in and out with the focus without a restyle. */
 
 import * as THREE from "three";
 import type { Rgb } from "./core-palette.ts";
@@ -17,7 +19,7 @@ import type { Rgb } from "./core-palette.ts";
 export const DepthMode = { None: 0, Bands: 1, Limb: 2 } as const;
 export type DepthMode = (typeof DepthMode)[keyof typeof DepthMode];
 
-export const Own = { None: 0, Full: 1, Intensity: 2 } as const;
+export const Own = { None: 0, Full: 1, Intensity: 2, Focus: 3 } as const;
 export type Own = (typeof Own)[keyof typeof Own];
 
 /* Shared GLSL: an item's colour and alpha factor by its Own mode (see the header). */
@@ -25,14 +27,25 @@ export const OWN_GLSL = `
 uniform float uIntensity;
 uniform float uHue;     // 0 to 1: how far toward alert (error)
 uniform vec3 uAlert;    // sRGB 0 to 1
-vec3 ownColor(vec3 c, float own) { return own > 0.5 && own < 1.5 ? c : mix(c, uAlert, uHue); }
+uniform float uDim;     // quiet items, while a memory is focused (1: not dimmed)
+uniform float uFocus;   // a focused memory's links and neighbours (its fade and the core's light)
+vec3 ownColor(vec3 c, float own) {
+   return (own > 0.5 && own < 1.5) || own > 2.5 ? c : mix(c, uAlert, uHue);
+}
 float ownAlpha(float own, float depthA) {
-   return own > 1.5 ? uIntensity : own > 0.5 ? 1.0 : depthA * uIntensity;
+   if (own > 2.5) return max(uFocus, depthA * uIntensity * uDim); // eases in from its quiet alpha
+   return own > 1.5 ? uIntensity * uDim : own > 0.5 ? 1.0 : depthA * uIntensity * uDim;
 }`;
 
 /* Shared uniforms for OWN_GLSL. */
 export function ownUniforms(): Record<string, THREE.IUniform> {
-   return { uIntensity: { value: 1 }, uHue: { value: 0 }, uAlert: { value: new THREE.Vector3() } };
+   return {
+      uIntensity: { value: 1 },
+      uHue: { value: 0 },
+      uAlert: { value: new THREE.Vector3() },
+      uDim: { value: 1 },
+      uFocus: { value: 0 }
+   };
 }
 
 /* Upload the items in [lo, hi] of these attributes with the next draw (nothing if hi < lo). Ranges
@@ -57,10 +70,12 @@ export const PROJECT_GLSL = `
 uniform mat3 uRot;
 uniform float uScale;   // design px per unit
 uniform float uPersp;   // perspective: scale = 1 + z * uPersp
+uniform vec2 uOffset;   // design px: where the centre is drawn (the inspect view's pan)
+uniform float uGrow;    // dots' and lines' sizes are multiplied by this (zoomed in, they grow)
 vec3 project(vec3 p) {
    vec3 q = uRot * p;
    float s = 1.0 + q.z * uPersp;
-   return vec3(q.xy * uScale * s, q.z);
+   return vec3(q.xy * uScale * s + uOffset, q.z);
 }
 uniform int uDepthMode;
 uniform vec3 uDepthA;  // band alphas (back, middle, front), or limb alphas (face-on .. edge-on)
@@ -104,8 +119,9 @@ void main() {
    vec2 n = vec2(-d.y, d.x) / len;
    /* Never thinner than a device pixel (a thinner line would fall between pixels): draw it one
       pixel wide with its light scaled by the share of the pixel it covers. */
-   float dev = iWidth * uDevPx;
-   float width = dev < 1.0 ? 1.0 / uDevPx : iWidth;
+   float w = iWidth * uGrow;
+   float dev = w * uDevPx;
+   float width = dev < 1.0 ? 1.0 / uDevPx : w;
    float coverage = min(dev, 1.0);
    vec2 p = mix(a.xy, b.xy, aT) + n * aSide * width * 0.5;
    float z = mix(a.z, b.z, 0.5);
@@ -178,6 +194,8 @@ export class SegmentBatch {
          uniforms: {
             uRot: { value: new THREE.Matrix3() },
             uScale: { value: 1 },
+            uOffset: { value: new THREE.Vector2() },
+            uGrow: { value: 1 },
             uPersp: { value: 0 },
             uDepthMode: { value: DepthMode.None },
             uDepthA: { value: new THREE.Vector3(1, 1, 1) },

@@ -5,6 +5,7 @@ import { MemoryReactor } from "./memory-reactor.ts";
 import { LinkKind, MemoryGraph, NodeKind } from "./memory-graph.ts";
 import { scaledShape, standInGraphData } from "./graph-standin.ts";
 import { RELAX, relax } from "./memory-layout.ts";
+import { clientToDesign } from "./inspect-view.ts";
 
 /* What the memory core draws for the graph's conversation links (no GPU: the batches' own arrays
    are what would be uploaded). */
@@ -190,5 +191,119 @@ describe("the ID ring", () => {
    it("has labels before any recall when the graph has memories", () => {
       const { inside } = core();
       expect(inside.model.ring.label.filter(Boolean).length).toBeGreaterThan(0);
+   });
+});
+
+describe("inspecting the graph", () => {
+   type Mat = { uniforms: Record<string, { value: unknown }> };
+   type Seen = {
+      links: { mat: Mat };
+      nodes: { mat: Mat };
+      project(i: number, R: number): number[];
+      graphR: number;
+   };
+   const uniform = (r: MemoryReactor, name: string): unknown =>
+      (r as unknown as Seen).links.mat.uniforms[name].value;
+
+   it("at rest, draws as before: no zoom, no pan, nothing dimmed", () => {
+      const { r } = core();
+      frames(r);
+      expect(uniform(r, "uDim")).toBe(1);
+      expect(uniform(r, "uFocus")).toBe(0);
+      expect(uniform(r, "uGrow")).toBe(1);
+      expect((uniform(r, "uOffset") as THREE.Vector2).length()).toBe(0);
+   });
+
+   it("zooms and pans the graph in its shaders", () => {
+      const { r } = core();
+      frames(r);
+      const before = uniform(r, "uScale") as number;
+      r.view.wheel(0, 0, -400);
+      r.view.pan(20, -10);
+      frames(r, 120);
+      expect(before).toBeGreaterThan(0);
+      /* Inspecting holds the breathing at its smallest (0.97 of the radius), times the zoom. */
+      expect((uniform(r, "uScale") as number) / r.view.zoom).toBeCloseTo(150 * 0.97, 1);
+      /* Dots and lines grow too, slower than the spacing. */
+      const grow = (b: "nodes" | "links"): number =>
+         (r as unknown as Seen)[b].mat.uniforms.uGrow.value as number;
+      expect(grow("nodes")).toBeCloseTo(Math.sqrt(r.view.zoom), 5);
+      expect(grow("links")).toBeCloseTo(Math.cbrt(r.view.zoom), 5);
+      const o = uniform(r, "uOffset") as THREE.Vector2;
+      expect(o.x).toBeCloseTo(r.view.panX, 5);
+      expect(o.y).toBeCloseTo(r.view.panY, 5);
+   });
+
+   it("picks the memory drawn where the click lands, at any zoom and pan", () => {
+      const { r, g } = core();
+      const seen = r as unknown as Seen;
+      for (const [wheel, dx, dy] of [
+         [0, 0, 0],
+         [-500, 30, -40]
+      ]) {
+         r.view.wheel(0, 0, wheel);
+         r.view.pan(dx, dy);
+         frames(r, 120);
+         /* An entity far enough from every other one that the click can't be ambiguous. */
+         let lone = -1;
+         let room = 0;
+         for (let i = 0; i < g.entityCount; i++) {
+            if (i === g.selfNode) continue;
+            const p = [...seen.project(i, seen.graphR)];
+            let nearest = Infinity;
+            for (let j = 0; j < g.count; j++) {
+               if (j === i || g.kind[j] === NodeKind.Fact) continue;
+               const q = seen.project(j, seen.graphR);
+               nearest = Math.min(nearest, Math.hypot(q[0] - p[0], q[1] - p[1]));
+            }
+            if (nearest > room) {
+               room = nearest;
+               lone = i;
+            }
+         }
+         const p = [...seen.project(lone, seen.graphR)];
+         expect(r.pickAt(p[0] + 2, p[1] - 2)).toBe(lone);
+         expect(r.pickAt(p[0] + 200, p[1] + 200)).not.toBe(lone);
+      }
+   });
+
+   it("draws design y downward on screen, as a pointer's client y runs", () => {
+      const { r } = core();
+      frames(r);
+      expect(r.root.scale.y).toBeLessThan(0); // Three's y up, flipped: design y points down
+      expect(clientToDesign(500, 700, 1000, 800, 2)).toEqual([0, 150]); // below the centre: +y
+      expect(clientToDesign(300, 100, 1000, 800, 2)).toEqual([-100, -150]);
+   });
+});
+
+describe("focusing a memory", () => {
+   type Styled = { nodes: { own: Float32Array }; links: { own: Float32Array } };
+
+   it("brings its links forward, keeps it through a re-read, and lets go when it's gone", () => {
+      const { r, g } = core();
+      frames(r);
+      const e = g.selfNode >= 0 ? g.selfNode : 0;
+      r.setFocus(e);
+      frames(r, 60);
+      const seen = r as unknown as Styled;
+      expect(seen.nodes.own[e]).toBe(3); // Own.Focus
+      expect(r.focusDetails()?.heading).toContain("ENTITY");
+      expect(r.focusMarks()[0].focus).toBe(true);
+      /* The same graph read again: still focused, on the same memory. */
+      const id = g.ids[e];
+      const again = new MemoryGraph(standInGraphData(scaledShape(80)));
+      r.setGraph(again);
+      frames(r);
+      expect(again.ids[r.view.focus]).toBe(id);
+      /* A graph without it: the focus lets go and nothing stays styled for it. */
+      const small = new MemoryGraph(standInGraphData(scaledShape(20)));
+      r.setGraph(small);
+      frames(r);
+      if (r.view.focus >= 0) expect(again.ids[r.view.focus]).toBe(id);
+      else expect(r.focusDetails()?.heading).toBe("MEMORY"); // nothing focused: where to start
+      r.resetView();
+      frames(r);
+      expect(r.view.focus).toBe(-1);
+      expect(Array.from(seen.nodes.own.subarray(0, small.count)).includes(3)).toBe(false); // drawn ones
    });
 });
