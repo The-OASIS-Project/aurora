@@ -51,6 +51,38 @@ test("the memory core shows what the conversation's context carries, at rest", a
    expect(lit, "pixels the carried memories light").toBeGreaterThan(20);
 });
 
+test("exploring the memory core: in by double-click, a memory focused, let go and out by Escape", async ({
+   page,
+   dawn
+}) => {
+   test.setTimeout(90_000); // slow where WebGL runs in software
+   await dawn.boot(SCENARIOS.memoryCore);
+   await expectSignedInShell(page);
+   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
+   /* Typing in the composer first: Escape still leaves once the composer has gone inert. */
+   await page.locator("#console textarea, #console input").first().focus();
+   const size = page.viewportSize() ?? { width: 1280, height: 720 };
+   const cx = size.width / 2;
+   const cy = size.height / 2;
+   /* On the frame's ring, above the conversation window raised over the reactor's middle. */
+   await page.mouse.dblclick(cx, cy - 0.25 * Math.min(size.width, size.height));
+   await expect(page.locator("body.memory-inspect")).toHaveCount(1);
+   await expect(page.locator(".inspect-bar")).toBeVisible();
+   /* The dashboard behind can't be reached while exploring. */
+   await expect(page.locator("#hud")).toHaveJSProperty("inert", true);
+   /* The memory at the centre: its details come up. */
+   await page.mouse.click(cx, cy);
+   await expect(page.locator(".inspect-panel")).toBeVisible();
+   await expect(page.locator(".inspect-heading")).toContainText("ENTITY");
+   /* Escape lets go of the focus first, and the next one leaves. */
+   await page.keyboard.press("Escape");
+   await expect(page.locator(".inspect-panel")).toBeHidden();
+   await expect(page.locator("body.memory-inspect")).toHaveCount(1);
+   await page.keyboard.press("Escape");
+   await expect(page.locator("body.memory-inspect")).toHaveCount(0);
+   await expect(page.locator("#hud")).toHaveJSProperty("inert", false);
+});
+
 /* The core's center, as a PNG (base64). */
 async function coreShot(page: Page, size: number): Promise<string> {
    const vp = page.viewportSize()!;

@@ -37,8 +37,9 @@ void main() {
    /* Never smaller than a device pixel across: a smaller dot is drawn at that size with its light
       scaled by its area. */
    float minR = 0.5 / uDevPx;
-   float size = max(iSize, minR);
-   float area = iSize < minR ? (iSize * iSize) / (minR * minR) : 1.0;
+   float s = iSize * uGrow;
+   float size = max(s, minR);
+   float area = s < minR ? (s * s) / (minR * minR) : 1.0;
    float alpha = iColor.a * area * ownAlpha(iOwn, depthAlpha(c.z));
    vColor = specColor(ownColor(iColor.rgb, iOwn), alpha);
    float r = size + 0.5 + 1.0 / uDevPx; // room for the outline's stroke and the soft edge
@@ -115,6 +116,8 @@ export class NodeBatch {
          uniforms: {
             uRot: { value: new THREE.Matrix3() },
             uScale: { value: 1 },
+            uOffset: { value: new THREE.Vector2() },
+            uGrow: { value: 1 },
             uPersp: { value: 0 },
             uDepthMode: { value: 1 },
             uDepthA: { value: new THREE.Vector3(1, 1, 1) },

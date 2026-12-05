@@ -42,6 +42,7 @@ import "./styles/notifications.css";
 import "./styles/dialog.css";
 import "./styles/conversations.css";
 import "./styles/standby.css";
+import "./styles/inspect.css";
 
 import { applyPalette } from "./design/tokens.ts";
 import {
@@ -66,6 +67,7 @@ import { createReactor } from "./anchor/reactor.ts";
 import { DawnIngest } from "./ingest/dawn-ws.ts";
 import type { Ingest, MicCaptureState, ReactorSink } from "./ingest/ingest.ts";
 import { mountStandby } from "./standby/standby.ts";
+import { mountMemoryInspect, type MemoryInspectView } from "./inspect/memory-inspect.ts";
 import {
    STANDBY_STEPS,
    STANDBY_DEFAULT,
@@ -143,6 +145,9 @@ const renderer = new Css3dRenderer(
    still starts, and says why the center is empty (below, once notices can show). */
 const { reactor: anchor, live: reactorLive } = createReactor(canvas);
 const hud = mountHud(stage);
+/* Exploring the memory core: it leaves when the core stops showing, on standby, and when a notice
+   opens something the faded dashboard holds. */
+const inspect: MemoryInspectView = mountMemoryInspect(stage, canvas, anchor);
 
 /* Top-centre settings menu: enable/disable which panels the dashboard shows. */
 /* Store-backed ambient panels the Panels menu can enable/disable. The music player
@@ -212,6 +217,7 @@ if (standIn) {
 }
 const applyReactorStyle = (): void => {
    const memory = display.memoryCore && memoryGraphReady;
+   if (!memory) inspect.leave();
    anchor.setStyle(memory ? "memory" : "classic");
    /* The memory core has its own frame; the classic reactor's reticle would cross it. */
    document.body.classList.toggle("reactor-memory", memory);
@@ -236,6 +242,7 @@ const notifications = new Notifications(
    /* Tap a briefing card to open its conversation (same load path the picker uses), or a
       new-mail card to open its message in the Mail panel. */
    (target) => {
+      inspect.leave(); // what it opens is in the dashboard
       if (target.kind === "conversation") ingest.loadConversation(target.id);
       else emailPanel.openMessage(target.accountId, target.messageId);
    }
@@ -285,6 +292,7 @@ if (!reactorLive)
    reactor + notification sinks (below) and the mic subscription can be decorated to feed it. */
 const standby = mountStandby({
    onStandby: (on) => {
+      if (on) inspect.leave(); // the screensaver shows the dashboard's resting state
       anchor.setStandby(on);
       /* Standby is "nobody watching": suspend the portfolio push so DAWN stops fetching from
          Schwab while the screensaver is up (resume gets a fresh snapshot instantly on wake). */
@@ -650,6 +658,14 @@ const menu = mountMenu(stage, {
             applyReactorStyle();
             saveDisplay();
          }
+      }
+   ],
+   /* A place to go, not a setting: enters the mode (the menu closes behind it). */
+   displayActions: [
+      {
+         label: "Explore Memory",
+         available: () => memoryGraphReady && display.memoryCore,
+         onClick: () => inspect.enter()
       }
    ],
    /* The memory core's colour, by hue: the bar shows the hues offered, computed like the core. */
@@ -1091,6 +1107,7 @@ function dispose(): void {
    disposeConsoleRaise();
    conversation.destroy();
    musicPlayer.destroy();
+   inspect.destroy();
    calendarPanel.destroy();
    haPanel.destroy();
    watchesPanel.destroy();

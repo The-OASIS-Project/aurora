@@ -94,6 +94,13 @@ relaxation (`memory-layout.ts`) runs in a worker the anchor owns, and a re-read 
 entities, so what's there doesn't move; once the new ones reach a tenth of the graph (at least 25), the next
 re-read relaxes them all from where they are, so the groups don't slowly loosen.
 
+The memory core can be explored in place (`src/inspect/`): a double-click on the reactor, or Display >
+Explore Memory, fades the dashboard back and gives the pointer to the graph. The wheel zooms, a drag
+turns it, a middle drag pans, and a click focuses a memory: it glides to the centre, its links and
+neighbours come forward, and a panel lists what it connects to. Escape lets go of the focus, then
+leaves. The camera rules (`inspect-view.ts`) and what a focus shows (`memory-focus.ts`) are plain
+functions; the reactor reaches the mode only through the anchor's `inspect()` facade, in client px.
+
 The anchor is a full-screen canvas that also holds the drifting particle nebula, so
 there is no compositing seam between the background and the reactor. (The bloom pass
 outputs opaque black with no alpha, which is why the ground token is pure black by
@@ -175,6 +182,7 @@ src/
   render/            css3d renderer, RenderNode contract, makeMovable + makeResizable, panel drag,
                      the sanitizing markdown renderer (markdown.ts) + the document viewer
   anchor/            the Three.js reactor (the only WebGL)
+  inspect/           exploring the memory core in place (gestures, the detail panel, labels)
   conversation/      the front window, the 3D-lean recede, generated visuals, attachment
                      display + the composer's attach/upload (attachments.ts), and the
                      ordered/expandable tool-use pills (live tool_step + reload rehydration)

@@ -44,11 +44,21 @@ import { RingText } from "./ring-text.ts";
 import { DepthMode, Own, SegmentBatch } from "./segment-batch.ts";
 import { NodeBatch } from "./node-batch.ts";
 import { GlowBatch } from "./glow-batch.ts";
+import { InspectView, nearestPoint } from "./inspect-view.ts";
+import {
+   focusInfo,
+   focusLabel,
+   labelled,
+   neighboursOf,
+   type FocusInfo,
+   type FocusMark
+} from "./memory-focus.ts";
 
 const TAU = Math.PI * 2;
 /* The whole core is drawn at this share of the design's size, and its outer band (the ID ring and
    the frame) pulled in further, to 80% of the design's radii on screen. */
-const CORE_SCALE = 0.85;
+export const CORE_SCALE = 0.85;
+
 const ID_RING_R = 326; // x 0.85: 0.8 of the design's 346
 const FRAME_R = 350; // x 0.85: 0.8 of the design's 372
 const GAUGE_R = 172;
@@ -129,7 +139,24 @@ export class MemoryReactor implements ReactorCore {
    private linkHot = new Uint8Array(0);
    private hotLinks = new Int32Array(0);
    private hotLinkCount = 0;
-   private graphR = GRAPH_RADIUS_PX; // this frame's graph radius (it breathes)
+   private graphR = GRAPH_RADIUS_PX; // this frame's graph radius (it breathes, and zooms)
+   /* Zoom, pan, rotation and focus (the inspect mode feeds it; at rest it only turns the graph). */
+   readonly view = new InspectView();
+   private wob = { x: 0, y: 0 }; // this frame's wobble, stilled while inspecting
+   /* The focus as styled: per node 1 = the focus, 2 = a neighbour; per link 1 = one of its own. */
+   private focusMask = new Uint8Array(0);
+   private focusLinkMask = new Uint8Array(0);
+   private styledFocus = -1;
+   private focusId: string | null = null; // kept across a graph re-read
+   private focusNear: number[] = [];
+   private focusLabelled: number[] = []; // the focus, then its labelled neighbours
+   private focusTexts: string[] = []; // their labels
+   private info: FocusInfo | null = null;
+   /* A hub's links and facts light less, so thousands of them stay lines rather than a blaze. */
+   private focusFade = 1;
+   private readonly marks: FocusMark[] = [];
+   /* Bumped when a focus is styled and its details are ready (the inspect panel redraws on it). */
+   focusVersion = 0;
    private styledCarried = -1; // the carried set the quiet style was drawn for
    private prevHot = new Int32Array(0);
    private prevHotCount = 0;
@@ -192,6 +219,16 @@ export class MemoryReactor implements ReactorCore {
    setGraph(g: MemoryGraph | null): void {
       this.graph = g;
       this.easeFrom = null;
+      /* A focus stays on its memory through a re-read, or lets go when the memory is gone. */
+      const kept = g && this.focusId ? g.nodeOf(this.focusId) : -1;
+      if (kept >= 0 && kept < MAX_NODES) this.view.focus = kept;
+      else this.setFocus(-1);
+      this.focusMask = new Uint8Array(g ? Math.min(g.count, MAX_NODES) : 0);
+      this.focusLinkMask = new Uint8Array(g ? g.linkA.length : 0);
+      this.styledFocus = -2; // restyled (and the panel redrawn) on the next frame, focus or not
+      this.focusNear = [];
+      this.focusLabelled = [];
+      this.info = null; // the panel keeps showing the last details until applyFocus rebuilds them
       if (!g) {
          this.nodes.commitLayout(0);
          this.links.commit(0);
@@ -281,35 +318,40 @@ export class MemoryReactor implements ReactorCore {
 
       /* The voice ring first: its mean level drives the core and the field. */
       const energy = this.voiceEnergy(mt);
-      this.model.tick(
-         dt,
-         energy,
-         this.reduced,
-         this.lastMt < 0 ? 0 : Math.max(0, mt - this.lastMt)
-      );
+      const dmt = this.lastMt < 0 ? 0 : Math.max(0, mt - this.lastMt);
+      this.model.tick(dt, energy, this.reduced, dmt);
       this.lastMt = mt;
+      const v = this.view;
+      v.tick(dt, dmt, this.reduced);
+      /* Inspecting, nothing drifts (the graph and the orbits share the wobble), and the instruments
+         fade as the graph is zoomed. */
+      const still = 1 - v.calm;
+      const w = wobbleAt(mt);
+      this.wob.x = w.x * still;
+      this.wob.y = w.y * still;
+      const inst = lightGain * v.instA;
       const p = this.model.p;
       this.hesitation +=
          (this.hesitationTarget - this.hesitation) * (this.reduced ? 1 : 1 - Math.exp(-2.6 * dt));
       this.tint(p.hue);
 
-      const breath = 0.5 + 0.5 * Math.sin(mt * 0.9);
+      const breath = (0.5 + 0.5 * Math.sin(mt * 0.9)) * still;
       const pulse = 0.5 + 0.5 * Math.sin(mt * p.rate);
       const I = (p.core + p.pulse * pulse + 0.1 * energy + p.attend * 0.12 * energy) * lightGain;
 
       this.flat.begin();
       this.glows.begin();
       this.ripples.begin();
-      this.drawFrame(lightGain);
-      this.drawIdRing(lightGain);
-      this.drawGauge(lightGain);
-      this.drawVoiceRing(mt, p.bar, p.hue, lightGain);
+      this.drawFrame(inst);
+      this.drawIdRing(inst);
+      this.drawGauge(inst);
+      this.drawVoiceRing(mt, p.bar, p.hue, inst);
       this.drawNucleus(I);
       this.drawWave(p.recall, lightGain);
       this.drawGraph(mt, breath, I, p.hue, lightGain);
       this.drawLearning(lightGain);
-      this.drawField(dt, mt, energy, lightGain);
-      this.drawOrbits(dt, mt, lightGain);
+      this.drawField(dt, mt, energy, inst);
+      this.drawOrbits(dt, mt, inst);
       this.flat.end();
       this.glows.end();
       this.ripples.end();
@@ -506,6 +548,10 @@ export class MemoryReactor implements ReactorCore {
    }
 
    private drawNucleus(I: number): void {
+      /* It zooms and pans with the graph it sits in. */
+      const v = this.view;
+      this.nucleus.mesh.position.set(v.panX, v.panY, this.nucleus.mesh.position.z);
+      this.nucleus.mesh.scale.set(v.zoom, v.zoom, 1);
       const s = this.cEntity;
       this.nucleus.setStop(0, 0, specColor(s, 0.42 * I, this.lin));
       this.nucleus.setStop(1, 37.5, specColor(this.cBody, 0.1 * I, this.lin));
@@ -517,7 +563,15 @@ export class MemoryReactor implements ReactorCore {
       const w = this.model.wave;
       if (w < 0) return;
       const a = 0.55 * Math.pow(1 - w, 1.5) * recall * light;
-      this.ringArcs(this.flat, 0, 0, w * FIELD_RADIUS, 1.5, specColor(this.cWhite, a, this.lin));
+      const v = this.view; // from the graph's centre, at its zoom
+      this.ringArcs(
+         this.flat,
+         v.panX,
+         v.panY,
+         w * FIELD_RADIUS * v.zoom,
+         1.5,
+         specColor(this.cWhite, a, this.lin)
+      );
    }
 
    /* --- The graph --------------------------------------------------------------------------- */
@@ -616,6 +670,21 @@ export class MemoryReactor implements ReactorCore {
       memory the conversation carries is a soft white dot at any depth, with no glow. */
    private quietNode(i: number, k: number): void {
       const summary = k === NodeKind.Summary;
+      const f = this.focusMask[i];
+      if (f) {
+         const size = Math.max(this.baseSize[i], k === NodeKind.Fact ? 2.4 : 3.5);
+         if (f === 1) this.nodes.style(i, size * 1.6 + 2, FIXED.recalled, 1, Own.Focus, summary);
+         else
+            this.nodes.style(
+               i,
+               size,
+               this.kindColor(k),
+               k === NodeKind.Fact ? 0.85 * this.focusFade : 0.85,
+               Own.Focus,
+               summary
+            );
+         return;
+      }
       if (this.model.carried[i]) {
          const size = k === NodeKind.Fact ? 1.6 : this.baseSize[i];
          this.nodes.style(i, size, FIXED.recalled, CARRIED_ALPHA, Own.Intensity, summary);
@@ -637,6 +706,11 @@ export class MemoryReactor implements ReactorCore {
    private quietLink(l: number, k: number): void {
       const g = this.graph;
       const m = this.model;
+      if (this.focusLinkMask[l]) {
+         const c = k === LinkKind.Tether ? this.shades.body : this.shades.relation;
+         this.links.style(l, this.linkWidth[l] * 1.4 + 0.4, c, 0.7 * this.focusFade, Own.Focus);
+         return;
+      }
       if (
          g &&
          (k === LinkKind.Relation
@@ -664,6 +738,124 @@ export class MemoryReactor implements ReactorCore {
       );
    }
 
+   /* --- Inspecting: the inspect mode's gestures, in design px from the centre -------------------- */
+
+   /* Inside the frame's circle (where a double-click enters the mode). */
+   insideFrame(x: number, y: number): boolean {
+      return Math.hypot(x, y) <= FRAME_R;
+   }
+
+   wheelAt(x: number, y: number, deltaY: number): void {
+      const v = this.view;
+      const at = v.focus >= 0 && this.graph ? [...this.project(v.focus, this.graphR)] : undefined;
+      v.wheel(x, y, deltaY, at);
+   }
+
+   /* A drag's step: turns the graph, or (pan) moves the view. */
+   dragBy(dx: number, dy: number, pan: boolean): void {
+      if (pan) this.view.pan(dx, dy);
+      else this.view.turn(dx, dy);
+   }
+
+   setDragging(on: boolean): void {
+      this.view.drag = on;
+   }
+
+   resetView(): void {
+      this.setFocus(-1);
+      this.view.reset();
+   }
+
+   /* Focus node i (or, -1, let go): it glides to the centre, its links and neighbours come
+      forward and the rest dims. */
+   setFocus(i: number): void {
+      const g = this.graph;
+      const v = this.view;
+      if (i < 0 || !g || i >= Math.min(g.count, MAX_NODES)) {
+         v.clearFocus();
+         this.focusId = null;
+      } else {
+         v.focusOn(i, [...this.project(i, this.graphR)]);
+         this.focusId = g.ids[i];
+      }
+   }
+
+   /* The focused memory's details for the panel (null: none). */
+   focusDetails(): FocusInfo | null {
+      return this.view.focus >= 0 && this.view.focus === this.styledFocus ? this.info : null;
+   }
+
+   /* What to label this frame, in design px: the focus, then its labelled neighbours. Shown once
+      the focus has mostly come in. The array is reused frame to frame. */
+   focusMarks(): readonly FocusMark[] {
+      const g = this.graph;
+      const v = this.view;
+      const out = this.marks;
+      if (!g || v.focus < 0 || v.focus !== this.styledFocus || v.focusAmt < 0.5) {
+         out.length = 0;
+         return out;
+      }
+      const all = this.focusLabelled;
+      out.length = all.length;
+      for (let j = 0; j < all.length; j++) {
+         const p = this.project(all[j], this.graphR);
+         const m = (out[j] ??= { label: "", x: 0, y: 0, focus: false });
+         m.label = this.focusTexts[j];
+         m.x = p[0];
+         m.y = p[1];
+         m.focus = j === 0;
+      }
+      return out;
+   }
+
+   /* Style the focus the view holds now, putting the last one back to quiet. */
+   private applyFocus(g: MemoryGraph): void {
+      const restyle = (): void => {
+         for (const n of [this.styledFocus, ...this.focusNear])
+            if (n >= 0) this.quietNode(n, g.kind[n]);
+         if (this.styledFocus >= 0)
+            for (const l of this.nodeLinks[this.styledFocus] ?? [])
+               this.quietLink(l, g.linkKind[l]);
+      };
+      this.focusMask.fill(0);
+      this.focusLinkMask.fill(0);
+      restyle();
+      const i = this.view.focus;
+      this.styledFocus = i;
+      this.focusNear = [];
+      this.focusLabelled = [];
+      this.info = null;
+      if (i >= 0) {
+         const links = this.nodeLinks[i] ?? new Int32Array(0);
+         this.focusFade = Math.max(0.12, Math.min(1, Math.sqrt(60 / Math.max(1, links.length))));
+         this.focusNear = neighboursOf(g, links, i).filter((n) => n < this.focusMask.length);
+         this.focusLabelled = [i, ...labelled(g, this.focusNear)];
+         this.focusTexts = this.focusLabelled.map((n) => focusLabel(g, n));
+         for (const n of this.focusNear) this.focusMask[n] = 2;
+         this.focusMask[i] = 1;
+         for (const l of links) this.focusLinkMask[l] = 1;
+         this.info = focusInfo(g, links, i);
+         restyle();
+      }
+      this.focusVersion++;
+   }
+
+   /* The memory drawn nearest a point (design px, as drawn this frame) within reach: entities and
+      summaries, facts too once zoomed in 3x (before that they're too dense to click); or -1. */
+   pickAt(x: number, y: number): number {
+      const g = this.graph;
+      if (!g) return -1;
+      const facts = this.view.zoom >= 3;
+      const R = this.graphR;
+      return nearestPoint(
+         Math.min(g.count, MAX_NODES),
+         (i) => (!facts && g.kind[i] === NodeKind.Fact ? null : this.project(i, R)),
+         (i) => Math.max(9, this.baseSize[i] * Math.sqrt(this.view.zoom) + 5),
+         x,
+         y
+      );
+   }
+
    /* A point of the graph on screen (design px), through this frame's rotation and perspective. */
    private project(i: number, R: number): number[] {
       const e = this.rot.elements;
@@ -674,8 +866,8 @@ export class MemoryReactor implements ReactorCore {
       const qy = e[1] * x + e[4] * y + e[7] * z;
       const qz = e[2] * x + e[5] * y + e[8] * z;
       const s = 1 + qz * 0.14;
-      this.scratchP[0] = qx * R * s;
-      this.scratchP[1] = qy * R * s;
+      this.scratchP[0] = qx * R * s + this.view.panX;
+      this.scratchP[1] = qy * R * s + this.view.panY;
       this.scratchP[2] = qz;
       return this.scratchP;
    }
@@ -683,20 +875,32 @@ export class MemoryReactor implements ReactorCore {
    private drawGraph(mt: number, breath: number, I: number, hue: number, light: number): void {
       const g = this.graph;
       const m = this.model;
-      const wob = wobbleAt(mt);
-      const rx = mt * 0.06 + wob.x;
-      const ry = mt * 0.11 + wob.y;
+      const v = this.view;
+      const rx = v.rotX + this.wob.x;
+      const ry = v.rotY + this.wob.y;
       this.mA.set(1, 0, 0, 0, Math.cos(rx), -Math.sin(rx), 0, Math.sin(rx), Math.cos(rx));
       this.mB.set(Math.cos(ry), 0, Math.sin(ry), 0, 1, 0, -Math.sin(ry), 0, Math.cos(ry));
       this.rot.multiplyMatrices(this.mB, this.mA);
-      const R = GRAPH_RADIUS_PX * (0.97 + 0.03 * breath);
+      const R = GRAPH_RADIUS_PX * (0.97 + 0.03 * breath) * v.zoom;
       this.graphR = R;
       this.orient(this.links.mat, R);
       this.orient(this.nodes.mat, R);
       this.links.setLight(I, hue);
       this.nodes.setLight(I, hue);
+      /* A focus dims what's quiet and brings in its own links and neighbours (Own.Focus). */
+      const dim = 1 - 0.82 * v.focusAmt;
+      const focusA = v.focusAmt * light;
+      this.links.mat.uniforms.uDim.value = dim;
+      this.nodes.mat.uniforms.uDim.value = dim;
+      this.links.mat.uniforms.uFocus.value = focusA;
+      this.nodes.mat.uniforms.uFocus.value = focusA;
+      /* Zoomed in, dots and lines grow, slower than the spacing so a cluster still comes apart. */
+      this.nodes.mat.uniforms.uGrow.value = Math.sqrt(v.zoom);
+      this.links.mat.uniforms.uGrow.value = Math.cbrt(v.zoom);
       if (!g) return;
       if (m.carriedVersion !== this.styledCarried) this.restyleQuiet();
+      if (v.focus !== this.styledFocus) this.applyFocus(g);
+      if (v.focus >= 0) v.lockStep(this.project(v.focus, R)); // reads it before the next project()
 
       /* Last frame's hot nodes and their links go quiet again; this frame's are drawn hot. Only
          what changed is uploaded. */
@@ -822,6 +1026,7 @@ export class MemoryReactor implements ReactorCore {
    private orient(mat: THREE.ShaderMaterial, R: number): void {
       (mat.uniforms.uRot.value as THREE.Matrix3).copy(this.rot);
       mat.uniforms.uScale.value = R;
+      (mat.uniforms.uOffset.value as THREE.Vector2).set(this.view.panX, this.view.panY);
    }
 
    /* One field grid at this frame's rotation, brightness and tint (hidden when it has faded out). */
@@ -1034,7 +1239,7 @@ export class MemoryReactor implements ReactorCore {
 
    private drawOrbits(dt: number, mt: number, light: number): void {
       const gauge = Math.max(this.model.p.gauge, this.strain);
-      const wob = wobbleAt(mt);
+      const wob = this.wob;
       const lines = this.orbitLines;
       let n = 0;
       const surgeDepth = Math.min(0.85, 1.4 * Math.max(0, gauge - 0.4) * this.hesitation);

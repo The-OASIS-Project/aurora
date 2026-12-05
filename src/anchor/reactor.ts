@@ -12,6 +12,7 @@ export type { Reactor };
 
 /* The stand-in when there is no reactor: every call does nothing. */
 const NO_REACTOR: Reactor = {
+   inspect: () => null,
    resize: () => {},
    setState: () => {},
    startBoot: () => {},
