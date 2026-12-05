@@ -192,7 +192,8 @@ export function mountMemoryInspect(
 
    const onWheel = (e: WheelEvent): void => {
       const target = e.target instanceof Element ? e.target : null;
-      if (target?.closest(".notice-card, .inspect-panel")) return; // they keep their own scroll
+      /* They keep their own scroll: notices, the panel, and a dialog or the login card over the mode. */
+      if (target?.closest(".notice-card, .inspect-panel, .dialog-overlay, #login-overlay")) return;
       e.preventDefault();
       const dy = e.deltaMode === 1 ? e.deltaY * LINE_PX : e.deltaY;
       controls()?.wheel(e.clientX, e.clientY, dy);
