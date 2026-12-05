@@ -65,6 +65,22 @@ describe("the inspect view", () => {
       expect(off(drawn(v, p))).toBeLessThan(3);
    });
 
+   it("keeps a locked focus centred on every frame of a turning drag", () => {
+      const v = new InspectView();
+      const p = [120, 0];
+      v.focusOn(1, drawn(v, p));
+      settle(v, p);
+      v.drag = true;
+      let worst = 0;
+      for (let i = 0; i < 30; i++) {
+         v.turn(4, 0); // half a second, 4 design px a frame
+         v.lockStep(drawn(v, p)); // as the reactor does, before drawing the frame
+         worst = Math.max(worst, off(drawn(v, p)));
+         v.tick(1 / 60, 1 / 60, false);
+      }
+      expect(worst).toBeLessThan(1);
+   });
+
    it("pans by exactly the drag, without turning, and lets the focus move with it", () => {
       const v = new InspectView();
       const p = [60, 30];

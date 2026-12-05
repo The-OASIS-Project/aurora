@@ -28,6 +28,7 @@ export class InspectView {
    rotY = 0;
    focus = -1; // node index, or -1
    lock = false; // the focus is held at the centre
+   private held: number[] | null = null; // where the locked focus sat last frame, at 1x and no pan
    focusAmt = 0; // eased 0..1 toward a focus
    calm = 0; // eased 0..1 toward inspecting
    drag = false;
@@ -99,6 +100,7 @@ export class InspectView {
       this.panX += dx;
       this.panY += dy;
       this.lock = false;
+      this.held = null;
    }
 
    /* Focus node i, drawn now at `at` (design px, pan included): zoom to at least FOCUS_ZOOM and aim
@@ -107,22 +109,33 @@ export class InspectView {
       const tz = Math.max(this.tz, FOCUS_ZOOM);
       this.focus = i;
       this.lock = true;
+      this.held = null;
       this.tpx = -(at[0] - this.panX) * (tz / this.zoom);
       this.tpy = -(at[1] - this.panY) * (tz / this.zoom);
       this.tz = tz;
    }
 
-   /* Each frame while locked: correct the pan target for where the focus is drawn now (`at`), so it
-      stays centred through turning and zooming. */
+   /* Each frame while locked, with the focus drawn at `at` before this frame's pan is used: aim
+      the pan at it, and move the pan itself by however far turning moved it since the last frame,
+      so it stays centred during a drag, not only once the easing catches up. Only the glide in
+      (and zooming) eases. */
    lockStep(at: readonly number[]): void {
       if (this.focus < 0 || !this.lock) return;
-      this.tpx = -(at[0] - this.panX) * (this.tz / this.zoom);
-      this.tpy = -(at[1] - this.panY) * (this.tz / this.zoom);
+      const x = (at[0] - this.panX) / this.zoom;
+      const y = (at[1] - this.panY) / this.zoom;
+      if (this.held) {
+         this.panX -= (x - this.held[0]) * this.zoom;
+         this.panY -= (y - this.held[1]) * this.zoom;
+      }
+      this.held = [x, y];
+      this.tpx = -x * this.tz;
+      this.tpy = -y * this.tz;
    }
 
    clearFocus(): void {
       this.focus = -1;
       this.lock = false;
+      this.held = null;
    }
 
    /* Back to the whole graph: no focus, 1x, centred. */

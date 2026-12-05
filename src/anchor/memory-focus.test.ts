@@ -33,6 +33,23 @@ describe("a focused memory", () => {
       for (const r of related?.entries ?? []) expect(g.kind[r.node]).toBe(NodeKind.Entity);
    });
 
+   it("lists every link a summary has, whichever end it is", () => {
+      let checked = 0;
+      for (let i = 0; i < g.count; i++) {
+         if (g.kind[i] !== NodeKind.Summary) continue;
+         const links = linksOf(g, i);
+         const others = new Set(
+            links
+               .filter((l) => g.linkKind[l] !== LinkKind.Tether)
+               .map((l) => (g.linkA[l] === i ? g.linkB[l] : g.linkA[l]))
+         );
+         const about = focusInfo(g, links, i).sections.find((s) => s.title === "About");
+         expect((about?.entries.length ?? 0) + (about?.more ?? 0)).toBe(others.size);
+         checked++;
+      }
+      expect(checked).toBeGreaterThan(0);
+   });
+
    it("names a fact's entity first", () => {
       const f = g.entityCount; // facts follow the entities
       expect(g.kind[f]).toBe(NodeKind.Fact);

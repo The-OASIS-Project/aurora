@@ -124,10 +124,14 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
       };
    }
 
-   /* What its conversation (or meaning) links it to. */
-   const targets = all
-      .filter((l) => g.linkA[l] === i && g.linkKind[l] !== LinkKind.Tether)
-      .map((l) => g.linkB[l]);
+   /* What its conversation (or meaning) links it to, from either end. */
+   const targets = [
+      ...new Set(
+         all
+            .filter((l) => g.linkKind[l] !== LinkKind.Tether)
+            .map((l) => (g.linkA[l] === i ? g.linkB[l] : g.linkA[l]))
+      )
+   ];
    if (g.kind[i] === NodeKind.Summary) {
       return {
          heading: "SUMMARY",

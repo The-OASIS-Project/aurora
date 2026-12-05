@@ -850,7 +850,15 @@ export class MemoryReactor implements ReactorCore {
       return nearestPoint(
          Math.min(g.count, MAX_NODES),
          (i) => (!facts && g.kind[i] === NodeKind.Fact ? null : this.project(i, R)),
-         (i) => Math.max(9, this.baseSize[i] * Math.sqrt(this.view.zoom) + 5),
+         /* As drawn (a focus and its neighbours are bigger), a square to its corner. */
+         (i) =>
+            Math.max(
+               9,
+               this.nodes.size[i] *
+                  (this.nodes.shape[i] ? Math.SQRT2 : 1) *
+                  Math.sqrt(this.view.zoom) +
+                  5
+            ),
          x,
          y
       );
@@ -883,6 +891,8 @@ export class MemoryReactor implements ReactorCore {
       this.rot.multiplyMatrices(this.mB, this.mA);
       const R = GRAPH_RADIUS_PX * (0.97 + 0.03 * breath) * v.zoom;
       this.graphR = R;
+      /* A locked focus moves the pan before it reaches the shaders (it reads `project` at once). */
+      if (g && v.focus >= 0) v.lockStep(this.project(v.focus, R));
       this.orient(this.links.mat, R);
       this.orient(this.nodes.mat, R);
       this.links.setLight(I, hue);
@@ -900,7 +910,6 @@ export class MemoryReactor implements ReactorCore {
       if (!g) return;
       if (m.carriedVersion !== this.styledCarried) this.restyleQuiet();
       if (v.focus !== this.styledFocus) this.applyFocus(g);
-      if (v.focus >= 0) v.lockStep(this.project(v.focus, R)); // reads it before the next project()
 
       /* Last frame's hot nodes and their links go quiet again; this frame's are drawn hot. Only
          what changed is uploaded. */
