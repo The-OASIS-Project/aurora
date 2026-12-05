@@ -47,6 +47,7 @@ import { GlowBatch } from "./glow-batch.ts";
 import { InspectView, nearestPoint } from "./inspect-view.ts";
 import {
    focusInfo,
+   startInfo,
    focusLabel,
    labelled,
    neighboursOf,
@@ -780,9 +781,13 @@ export class MemoryReactor implements ReactorCore {
       }
    }
 
-   /* The focused memory's details for the panel (null: none). */
+   /* The focused memory's details for the panel, or with nothing focused where to start (null
+      while a focus is being styled, or with no graph). */
    focusDetails(): FocusInfo | null {
-      return this.view.focus >= 0 && this.view.focus === this.styledFocus ? this.info : null;
+      const v = this.view;
+      if (v.focus !== this.styledFocus || !this.graph) return null;
+      if (v.focus < 0) this.info ??= startInfo(this.graph); // built when the panel first asks
+      return this.info;
    }
 
    /* What to label this frame, in design px: the focus, then its labelled neighbours. Shown once

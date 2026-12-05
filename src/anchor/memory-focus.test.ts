@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LinkKind, MemoryGraph, NodeKind } from "./memory-graph.ts";
 import { scaledShape, standInGraphData } from "./graph-standin.ts";
-import { focusInfo, labelled, neighboursOf } from "./memory-focus.ts";
+import { focusInfo, labelled, neighboursOf, startInfo } from "./memory-focus.ts";
 
 /* Every link touching node i (what the reactor keeps per node). */
 const linksOf = (g: MemoryGraph, i: number): number[] => {
@@ -48,6 +48,16 @@ describe("a focused memory", () => {
          checked++;
       }
       expect(checked).toBeGreaterThan(0);
+   });
+
+   it("offers where to start with nothing focused: You, then the most-connected entities", () => {
+      const start = startInfo(g).sections[0].entries;
+      expect(start[0].label).toBe("You");
+      expect(start.length).toBeLessThanOrEqual(9);
+      for (const e of start) expect(g.kind[e.node]).toBe(NodeKind.Entity);
+      const linksOf1 = (n: number): number => linksOf(g, n).length;
+      const rest = start.slice(1).map((e) => linksOf1(e.node));
+      expect(rest).toEqual([...rest].sort((a, b) => b - a)); // the most links first
    });
 
    it("names a fact's entity first", () => {

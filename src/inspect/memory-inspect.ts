@@ -105,7 +105,9 @@ export function mountMemoryInspect(
       panel.scrollTop = scroll;
    };
 
-   /* Reuses the label elements; text is written only when it changes. */
+   /* Reuses the label elements; text is written (and its box measured) only when it changes. A
+      neighbour's label that would cover the focus's own is left out. */
+   const sizes: { w: number; h: number }[] = [];
    const placeLabels = (list: readonly FocusMark[]): void => {
       labels.hidden = list.length === 0;
       while (labels.childElementCount < list.length) {
@@ -118,9 +120,17 @@ export function mountMemoryInspect(
          const m = list[j];
          el.hidden = !m;
          if (!m) continue;
-         if (el.textContent !== m.label) el.textContent = m.label;
+         if (el.textContent !== m.label) {
+            el.textContent = m.label;
+            sizes[j] = { w: el.offsetWidth, h: el.offsetHeight };
+         }
          el.classList.toggle("focus", m.focus);
          el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
+         const f = list[0];
+         const a = sizes[0];
+         const b = sizes[j];
+         if (j > 0 && f.focus && a && b)
+            el.hidden = m.x < f.x + a.w && f.x < m.x + b.w && m.y < f.y + a.h && f.y < m.y + b.h; // boxes overlap
       }
    };
 

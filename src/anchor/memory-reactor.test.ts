@@ -300,7 +300,7 @@ describe("focusing a memory", () => {
       r.setGraph(small);
       frames(r);
       if (r.view.focus >= 0) expect(again.ids[r.view.focus]).toBe(id);
-      else expect(r.focusDetails()).toBeNull();
+      else expect(r.focusDetails()?.heading).toBe("MEMORY"); // nothing focused: where to start
       r.resetView();
       frames(r);
       expect(r.view.focus).toBe(-1);

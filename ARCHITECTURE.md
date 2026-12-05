@@ -97,8 +97,10 @@ re-read relaxes them all from where they are, so the groups don't slowly loosen.
 The memory core can be explored in place (`src/inspect/`): a double-click on the reactor, or Display >
 Explore Memory, fades the dashboard back and gives the pointer to the graph. The wheel zooms, a drag
 turns it, a middle drag pans, and a click focuses a memory: it glides to the centre, its links and
-neighbours come forward, and a panel lists what it connects to. Escape lets go of the focus, then
-leaves. The camera rules (`inspect-view.ts`) and what a focus shows (`memory-focus.ts`) are plain
+neighbours come forward, and a panel lists what it connects to. With nothing focused the panel offers
+where to start (You, then the most-connected entities), so the mode works from the keyboard too.
+Over the panel the wheel scrolls it, on purpose, so a long list stays reachable; elsewhere it zooms.
+Escape lets go of the focus, then leaves. The camera rules (`inspect-view.ts`) and what a focus shows (`memory-focus.ts`) are plain
 functions; the reactor reaches the mode only through the anchor's `inspect()` facade, in client px.
 
 The anchor is a full-screen canvas that also holds the drifting particle nebula, so

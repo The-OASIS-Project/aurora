@@ -70,13 +70,30 @@ test("exploring the memory core: in by double-click, a memory focused, let go an
    await expect(page.locator(".inspect-bar")).toBeVisible();
    /* The dashboard behind can't be reached while exploring. */
    await expect(page.locator("#hud")).toHaveJSProperty("inert", true);
-   /* The memory at the centre: its details come up. */
+   /* Nothing focused yet: the panel offers where to start. */
+   const heading = page.locator(".inspect-heading");
+   const title = page.locator(".inspect-title");
+   await expect(heading).toHaveText("MEMORY");
+   /* The memory at the centre (You): its details come up. */
    await page.mouse.click(cx, cy);
-   await expect(page.locator(".inspect-panel")).toBeVisible();
-   await expect(page.locator(".inspect-heading")).toContainText("ENTITY");
-   /* Escape lets go of the focus first, and the next one leaves. */
+   await expect(heading).toContainText("ENTITY");
+   const you = (await title.textContent()) ?? "";
+   /* A neighbour's dot, where its label marks it: clicking it focuses it. */
+   const mark = page.locator(".inspect-label:not(.focus):visible").first();
+   await expect(mark).toBeVisible();
+   const at = await mark.evaluate((el) => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+      return [m.m41, m.m42];
+   });
+   await page.mouse.click(at[0], at[1]);
+   await expect(title).not.toHaveText(you);
+   const neighbour = (await title.textContent()) ?? "";
+   /* A panel entry focuses what it names. */
+   await page.locator(".inspect-entry").first().click();
+   await expect(title).not.toHaveText(neighbour);
+   /* Escape lets go of the focus first (back to where to start), and the next one leaves. */
    await page.keyboard.press("Escape");
-   await expect(page.locator(".inspect-panel")).toBeHidden();
+   await expect(heading).toHaveText("MEMORY");
    await expect(page.locator("body.memory-inspect")).toHaveCount(1);
    await page.keyboard.press("Escape");
    await expect(page.locator("body.memory-inspect")).toHaveCount(0);

@@ -66,6 +66,40 @@ export function labelled(g: MemoryGraph, neighbours: readonly number[]): number[
       .slice(0, LABELS_MAX);
 }
 
+/* The panel with nothing focused: the whole memory, and where to start (You, then the
+   most-connected entities): a way in that needs no pointer. */
+export function startInfo(g: MemoryGraph): FocusInfo {
+   const count = (k: number): number => {
+      let n = 0;
+      for (let i = 0; i < g.count; i++) if (g.kind[i] === k) n++;
+      return n;
+   };
+   /* By links, not weight: weight is capped, so a big memory's hubs would tie. */
+   const links = new Uint32Array(g.entityCount);
+   for (let l = 0; l < g.linkA.length; l++) {
+      if (g.linkA[l] < g.entityCount) links[g.linkA[l]]++;
+      if (g.linkB[l] < g.entityCount) links[g.linkB[l]]++;
+   }
+   const heaviest: number[] = [];
+   for (let i = 0; i < g.entityCount; i++) if (i !== g.selfNode) heaviest.push(i);
+   heaviest.sort((a, b) => links[b] - links[a]);
+   const start = [...(g.selfNode >= 0 ? [g.selfNode] : []), ...heaviest.slice(0, 8)];
+   return {
+      heading: "MEMORY",
+      title: "Explore",
+      stats: `${count(NodeKind.Entity)} entities · ${count(NodeKind.Fact)} facts · ${count(NodeKind.Summary)} summaries`,
+      sections: start.length
+         ? [
+              {
+                 title: "Start from",
+                 entries: start.map((n) => ({ label: focusLabel(g, n), node: n })),
+                 more: 0
+              }
+           ]
+         : []
+   };
+}
+
 /* What the detail panel shows for node i (its links: `links`, the reactor's per-node list). */
 export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): FocusInfo {
    const num = (n: number): number => Number(g.ids[n].slice(g.ids[n].indexOf(":") + 1));
