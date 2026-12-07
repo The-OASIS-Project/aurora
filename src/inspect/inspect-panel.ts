@@ -25,12 +25,14 @@ export function mountInspectPanel(
       their text doesn't blink back to ids; only what the panel shows is kept. */
    let lastKnown = new Map<string, MemoryItem>();
    let render = 0; // the panel shown: an answer for an earlier one is dropped
+   let shownItem: string | null = null; // the memory the panel shows ("" for where to start)
 
    const showDetails = (info: FocusInfo | null): void => {
       const token = ++render;
       panel.hidden = !info;
       if (!info) {
          panel.replaceChildren();
+         shownItem = null;
          return;
       }
       const line = (cls: string, text: string): HTMLDivElement => {
@@ -64,7 +66,10 @@ export function mountInspectPanel(
          if (s.more > 0) list.append(line("inspect-more", `+${s.more} more`));
          parts.push(list);
       }
-      const scroll = panel.scrollTop; // a graph re-read rebuilds the same focus: stay put
+      /* A graph re-read rebuilds the same memory: stay where the reader was. Another memory
+         opens at its top. */
+      const scroll = info.itemId === shownItem ? panel.scrollTop : 0;
+      shownItem = info.itemId;
       panel.replaceChildren(...parts);
 
       /* What to ask DAWN: the focus, the facts and summaries listed, the Related predicates. */

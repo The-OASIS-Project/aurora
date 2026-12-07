@@ -143,6 +143,16 @@ describe("the explore panel", () => {
       p.show(acme); // a graph re-read rebuilds it: the text is there before the answer
       expect(p.el.textContent).toContain("Acme makes rockets");
    });
+
+   it("keeps its scroll when the same memory is rebuilt, and opens another at the top", () => {
+      const p = panel();
+      p.show(acme);
+      p.el.scrollTop = 120;
+      p.show(acme); // a graph re-read
+      expect(p.el.scrollTop).toBe(120);
+      p.show({ ...acme, itemId: "entity:9", title: "Other" }); // another memory
+      expect(p.el.scrollTop).toBe(0);
+   });
 });
 
 describe("placing labels", () => {
