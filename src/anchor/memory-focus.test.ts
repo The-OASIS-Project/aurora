@@ -115,5 +115,11 @@ describe("a focused memory", () => {
       });
       const fact = info.sections.find((x) => x.title === "Newest facts")?.entries[0];
       expect(fact).toMatchObject({ itemId: "fact:20" });
+      /* With names, the user's own is "You"; without (an older DAWN), its id, as before. */
+      expect(focusInfo(named, linksOf(named, named.selfNode), named.selfNode).title).toBe("You");
+      const self = g.selfNode >= 0 ? g.selfNode : 0;
+      expect(focusInfo(g, linksOf(g, self), self).title).toBe(
+         g.ids[self].replace(/^entity:/, "E·")
+      );
    });
 });

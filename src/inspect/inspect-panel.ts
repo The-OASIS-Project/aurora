@@ -66,7 +66,6 @@ export function mountInspectPanel(
       }
       const scroll = panel.scrollTop; // a graph re-read rebuilds the same focus: stay put
       panel.replaceChildren(...parts);
-      panel.scrollTop = scroll;
 
       /* What to ask DAWN: the focus, the facts and summaries listed, the Related predicates. */
       const ids = new Set<string>();
@@ -83,7 +82,7 @@ export function mountInspectPanel(
             p.filter((x): x is string => !!x).join(" · ");
          const focus = items.get(info.itemId);
          if (focus?.kind === "entity") {
-            body.textContent = focus.entityType ?? "";
+            body.textContent = focus.entityType ? capitalised(focus.entityType) : "";
             meta.textContent = joined(
                focus.mentions !== undefined && `Mentioned ${focus.mentions} times`,
                focus.firstSeen ? `first seen ${date(focus.firstSeen)}` : undefined,
@@ -124,6 +123,7 @@ export function mountInspectPanel(
          }
       };
       fill(lastKnown);
+      panel.scrollTop = scroll; // once the known text is back, so the height is too
       if (ids.size === 0) return;
       void opts.items([...ids]).then((items) => {
          if (token !== render) return; // the panel moved on

@@ -80,7 +80,7 @@ describe("the explore panel", () => {
          },
          { kind: "fact", itemId: "fact:8502", text: "Acme makes rockets" }
       ]);
-      expect(text(p.el, "inspect-body")).toBe("organization");
+      expect(text(p.el, "inspect-body")).toBe("Organization");
       expect(text(p.el, "inspect-meta")).toBe("Mentioned 4 times");
       const [related, fact] = [...p.el.querySelectorAll<HTMLElement>(".inspect-entry")];
       expect(related.textContent).toBe("Bob works at"); // Acme is the relation's object

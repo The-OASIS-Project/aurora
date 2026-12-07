@@ -167,7 +167,8 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
          kind: "entity",
          ...base,
          heading: i === g.selfNode ? "ENTITY · YOU" : "ENTITY",
-         title: focusLabel(g, i),
+         /* Named: the name ("You" for the user's own); unnamed (an older DAWN): the id, as ever. */
+         title: g.names[i] ? focusLabel(g, i) : ringLabel(g.ids[i]),
          stats: [
             plural(facts.length, "fact", "facts"),
             plural(related.size, "related entity", "related entities"),
