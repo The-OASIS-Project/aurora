@@ -47,6 +47,31 @@ describe("asking DAWN what memories say", () => {
       expect(again.get("fact:3")).toMatchObject({ text: "three" });
    });
 
+   it("asks only once for an id already asked for, and both callers get it", async () => {
+      const { items, sent } = setup();
+      const panel = items.get(["summary:1", "summary:2"]);
+      const labels = items.get(["summary:2", "summary:3"]); // same frame, overlapping
+      expect(sent.map((s) => s.payload.item_ids)).toEqual([
+         ["summary:1", "summary:2"],
+         ["summary:3"]
+      ]);
+      const sum = (id: string): object => ({ item_id: id, kind: "summary", summary: id });
+      let labelsDone = false;
+      void labels.then(() => (labelsDone = true));
+      /* Its own request answered, the labels still wait for summary:2's (the panel's). */
+      items.onResponse({ success: true, req: sent[1].payload.req, items: [sum("summary:3")] });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(labelsDone).toBe(false);
+      items.onResponse({
+         success: true,
+         req: sent[0].payload.req,
+         items: [sum("summary:1"), sum("summary:2")]
+      });
+      expect([...(await panel).keys()]).toEqual(["summary:1", "summary:2"]);
+      expect([...(await labels).keys()]).toEqual(["summary:2", "summary:3"]);
+   });
+
    it("asks for at most 50, the first first", () => {
       const { items, sent } = setup();
       void items.get(Array.from({ length: 60 }, (_, i) => `fact:${i + 1}`));
