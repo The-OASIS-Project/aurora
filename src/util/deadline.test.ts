@@ -32,6 +32,15 @@ describe("a request's deadline", () => {
       expect(d.signal.aborted).toBe(true);
    });
 
+   it("grants that second only once, however late the page keeps running", () => {
+      const d = deadline(5000);
+      now = 7500;
+      vi.advanceTimersByTime(5000); // late: the one grace
+      now = 12_000; // late again (a throttled tab): no second grace
+      vi.advanceTimersByTime(1000);
+      expect(d.signal.aborted).toBe(true);
+   });
+
    it("stops when the request is done, after a grace too", () => {
       const d = deadline(5000);
       now = 7500;
