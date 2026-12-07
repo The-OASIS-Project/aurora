@@ -123,7 +123,7 @@ body.memory-inspect #anchor:active {
 .inspect-meta {
    margin-top: 0.4rem;
    font-size: var(--fs-label);
-   opacity: 0.7;
+   opacity: 0.85; /* quieter than the text, still readable at small size */
 }
 /* A fact or summary listed by its text: a full-width row, three lines at most. */
 .inspect-entry.inspect-entry-text {
@@ -139,7 +139,7 @@ body.memory-inspect #anchor:active {
 }
 /* A relation's predicate beside the entity it links (quieter than the name). */
 .inspect-pred {
-   opacity: 0.6;
+   opacity: 0.85;
 }
 .inspect-more {
    align-self: center;
