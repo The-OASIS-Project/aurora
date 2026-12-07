@@ -30,6 +30,7 @@
  * Consumer map:       docs/DAWN_UI_SIGNAL_MAP.md
  */
 
+import { deadline } from "../util/deadline.ts";
 import { LocalUserPrefs, type UserPrefs } from "./prefs.ts";
 import type {
    LinkStatus,
@@ -1175,15 +1176,15 @@ export class DawnIngest implements Ingest {
    } | null> {
       const get = async (url: string): Promise<Record<string, unknown> | null> => {
          /* A deadline, so a request a proxy or a wedged DAWN never answers counts as unreachable
-            rather than leaving whoever is waiting on it (a sign-out check, the resume) hanging. */
-         const res = await fetch(url, {
-            credentials: "same-origin",
-            signal:
-               typeof AbortSignal.timeout === "function"
-                  ? AbortSignal.timeout(AUTH_STATUS_TIMEOUT_MS)
-                  : undefined // feature-detected, as logout
-         });
-         return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+            rather than leaving whoever is waiting on it (a sign-out check, the resume) hanging. One
+            this page was too busy to meet (a slow machine loading) isn't held against DAWN. */
+         const d = deadline(AUTH_STATUS_TIMEOUT_MS);
+         try {
+            const res = await fetch(url, { credentials: "same-origin", signal: d.signal });
+            return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+         } finally {
+            d.done();
+         }
       };
       let s = await get(this.dawnUrl("/api/auth/status"));
       if (s && !this.appLogins && Array.isArray(s.features) && s.features.includes("app_logins")) {
@@ -3255,6 +3256,9 @@ export class DawnIngest implements Ingest {
          console.warn(`[dawn] this DAWN doesn't handle "${requestType || "a message"}"`);
          return;
       }
+      /* Said already: a second request went out before the first one's refusal was read (the
+         calendar refetches when the session frame sets the timezone). */
+      if (this.unsupportedTypes.has(requestType)) return;
       this.unsupportedTypes.add(requestType);
       /* Home Assistant isn't part of this DAWN (e.g. a SmartThings build): the board says so
          instead of waiting for a status that will never come. */

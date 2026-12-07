@@ -352,6 +352,12 @@ describe("the answers", () => {
       expect(c.called("calendar", "setUnsupported")).toEqual([[true]]);
       expect(c.called("notifications", "notify")).toEqual([]); // no "doesn't handle" card
       expect([...c.ing.unsupportedTypes].sort()).toEqual(["calendar_upcoming_events", "ha_status"]);
+      /* A second refusal (a request sent before the first was read) says nothing more. */
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const before = warn.mock.calls.length;
+      c.frame(unknownType("calendar_upcoming_events"));
+      expect(warn.mock.calls.length).toBe(before);
+      expect(c.called("calendar", "setUnsupported")).toEqual([[true]]);
    });
 });
 
