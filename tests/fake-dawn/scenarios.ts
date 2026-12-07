@@ -1,7 +1,7 @@
 /* The fake DAWN's scenarios and the frames it answers with, in DAWN's wire format.
 
    Provenance: each builder names the DAWN source it mirrors (checked against the DAWN commit in
-   CHECKED_AGAINST below, 2026-11-02) and, where it has one, the section of DAWN's
+   CHECKED_AGAINST below, 2026-12-07) and, where it has one, the section of DAWN's
    docs/WEBSOCKET_PROTOCOL.md. When DAWN changes one of these shapes, update the builder and its
    note together. Times are relative to now,
    so "today" views stay populated whenever the test runs. */
@@ -15,11 +15,12 @@ import {
 
 /* The DAWN commit these fixtures were last checked against (`npm run check:fixtures` reports what
    has changed in DAWN's WebUI and protocol doc since). */
-export const CHECKED_AGAINST = "533f88a5";
+export const CHECKED_AGAINST = "2659dac9";
 
 /* The behaviour flags this DAWN advertises (webui_protocol.c: the always-on table, and
    memory_batches, which DAWN advertises while memory is on, as it is here; the email flags depend
-   on the email service, which these scenarios leave out). */
+   on the email service, and music_art_sizes / music_art_size_256 on a build that makes album-art
+   thumbnails, both of which these scenarios leave out: the fake has no mail and no music). */
 export const CURRENT_FEATURES = [
    "logout_closes_sockets",
    "app_logins",

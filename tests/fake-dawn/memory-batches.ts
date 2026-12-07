@@ -1,8 +1,10 @@
 /* What memory learned, per batch, as the fake DAWN keeps it for one user (memory_batches).
 
    Provenance: DAWN's webui_memory_batches.c and docs/WEBSOCKET_PROTOCOL.md, "Consolidation: what
-   memory learned per batch" (DAWN main, df8e7caf). The shapes are DAWN's wire format. What the
-   fake leaves out: stale undos (nothing else changes memory here), the 256-op batch cap, the
+   memory learned per batch" (DAWN main, 2659dac9). The shapes are DAWN's wire format. An op undone
+   alone takes with it the later merges of its batch into its fact, and a fact lists as sources
+   only the merges that still stand. What the fake leaves out: stale undos and undos held back
+   (`blocked`, always empty here: nothing else changes memory), the 256-op batch cap, the
    one-undo-or-keep-at-a-time rule, and the per-conversation marker form beyond filtering. Times
    are relative to now, so the seeded batches always read as recent. */
 
@@ -222,17 +224,32 @@ export class MemoryBatchStore {
          reply: undoReply(batchId, opId, "error", [], "Not found")
       };
       if (!batch || (opId !== undefined && typeof opId !== "number")) return notFound;
-      const targets =
-         opId === undefined
-            ? batch.ops.filter((o) => o.action === "undo")
-            : batch.ops.filter((o) => o.op_id === opId);
-      if (opId !== undefined && targets.length === 0) return notFound;
+      const picked = batch.ops.find((o) => o.op_id === opId);
+      if (opId !== undefined && !picked) return notFound;
+      /* One op alone takes with it, first, the later merges of its batch into its fact. */
+      const mergedIn = (o: Op): Op[] =>
+         batch.ops.filter(
+            (m) =>
+               m.op === "merged" &&
+               m.op_id > o.op_id &&
+               m.target_fact_id !== null &&
+               m.target_fact_id === o.fact_id &&
+               m.action === "undo"
+         );
+      const targets = picked
+         ? [...mergedIn(picked), picked]
+         : batch.ops.filter((o) => o.action === "undo");
       const undone: number[] = [];
       for (const o of targets) {
          if (o.action !== "undo") continue;
          o.status = "undone";
          o.action = null;
          undone.push(o.op_id);
+         /* A fact lists as sources only the merges that still stand. */
+         if (o.op === "merged")
+            for (const t of batch.ops)
+               if (t.fact_id === o.target_fact_id && t.sources)
+                  t.sources = t.sources.filter((s) => s.fact_id !== o.fact_id);
       }
       batch.status = statusOf(batch.ops);
       return {
@@ -310,6 +327,7 @@ function undoReply(
          status,
          undone,
          stale: [],
+         blocked: [],
          error
       }
    };

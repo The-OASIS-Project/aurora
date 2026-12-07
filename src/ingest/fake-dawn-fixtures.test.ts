@@ -711,6 +711,26 @@ describe("the fake's interactive requests", () => {
       expect(plain.fake.violations).toEqual(["unexpected request: get_memory_items"]);
    });
 
+   it("memory batches: an op undone alone takes its batch's merges into it; sources are the merges that stand", () => {
+      const merge = interactive();
+      /* Undo the merge on its own: the fact it went into lists it no longer. */
+      const one = merge.send("undo_memory_batch", { batch_id: 3, op_id: 9003 });
+      expect(one.at(-1)!.payload).toMatchObject({ status: "ok", undone: [9003], blocked: [] });
+      const after = one[0].payload.ops.find((o: { op_id: number }) => o.op_id === 9001);
+      expect(after).toMatchObject({ status: "applied", sources: [] });
+
+      /* Undo the fact the merge went into: the merge goes first, with it. */
+      const both = interactive().send("undo_memory_batch", { batch_id: 3, op_id: 9001 });
+      expect(both.at(-1)!.payload.undone).toEqual([9003, 9001]);
+      const ops = both[0].payload.ops as Array<{ op_id: number; status: string }>;
+      expect(
+         ops
+            .filter((o) => o.status === "undone")
+            .map((o) => o.op_id)
+            .sort()
+      ).toEqual([9001, 9003]);
+   });
+
    it("with request_refs, replies and errors name their request; with login_expiry, pongs say when the login ends", () => {
       const { send } = interactive();
       expect(send("get_config", { req: "llm-1" })[0].payload.req).toBe("llm-1");
