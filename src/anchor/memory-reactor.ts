@@ -804,8 +804,9 @@ export class MemoryReactor implements ReactorCore {
       out.length = all.length;
       for (let j = 0; j < all.length; j++) {
          const p = this.project(all[j], this.graphR);
-         const m = (out[j] ??= { label: "", x: 0, y: 0, focus: false });
+         const m = (out[j] ??= { label: "", itemId: "", x: 0, y: 0, focus: false });
          m.label = this.focusTexts[j];
+         m.itemId = g.ids[all[j]];
          m.x = p[0];
          m.y = p[1];
          m.focus = j === 0;

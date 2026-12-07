@@ -288,7 +288,7 @@ describe("focusing a memory", () => {
       const seen = r as unknown as Styled;
       expect(seen.nodes.own[e]).toBe(3); // Own.Focus
       expect(r.focusDetails()?.heading).toContain("ENTITY");
-      expect(r.focusMarks()[0].focus).toBe(true);
+      expect(r.focusMarks()[0]).toMatchObject({ focus: true, itemId: g.ids[e] });
       /* The same graph read again: still focused, on the same memory. */
       const id = g.ids[e];
       const again = new MemoryGraph(standInGraphData(scaledShape(80)));

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { mountInspectPanel } from "./inspect-panel.ts";
-import { placeable } from "./memory-inspect.ts";
+import { placeable, summaryLabel } from "./memory-inspect.ts";
 import type { FocusInfo } from "../anchor/memory-focus.ts";
 import type { MemoryItem } from "../ingest/memory-graph-wire.ts";
 
@@ -152,6 +152,16 @@ describe("the explore panel", () => {
       expect(p.el.scrollTop).toBe(120);
       p.show({ ...acme, itemId: "entity:9", title: "Other" }); // another memory
       expect(p.el.scrollTop).toBe(0);
+   });
+});
+
+describe("a summary's label", () => {
+   it("is its topics, or else its first five words", () => {
+      expect(summaryLabel(" travel, plans ", "Planned the trip.")).toBe("travel, plans");
+      expect(summaryLabel(undefined, "Planned the spring trip with the whole family")).toBe(
+         "Planned the spring trip with…"
+      );
+      expect(summaryLabel("", "Short one")).toBe("Short one");
    });
 });
 

@@ -513,8 +513,9 @@ export class Anchor implements Reactor {
             const k = px();
             out.length = src.length;
             for (let j = 0; j < src.length; j++) {
-               const m = (out[j] ??= { label: "", x: 0, y: 0, focus: false });
+               const m = (out[j] ??= { label: "", itemId: "", x: 0, y: 0, focus: false });
                m.label = src[j].label;
+               m.itemId = src[j].itemId;
                m.x = window.innerWidth / 2 + src[j].x * k;
                m.y = window.innerHeight / 2 + src[j].y * k;
                m.focus = src[j].focus;
