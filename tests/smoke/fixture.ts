@@ -103,7 +103,9 @@ export async function reactorIsLive(page: Page): Promise<boolean> {
 /* The signed-in shell, with the transcript the resume loaded, rendered. */
 export async function expectSignedInShell(page: Page, reactor = true): Promise<void> {
    await expect(page.locator("#link-chip")).toBeVisible();
-   await expect(page.locator("#link-chip .link-text")).toHaveText("Linked");
+   /* Generous: on a slow machine the page can be busy drawing the reactor for seconds after the
+      link is up, and the check itself waits on the page. */
+   await expect(page.locator("#link-chip .link-text")).toHaveText("Linked", { timeout: 15_000 });
    await expect(page.locator("#login-card")).toBeHidden();
    await expect(page.locator("#menubar")).toBeVisible();
 
