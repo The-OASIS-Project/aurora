@@ -63,6 +63,9 @@ export function mountMemoryInspect(
    let raf = 0;
    let shownVersion = -1;
    const marks: FocusMark[] = [];
+   /* A labelled summary's words in place of its id, once DAWN says them (memory_items). */
+   const summaryWords = new Map<string, string>();
+   let labelsAsked = -1; // the focus whose summary labels were asked for
 
    /* Each frame while exploring: the panel when the focus changed, the labels where they're drawn. */
    const frame = (): void => {
@@ -74,7 +77,27 @@ export function mountMemoryInspect(
          shownVersion = version;
          showDetails(c.focusDetails());
       }
-      placeLabels(c.marks(marks));
+      const list = c.marks(marks);
+      if (list.length > 0 && labelsAsked !== version) {
+         labelsAsked = version;
+         askSummaryWords(list);
+      }
+      placeLabels(list);
+   };
+
+   /* Once per focus (its labels show only once it has come in): the summaries among them. */
+   const askSummaryWords = (list: readonly FocusMark[]): void => {
+      /* Asked each focus, so a re-summarized conversation reads anew (the lookup caches until the
+         graph changes). */
+      const ids = list.map((m) => m.itemId).filter((id) => id.startsWith("summary:"));
+      if (ids.length === 0) return;
+      void opts.items(ids).then((items) => {
+         if (!active) return; // left meanwhile
+         for (const [id, item] of items) {
+            const words = item.kind === "summary" ? summaryLabel(item.topics, item.text) : "";
+            if (words) summaryWords.set(id, words);
+         }
+      });
    };
 
    const panelView = mountInspectPanel(panel, opts);
@@ -101,9 +124,10 @@ export function mountMemoryInspect(
             continue;
          }
          /* Shown only to be measured when its text changes; `placeable` decides the rest. */
-         if (el.textContent !== m.label) {
+         const label = summaryWords.get(m.itemId) ?? m.label;
+         if (el.textContent !== label) {
             el.hidden = false;
-            el.textContent = m.label;
+            el.textContent = label;
             sizes[j] = { w: el.offsetWidth, h: el.offsetHeight };
          }
          el.classList.toggle("focus", m.focus);
@@ -159,6 +183,8 @@ export function mountMemoryInspect(
       cancelAnimationFrame(raf);
       showDetails(null);
       placeLabels([]);
+      summaryWords.clear(); // read afresh next time (memory may have changed meanwhile)
+      labelsAsked = -1;
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKey);
    };
@@ -286,6 +312,14 @@ export function mountMemoryInspect(
          labels.remove();
       }
    };
+}
+
+/* A summary's label: its topics, or else its first few words. */
+export function summaryLabel(topics: string | undefined, text: string): string {
+   const t = topics?.trim();
+   if (t) return t;
+   const words = text.trim().split(/\s+/);
+   return words.length > 5 ? `${words.slice(0, 5).join(" ")}…` : words.join(" ");
 }
 
 /* A label's box: where it's drawn and its size, in px. */

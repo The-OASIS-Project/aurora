@@ -24,6 +24,7 @@ export interface FocusSection {
 /* A label to draw while a memory is focused: where, in the units of whoever filled it. */
 export interface FocusMark {
    label: string;
+   itemId: string; // the memory it labels
    x: number;
    y: number;
    focus: boolean;

@@ -101,7 +101,8 @@ neighbours come forward, and a panel lists what it connects to. With nothing foc
 where to start (You, then the most-connected entities), so the mode works from the keyboard too.
 Over the panel the wheel scrolls it, on purpose, so a long list stays reachable; elsewhere it zooms.
 Where DAWN names memories and says what they hold (`memory_items`), the panel shows names, fact and
-summary text and relation predicates (`src/inspect/inspect-panel.ts`); otherwise ids.
+summary text and relation predicates (`src/inspect/inspect-panel.ts`), and labels summaries on the
+graph by their topics; otherwise ids.
 Escape lets go of the focus, then leaves. The camera rules (`inspect-view.ts`) and what a focus
 shows (`memory-focus.ts`) are plain functions; the reactor reaches the mode only through the anchor's
 `inspect()` facade, in client px.

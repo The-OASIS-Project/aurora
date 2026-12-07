@@ -126,6 +126,12 @@ test("exploring with memory_items: names in the lists, and what a fact says", as
    await expect(page.locator(".inspect-heading")).toContainText("FACT · F·");
    await expect(page.locator(".inspect-body")).toContainText("Placeholder fact");
    await expect(page.locator(".inspect-meta")).toContainText("Told");
+   /* A summary labelled on the graph reads by its topics, not its id. */
+   await page.keyboard.press("Escape"); // back to where to start
+   await panel.getByRole("button", { name: "Acme" }).click();
+   await expect(
+      page.locator(".inspect-label:visible", { hasText: "plans, notes" })
+   ).not.toHaveCount(0);
 });
 
 /* The core's center, as a PNG (base64). */
