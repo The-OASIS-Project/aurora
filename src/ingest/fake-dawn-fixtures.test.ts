@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { MemoryItems } from "./memory-items.ts";
+import { parseMemoryGraph } from "./memory-graph-wire.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DawnIngest } from "./dawn-ws.ts";
 import { setAppLogins } from "../util/dawn-app.ts";
@@ -667,6 +669,40 @@ describe("the fake's interactive requests", () => {
       /* A malformed one is refused at once, while DAWN handles it, so it does. */
       const bad = send("keep_memory_op", { batch_id: 0, op_id: 1, req: "mem-3" });
       expect(bad.at(-1)!.payload.req).toBe("mem-3");
+   });
+
+   it("memory_items: the graph names its entities, and get_memory_items says what memories hold", async () => {
+      const { fake, send } = interactive(SCENARIOS.memoryNames);
+      const graph = send("get_memory_graph", { limit: 10000, req: "g" })[0].payload;
+      expect(
+         parseMemoryGraph(graph)
+            .entities.slice(0, 2)
+            .map((e) => e.name)
+      ).toEqual(["Owner", "Acme"]);
+      /* Aurora's own reader, fed the fake's reply. */
+      const asked: Array<{ payload: { item_ids: string[]; req: string } }> = [];
+      const items = new MemoryItems(
+         (m) => (asked.push(m as (typeof asked)[number]), true),
+         () => true
+      );
+      const got = items.get(["entity:2", "fact:3", "summary:1", "relation:1", "fact:99999"]);
+      const reply = send("get_memory_items", asked[0].payload)[0];
+      expect(reply.payload.req).toBe(asked[0].payload.req);
+      items.onResponse(reply.payload);
+      const known = await got;
+      expect([...known.keys()]).toEqual(["entity:2", "fact:3", "summary:1", "relation:1"]);
+      expect(known.get("fact:3")).toMatchObject({ kind: "fact", learned: "told" });
+      expect(send("get_memory_items", { item_ids: [] })[0].payload).toMatchObject({
+         success: false,
+         error_code: "INVALID_PARAM"
+      });
+      expect(fake.violations).toEqual([]);
+      /* A DAWN without the flag sends no names, and never expects the request. */
+      const plain = interactive(SCENARIOS.memoryCore);
+      const bare = plain.send("get_memory_graph", { limit: 10000 })[0].payload;
+      expect(parseMemoryGraph(bare).entities[0].name).toBeUndefined();
+      plain.send("get_memory_items", { item_ids: ["entity:1"] });
+      expect(plain.fake.violations).toEqual(["unexpected request: get_memory_items"]);
    });
 
    it("with request_refs, replies and errors name their request; with login_expiry, pongs say when the login ends", () => {

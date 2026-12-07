@@ -100,6 +100,34 @@ test("exploring the memory core: in by double-click, a memory focused, let go an
    await expect(page.locator("#hud")).toHaveJSProperty("inert", false);
 });
 
+test("exploring with memory_items: names in the lists, and what a fact says", async ({
+   page,
+   dawn
+}) => {
+   test.setTimeout(90_000); // slow where WebGL runs in software
+   await dawn.boot(SCENARIOS.memoryNames);
+   await expectSignedInShell(page);
+   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
+   const size = page.viewportSize() ?? { width: 1280, height: 720 };
+   await page.mouse.dblclick(
+      size.width / 2,
+      size.height / 2 - 0.25 * Math.min(size.width, size.height)
+   );
+   await expect(page.locator("body.memory-inspect")).toHaveCount(1);
+   const panel = page.locator(".inspect-panel");
+   /* Where to start lists entities by name. */
+   await expect(panel.getByRole("button", { name: "Acme" })).toBeVisible();
+   await panel.getByRole("button", { name: "You" }).click();
+   await expect(page.locator(".inspect-heading")).toContainText("ENTITY · YOU");
+   /* The user's facts are listed by what they say; one opens with its full text. */
+   const fact = panel.locator(".inspect-entry-text").first();
+   await expect(fact).toContainText("Placeholder fact");
+   await fact.click();
+   await expect(page.locator(".inspect-heading")).toContainText("FACT · F·");
+   await expect(page.locator(".inspect-body")).toContainText("Placeholder fact");
+   await expect(page.locator(".inspect-meta")).toContainText("Told");
+});
+
 /* The core's center, as a PNG (base64). */
 async function coreShot(page: Page, size: number): Promise<string> {
    const vp = page.viewportSize()!;

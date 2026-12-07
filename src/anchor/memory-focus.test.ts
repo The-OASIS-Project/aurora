@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LinkKind, MemoryGraph, NodeKind } from "./memory-graph.ts";
 import { scaledShape, standInGraphData } from "./graph-standin.ts";
-import { focusInfo, labelled, neighboursOf, startInfo } from "./memory-focus.ts";
+import { focusInfo, focusLabel, labelled, neighboursOf, startInfo } from "./memory-focus.ts";
 
 /* Every link touching node i (what the reactor keeps per node). */
 const linksOf = (g: MemoryGraph, i: number): number[] => {
@@ -78,5 +78,48 @@ describe("a focused memory", () => {
       const firstSummary = lab.findIndex((n) => g.kind[n] === NodeKind.Summary);
       if (firstSummary >= 0)
          for (const n of lab.slice(firstSummary)) expect(g.kind[n]).toBe(NodeKind.Summary);
+   });
+
+   it("names entities, carries item ids, and takes a pair's lowest relation", () => {
+      const named = new MemoryGraph({
+         entities: [
+            { id: "entity:1", self: true, name: "Owner", factCount: 0, factIds: [] },
+            { id: "entity:2", name: "Acme", factCount: 1, factIds: ["fact:20"] },
+            { id: "entity:3", name: "Bob", factCount: 0, factIds: [] }
+         ],
+         facts: [{ id: "fact:20" }],
+         relations: [
+            { id: "relation:9", a: "entity:2", b: "entity:3" },
+            { id: "relation:4", a: "entity:3", b: "entity:2" }
+         ],
+         summaries: [],
+         similar: []
+      });
+      const acme = named.nodeOf("entity:2");
+      const bob = named.nodeOf("entity:3");
+      expect(focusLabel(named, acme)).toBe("Acme");
+      expect(focusLabel(named, named.selfNode)).toBe("You"); // the user's own, whatever its name
+      const info = focusInfo(named, linksOf(named, acme), acme);
+      expect(info).toMatchObject({
+         kind: "entity",
+         itemId: "entity:2",
+         idLabel: "E·2",
+         title: "Acme"
+      });
+      const related = info.sections.find((x) => x.title === "Related")?.entries[0];
+      expect(related).toMatchObject({
+         label: "Bob",
+         node: bob,
+         itemId: "entity:3",
+         relationId: "relation:4"
+      });
+      const fact = info.sections.find((x) => x.title === "Newest facts")?.entries[0];
+      expect(fact).toMatchObject({ itemId: "fact:20" });
+      /* With names, the user's own is "You"; without (an older DAWN), its id, as before. */
+      expect(focusInfo(named, linksOf(named, named.selfNode), named.selfNode).title).toBe("You");
+      const self = g.selfNode >= 0 ? g.selfNode : 0;
+      expect(focusInfo(g, linksOf(g, self), self).title).toBe(
+         g.ids[self].replace(/^entity:/, "E·")
+      );
    });
 });

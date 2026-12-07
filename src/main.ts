@@ -147,7 +147,11 @@ const { reactor: anchor, live: reactorLive } = createReactor(canvas);
 const hud = mountHud(stage);
 /* Exploring the memory core: it leaves when the core stops showing, on standby, and when a notice
    opens something the faded dashboard holds. */
-const inspect: MemoryInspectView = mountMemoryInspect(stage, canvas, anchor);
+let dawnTimezone: string | undefined; // the DAWN user's zone, for the explore panel's dates
+const inspect: MemoryInspectView = mountMemoryInspect(stage, canvas, anchor, {
+   items: (ids) => ingest.getMemoryItems(ids),
+   timezone: () => dawnTimezone
+});
 
 /* Top-centre settings menu: enable/disable which panels the dashboard shows. */
 /* Store-backed ambient panels the Panels menu can enable/disable. The music player
@@ -985,6 +989,7 @@ ingest.start({
          stocksPanel.setTimezone(tz); // the portfolio "as of" stamp too
          watchlistPanel.setTimezone(tz); // and the watchlist "as of" stamp
          contextPanel.setTimezone(tz); // and the Context panel's item dates
+         dawnTimezone = tz; // and the explore panel's
          memoryPanel.setTimezone(tz); // and when each batch was learned
          emailPanel.setTimezone(tz); // and the Mail panel's dates
          libraryPanel.setTimezone(tz); // and the Library's item dates

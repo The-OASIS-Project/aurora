@@ -3,6 +3,8 @@
    a drag turns the graph, a middle (or Shift) drag pans. Escape (after letting go of a focused
    memory), the bar's Exit, or a double-click on empty space brings the dashboard back.
 
+   The detail panel (names, fact and summary text) is inspect-panel.ts.
+
    What stays up while exploring: the reactor, notices (how DAWN says something needs you), the
    login and takeover card, the connection chip, and the mode's own bar. Everything else in #stage
    fades (inspect.css) and is made inert, so nothing hidden takes a click, a key or Tab focus; the
@@ -10,6 +12,7 @@
 
 import type { Reactor } from "../anchor/anchor.ts";
 import type { FocusInfo, FocusMark } from "../anchor/memory-focus.ts";
+import { button, mountInspectPanel, type InspectPanelOptions } from "./inspect-panel.ts";
 
 /* Kept while exploring; everything else in #stage is made inert, which inspect.css fades. */
 const KEEP = "#anchor, .notice-card, #login-overlay, #link-chip, #inspect, #inspect-labels";
@@ -23,10 +26,13 @@ export interface MemoryInspectView {
    destroy(): void;
 }
 
+export type MemoryInspectOptions = InspectPanelOptions;
+
 export function mountMemoryInspect(
    stage: HTMLElement,
    canvas: HTMLCanvasElement,
-   reactor: Reactor
+   reactor: Reactor,
+   opts: MemoryInspectOptions
 ): MemoryInspectView {
    const root = document.createElement("div");
    root.id = "inspect";
@@ -71,43 +77,15 @@ export function mountMemoryInspect(
       placeLabels(c.marks(marks));
    };
 
-   const showDetails = (info: FocusInfo | null): void => {
-      panel.hidden = !info;
-      if (!info) {
-         panel.replaceChildren();
-         return;
-      }
-      const line = (cls: string, text: string): HTMLDivElement => {
-         const d = document.createElement("div");
-         d.className = cls;
-         d.textContent = text;
-         return d;
-      };
-      const parts: HTMLElement[] = [
-         line("inspect-heading", info.heading),
-         line("inspect-title", info.title),
-         line("inspect-stats", info.stats)
-      ];
-      for (const s of info.sections) {
-         parts.push(line("inspect-section", s.title));
-         const list = document.createElement("div");
-         list.className = "inspect-list";
-         for (const e of s.entries) {
-            const b = button(e.label, "inspect-entry");
-            b.dataset.node = String(e.node);
-            list.append(b);
-         }
-         if (s.more > 0) list.append(line("inspect-more", `+${s.more} more`));
-         parts.push(list);
-      }
-      const scroll = panel.scrollTop; // a graph re-read rebuilds the same focus: stay put
-      panel.replaceChildren(...parts);
-      panel.scrollTop = scroll;
-   };
+   const panelView = mountInspectPanel(panel, opts);
+   const showDetails = (info: FocusInfo | null): void => panelView.show(info);
 
-   /* Reuses the label elements; text is written (and its box measured) only when it changes. A
-      neighbour's label that would cover the focus's own is left out. */
+   /* Reuses the label elements; text is written (and its box measured) only when it changes.
+      Labels are placed in rank order, the focus first, and one that would overlap a label already
+      placed is left out. */
    const sizes: { w: number; h: number }[] = [];
+   const boxes: Box[] = [];
+   const shownLabels: boolean[] = [];
    const placeLabels = (list: readonly FocusMark[]): void => {
       labels.hidden = list.length === 0;
       while (labels.childElementCount < list.length) {
@@ -118,20 +96,26 @@ export function mountMemoryInspect(
       for (let j = 0; j < labels.childElementCount; j++) {
          const el = labels.children[j] as HTMLElement;
          const m = list[j];
-         el.hidden = !m;
-         if (!m) continue;
+         if (!m) {
+            el.hidden = true;
+            continue;
+         }
+         /* Shown only to be measured when its text changes; `placeable` decides the rest. */
          if (el.textContent !== m.label) {
+            el.hidden = false;
             el.textContent = m.label;
             sizes[j] = { w: el.offsetWidth, h: el.offsetHeight };
          }
          el.classList.toggle("focus", m.focus);
          el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;
-         const f = list[0];
-         const a = sizes[0];
-         const b = sizes[j];
-         if (j > 0 && f.focus && a && b)
-            el.hidden = m.x < f.x + a.w && f.x < m.x + b.w && m.y < f.y + a.h && f.y < m.y + b.h; // boxes overlap
+         const b = boxes[j] ?? (boxes[j] = { x: 0, y: 0, w: 0, h: 0 });
+         b.x = m.x;
+         b.y = m.y;
+         b.w = sizes[j]?.w ?? 0;
+         b.h = sizes[j]?.h ?? 0;
       }
+      const shown = placeable(boxes, list.length, shownLabels);
+      for (let j = 0; j < list.length; j++) (labels.children[j] as HTMLElement).hidden = !shown[j];
    };
 
    const onPanelClick = (e: MouseEvent): void => {
@@ -304,10 +288,27 @@ export function mountMemoryInspect(
    };
 }
 
-function button(label: string, cls: string): HTMLButtonElement {
-   const b = document.createElement("button");
-   b.type = "button";
-   b.className = cls;
-   b.textContent = label;
-   return b;
+/* A label's box: where it's drawn and its size, in px. */
+export interface Box {
+   x: number;
+   y: number;
+   w: number;
+   h: number;
+}
+
+/* Which of the first `n` labels to show, placed in order (the first, the focus, always): one
+   whose box overlaps a box already placed is left out. A handful of labels, so pairs are fine. */
+export function placeable(boxes: readonly Box[], n: number, shown: boolean[] = []): boolean[] {
+   shown.length = n;
+   for (let j = 0; j < n; j++) {
+      const b = boxes[j];
+      let free = true;
+      for (let k = 0; k < j && free; k++) {
+         const p = boxes[k];
+         if (shown[k] && b.x < p.x + p.w && p.x < b.x + b.w && b.y < p.y + p.h && p.y < b.y + b.h)
+            free = false;
+      }
+      shown[j] = free;
+   }
+   return shown;
 }

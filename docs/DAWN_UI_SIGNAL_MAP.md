@@ -1326,6 +1326,20 @@ changes memory. Without the flag the memory core isn't offered.
   `context_items` to `set_active_conversation_response` and go back to the re-anchor.
 - Recall, citations and learning reach the core only while it shows; the context reading is kept
   for when it's switched on.
+- **Names and text in the explore panel** (flag `memory_items`): each graph entity carries
+  `name` (its display name; `canonical_name` elsewhere is DAWN's match key and is never shown)
+  and `entity_type`. The explore panel asks `get_memory_items {item_ids (1-50), req}` once per
+  panel for the focused memory, the facts and summaries it lists, and the relations behind its
+  Related entries:
+  - **The reply:** items come back in request order, read by `item_id`: an entity's type and
+    history, a fact's `fact_text` and `learned` (shown as given), a summary's text and `topics`,
+    a relation's predicate (worded from the focused end).
+  - **Missing ids:** an id that's missing, not live, or not the user's is left out, and shows as
+    an id.
+  - **Caching:** answers are kept by id until the graph's version changes. Only a successful
+    reply marks an id missing; a refusal (by `req`), `FAILED` or a 15 s timeout caches nothing.
+  - **Without the flag:** ids, and the request is never sent.
+  - **Safety:** every string is bound as text, since memory can hold an outsider's words.
 
 *Last mapped against source: 2026-07-28. Backend-TODO added 2026-07-30; music items
 (#5, #6) added 2026-07-30 while wiring the dedicated audio socket. §9.1–9.3 added

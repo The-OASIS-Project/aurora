@@ -35,7 +35,8 @@ export const CURRENT_FEATURES = [
    "stopped_replies_saved",
    "login_expiry",
    "memory_graph",
-   "context_items"
+   "context_items",
+   "memory_items"
 ];
 
 export interface Scenario {
@@ -82,9 +83,20 @@ export const SCENARIOS = {
       features: CURRENT_FEATURES,
       storage: RETURNING
    },
-   /* Signed in, with the reactor's memory core chosen in this browser. */
+   /* Signed in, with the reactor's memory core chosen in this browser, on a DAWN from before
+      memory_items (the graph as ids; get_memory_items never sent). */
    memoryCore: {
       name: "memoryCore",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: CURRENT_FEATURES.filter((f) => f !== "memory_items"),
+      storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
+   },
+   /* The memory core on a current DAWN, which names memories and says what they hold
+      (memory_items). */
+   memoryNames: {
+      name: "memoryNames",
       authenticated: true,
       username: USERNAME,
       protocol: 1,

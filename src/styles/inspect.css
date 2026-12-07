@@ -106,6 +106,41 @@ body.memory-inspect #anchor:active {
    color: var(--accent-glow);
    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
+/* What DAWN says about the focused memory (memory_items): its text, then a quiet meta line. */
+.inspect-body {
+   margin-top: 0.6rem;
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text);
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+}
+.inspect-body[hidden],
+.inspect-meta[hidden],
+.inspect-title[hidden] {
+   display: none;
+}
+.inspect-meta {
+   margin-top: 0.4rem;
+   font-size: var(--fs-label);
+   opacity: 0.85; /* quieter than the text, still readable at small size */
+}
+/* A fact or summary listed by its text: a full-width row, three lines at most. */
+.inspect-entry.inspect-entry-text {
+   flex-basis: 100%;
+   text-align: left;
+   line-height: 1.4;
+   display: -webkit-box;
+   -webkit-box-orient: vertical;
+   -webkit-line-clamp: 3;
+   line-clamp: 3;
+   overflow: hidden;
+   overflow-wrap: anywhere;
+}
+/* A relation's predicate beside the entity it links (quieter than the name). */
+.inspect-pred {
+   opacity: 0.85;
+}
 .inspect-more {
    align-self: center;
    font-size: var(--fs-label);
@@ -123,6 +158,9 @@ body.memory-inspect #anchor:active {
    display: none;
 }
 .inspect-label {
+   max-width: 16em; /* a long name ends in an ellipsis */
+   overflow: hidden;
+   text-overflow: ellipsis;
    position: absolute;
    left: 0;
    top: 0;
