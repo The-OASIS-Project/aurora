@@ -23,7 +23,8 @@ export class MemoryGraphFeed {
    constructor(
       private readonly send: (msg: object) => boolean,
       private readonly hasFeature: (flag: string) => boolean,
-      private readonly getSinks: () => Sinks
+      private readonly getSinks: () => Sinks,
+      private readonly graphChanged: () => void = () => {}
    ) {}
 
    /* The socket closed: the read in flight won't be answered. */
@@ -103,6 +104,7 @@ export class MemoryGraphFeed {
          const version = typeof p.version === "string" ? p.version : null;
          if (version === null || version !== this.held) {
             this.held = version;
+            this.graphChanged();
             this.getSinks().reactor.setMemoryGraph(parseMemoryGraph(p));
          }
          /* A push that came while this was built may be newer than it. */
@@ -111,6 +113,7 @@ export class MemoryGraphFeed {
       }
       if (p.error_code === "MEMORY_DISABLED") {
          this.held = null;
+         this.graphChanged();
          this.getSinks().reactor.setMemoryGraph(null);
       } else if (p.error_code === "BUSY") {
          this.retry = setTimeout(() => this.read(), BUSY_RETRY_MS);

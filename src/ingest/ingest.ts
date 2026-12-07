@@ -13,6 +13,7 @@
  * knows whether the data is real.
  */
 
+import type { MemoryItem } from "./memory-graph-wire.ts";
 import type { UserPrefs } from "./prefs.ts";
 import type { EmailRef } from "./email.ts";
 import type { ReactorState } from "../anchor/anchor.ts";
@@ -1133,6 +1134,10 @@ export interface Ingest {
       DAWN serves them only to a signed-in browser, so it goes with this app's login. Resolves the
       script text; rejects on anything that isn't JavaScript (a login page must never be inlined). */
    fetchVendorScript(path: string): Promise<string>;
+   /* What DAWN's memory says about these memories (get_memory_items, the `memory_items` flag):
+      names, fact and summary text, relation predicates, for the memory core's explore panel.
+      Resolves with what's known (possibly nothing); never rejects. A read. */
+   getMemoryItems(ids: readonly string[]): Promise<ReadonlyMap<string, MemoryItem>>;
    /* Fetch a document's reassembled full text (doc_library_get) - the readable body of a
       document with no uploaded original (e.g. a generated research report), or the
       extracted text of one that has. Resolves with the text + metadata, or null when

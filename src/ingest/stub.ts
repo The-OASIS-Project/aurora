@@ -11,6 +11,7 @@
  * ambient panel events, reactor state, telemetry, and canned replies.
  */
 
+import type { MemoryItem } from "./memory-graph-wire.ts";
 import { LocalUserPrefs, type UserPrefs } from "./prefs.ts";
 import type {
    Ingest,
@@ -782,6 +783,11 @@ export class StubIngest implements Ingest {
    isVisionCapable(): boolean {
       return true;
    }
+   /* No DAWN memory to describe: the explore panel shows ids. */
+   getMemoryItems(): Promise<ReadonlyMap<string, MemoryItem>> {
+      return Promise.resolve(new Map());
+   }
+
    /* Fake reassembled full text for any doc (so a no-original stub doc still reads). */
    getDocumentText(
       id: number

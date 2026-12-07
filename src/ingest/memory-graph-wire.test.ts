@@ -3,6 +3,7 @@ import {
    parseContextItems,
    parseLearned,
    parseMemoryGraph,
+   parseMemoryItem,
    parseRecall
 } from "./memory-graph-wire.ts";
 
@@ -84,5 +85,95 @@ describe("what the conversation's context carries", () => {
       expect(parseRecall([{ item_id: "fact:1", score: 1, state: "in_context" }])).toEqual([
          { itemId: "fact:1", score: 1, state: "in_context" }
       ]);
+   });
+
+   it("keeps an entity's name when DAWN sends one (memory_items)", () => {
+      const g = parseMemoryGraph({
+         entities: [
+            { item_id: "entity:1", self: true, name: "Owner", fact_count: 0, fact_ids: [] },
+            { item_id: "entity:2", name: "  ", fact_count: 0, fact_ids: [] },
+            { item_id: "entity:3", name: 7, fact_count: 0, fact_ids: [] }
+         ]
+      });
+      expect(g.entities.map((e) => e.name)).toEqual(["Owner", undefined, undefined]);
+   });
+
+   it("reads each kind of memory item, and drops a malformed one", () => {
+      expect(
+         parseMemoryItem({
+            item_id: "entity:412",
+            kind: "entity",
+            name: "Acme",
+            canonical_name: "acme",
+            entity_type: "organization",
+            mention_count: 12,
+            first_seen: 1_700_000_000,
+            last_seen: 1_760_000_000
+         })
+      ).toEqual({
+         kind: "entity",
+         itemId: "entity:412",
+         name: "Acme",
+         entityType: "organization",
+         mentions: 12,
+         firstSeen: 1_700_000_000,
+         lastSeen: 1_760_000_000
+      });
+      expect(
+         parseMemoryItem({
+            item_id: "fact:8502",
+            kind: "fact",
+            fact_text: "Prefers tea in the morning",
+            source: "explicit",
+            learned: "told",
+            created_at: 1_760_000_000,
+            conversation_id: 2162
+         })
+      ).toEqual({
+         kind: "fact",
+         itemId: "fact:8502",
+         text: "Prefers tea in the morning",
+         learned: "told",
+         createdAt: 1_760_000_000
+      });
+      expect(
+         parseMemoryItem({
+            item_id: "summary:31",
+            kind: "summary",
+            summary: "Planned the trip.",
+            topics: "travel, plans",
+            message_count: 14,
+            created_at: -5
+         })
+      ).toEqual({
+         kind: "summary",
+         itemId: "summary:31",
+         text: "Planned the trip.",
+         topics: "travel, plans",
+         messages: 14
+      });
+      expect(
+         parseMemoryItem({
+            item_id: "relation:77",
+            kind: "relation",
+            relation: "works_at",
+            a: "entity:1",
+            b: "entity:412"
+         })
+      ).toEqual({
+         kind: "relation",
+         itemId: "relation:77",
+         relation: "works_at",
+         a: "entity:1",
+         b: "entity:412"
+      });
+      for (const bad of [
+         null,
+         { item_id: "fact:1", kind: "fact" },
+         { item_id: "x", kind: "entity", name: "A" },
+         { item_id: "relation:1", kind: "relation", relation: "r", a: "entity:1" },
+         { item_id: "entity:1", kind: "planet", name: "A" }
+      ])
+         expect(parseMemoryItem(bad)).toBeNull();
    });
 });

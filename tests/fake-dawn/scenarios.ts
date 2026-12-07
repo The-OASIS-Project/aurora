@@ -91,6 +91,15 @@ export const SCENARIOS = {
       features: CURRENT_FEATURES,
       storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
    },
+   /* The memory core on a DAWN that names memories and says what they hold (memory_items). */
+   memoryNames: {
+      name: "memoryNames",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: [...CURRENT_FEATURES, "memory_items"],
+      storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
+   },
    legacyDawn: {
       name: "legacyDawn",
       authenticated: true,

@@ -8,7 +8,7 @@ import type { LearnedItem, RecallItem } from "../anchor/memory-core.ts";
 
 const ITEM_ID = /^[a-z_]+:\d+$/;
 
-function itemId(v: unknown): string | null {
+function itemIdOf(v: unknown): string | null {
    return typeof v === "string" && ITEM_ID.test(v) ? v : null;
 }
 
@@ -26,22 +26,24 @@ function conversationId(v: unknown): number | undefined {
 export function parseMemoryGraph(p: Record<string, unknown>): MemoryGraphData {
    const entities: Array<MemoryGraphData["entities"][number]> = [];
    for (const e of rows(p.entities)) {
-      const id = itemId(e.item_id);
+      const id = itemIdOf(e.item_id);
       if (!id) continue;
       const count = e.fact_count;
+      const name = typeof e.name === "string" ? e.name.trim() : "";
       entities.push({
          id,
          ...(e.self === true ? { self: true } : {}),
+         ...(name ? { name } : {}),
          factCount: typeof count === "number" && count > 0 ? Math.floor(count) : 0,
          factIds: Array.isArray(e.fact_ids)
-            ? e.fact_ids.map(itemId).filter((f): f is string => f !== null)
+            ? e.fact_ids.map(itemIdOf).filter((f): f is string => f !== null)
             : []
       });
    }
    const withConversation = (
       r: Record<string, unknown>
    ): { id: string; conversationId?: number } | null => {
-      const id = itemId(r.item_id);
+      const id = itemIdOf(r.item_id);
       if (!id) return null;
       const c = conversationId(r.conversation_id);
       return c === undefined ? { id } : { id, conversationId: c };
@@ -54,11 +56,11 @@ export function parseMemoryGraph(p: Record<string, unknown>): MemoryGraphData {
       .filter((s) => s !== null);
    const relations: Array<MemoryGraphData["relations"][number]> = [];
    for (const r of rows(p.relations)) {
-      const id = itemId(r.item_id);
-      const a = itemId(r.a);
-      const b = itemId(r.b);
+      const id = itemIdOf(r.item_id);
+      const a = itemIdOf(r.a);
+      const b = itemIdOf(r.b);
       if (!id || !a || !b) continue;
-      const factId = itemId(r.fact_id);
+      const factId = itemIdOf(r.fact_id);
       const c = conversationId(r.conversation_id);
       relations.push({
          id,
@@ -70,8 +72,8 @@ export function parseMemoryGraph(p: Record<string, unknown>): MemoryGraphData {
    }
    const similar: Array<{ a: string; b: string }> = [];
    for (const s of rows(p.similar)) {
-      const a = itemId(s.a);
-      const b = itemId(s.b);
+      const a = itemIdOf(s.a);
+      const b = itemIdOf(s.b);
       if (a && b) similar.push({ a, b });
    }
    return { entities, facts, relations, summaries, similar };
@@ -82,10 +84,10 @@ export function parseMemoryGraph(p: Record<string, unknown>): MemoryGraphData {
 export function parseRecall(items: unknown): RecallItem[] {
    const out: RecallItem[] = [];
    for (const it of rows(items)) {
-      const id = itemId(it.item_id);
+      const id = itemIdOf(it.item_id);
       if (!id) continue;
       const score = typeof it.score === "number" && Number.isFinite(it.score) ? it.score : 0;
-      const entity = itemId(it.entity_id);
+      const entity = itemIdOf(it.entity_id);
       const state = typeof it.state === "string" && it.state !== "" ? it.state : undefined;
       out.push({
          itemId: id,
@@ -101,7 +103,7 @@ export function parseRecall(items: unknown): RecallItem[] {
    field is absent (an older DAWN, or a set it couldn't read: keep what's known). */
 export function parseContextItems(v: unknown): string[] | undefined {
    if (!Array.isArray(v)) return undefined;
-   return v.map(itemId).filter((id): id is string => id !== null);
+   return v.map(itemIdOf).filter((id): id is string => id !== null);
 }
 
 /* The memories a memory_batch push says were just learned: only a batch DAWN just recorded
@@ -122,4 +124,103 @@ export function parseLearned(p: Record<string, unknown>): LearnedItem[] {
       );
    }
    return out;
+}
+
+/* What get_memory_items (DAWN's `memory_items` flag) tells about one memory, as much of it as
+   the explore panel shows. Times are epoch seconds; every string is DAWN's (memory text can carry
+   an outsider's words, so the view binds it as text). */
+export type MemoryItem =
+   | {
+        kind: "entity";
+        itemId: string;
+        name: string;
+        entityType?: string;
+        mentions?: number;
+        firstSeen?: number;
+        lastSeen?: number;
+     }
+   | {
+        kind: "fact";
+        itemId: string;
+        text: string;
+        learned?: string; // told / inferred / imported / noted
+        createdAt?: number;
+     }
+   | {
+        kind: "summary";
+        itemId: string;
+        text: string;
+        topics?: string;
+        createdAt?: number;
+        messages?: number;
+     }
+   | { kind: "relation"; itemId: string; relation: string; a: string; b: string };
+
+function text(v: unknown): string | undefined {
+   return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
+
+function count(v: unknown): number | undefined {
+   return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined;
+}
+
+/* A time DAWN sent, when it's a finite positive number (as the Context panel takes them). */
+function time(v: unknown): number | undefined {
+   return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined;
+}
+
+/* One of a get_memory_items_response's items, or null when it's malformed. */
+export function parseMemoryItem(r: unknown): MemoryItem | null {
+   if (!r || typeof r !== "object") return null;
+   const o = r as Record<string, unknown>;
+   const itemId = itemIdOf(o.item_id);
+   if (!itemId) return null;
+   const opt = <K extends string, V>(k: K, v: V | undefined): { [P in K]?: V } =>
+      (v === undefined ? {} : { [k]: v }) as { [P in K]?: V };
+   switch (o.kind) {
+      case "entity": {
+         const name = text(o.name);
+         if (!name) return null;
+         return {
+            kind: "entity",
+            itemId,
+            name: name.trim(),
+            ...opt("entityType", text(o.entity_type)),
+            ...opt("mentions", count(o.mention_count)),
+            ...opt("firstSeen", time(o.first_seen)),
+            ...opt("lastSeen", time(o.last_seen))
+         };
+      }
+      case "fact": {
+         const t = text(o.fact_text);
+         if (!t) return null;
+         return {
+            kind: "fact",
+            itemId,
+            text: t,
+            ...opt("learned", text(o.learned)),
+            ...opt("createdAt", time(o.created_at))
+         };
+      }
+      case "summary": {
+         const t = text(o.summary);
+         if (!t) return null;
+         return {
+            kind: "summary",
+            itemId,
+            text: t,
+            ...opt("topics", text(o.topics)),
+            ...opt("createdAt", time(o.created_at)),
+            ...opt("messages", count(o.message_count))
+         };
+      }
+      case "relation": {
+         const relation = text(o.relation);
+         const a = itemIdOf(o.a);
+         const b = itemIdOf(o.b);
+         return relation && a && b ? { kind: "relation", itemId, relation, a, b } : null;
+      }
+      default:
+         return null;
+   }
 }

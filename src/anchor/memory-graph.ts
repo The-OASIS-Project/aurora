@@ -21,6 +21,7 @@ export interface MemoryGraphData {
    entities: ReadonlyArray<{
       id: string;
       self?: boolean;
+      name?: string; // its display name (DAWN's memory_items flag)
       factCount: number;
       factIds: readonly string[];
    }>;
@@ -84,6 +85,8 @@ export class MemoryGraph {
    readonly count: number;
    readonly kind: Uint8Array;
    readonly ids: string[];
+   /* An entity's display name, when DAWN sends one (undefined for every other node). */
+   readonly names: (string | undefined)[] = [];
    readonly pos: Float32Array; // x, y, z per node
    /* An entity's weight: 1 for an entity with no facts, growing with the square root of its facts,
       to a cap (a hub that holds thousands stays a point). The graph layer turns it into a size. */
@@ -136,6 +139,7 @@ export class MemoryGraph {
       for (const e of data.entities) {
          const i = add(e.id, NodeKind.Entity);
          if (e.self && selfNode < 0) selfNode = i;
+         if (e.name) this.names[i] = e.name;
          if (statedFacts[i] === undefined) known += 1 + Math.max(e.factCount, e.factIds.length);
          statedFacts[i] = Math.max(statedFacts[i] ?? 0, e.factCount);
       }

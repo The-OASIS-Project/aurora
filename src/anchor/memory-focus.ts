@@ -10,6 +10,9 @@ import { ringLabel } from "./id-ring.ts";
 export interface FocusEntry {
    label: string;
    node: number;
+   itemId: string;
+   /* Related entries: the relation linking it to the focus (the lowest id, so it's stable). */
+   relationId?: string;
 }
 
 export interface FocusSection {
@@ -27,6 +30,9 @@ export interface FocusMark {
 }
 
 export interface FocusInfo {
+   kind: "entity" | "fact" | "summary" | "start";
+   itemId: string; // the focused memory ("" with nothing focused)
+   idLabel: string; // its id as the ring shows it ("" with nothing focused)
    heading: string; // ENTITY, ENTITY · YOU, SUMMARY, FACT
    title: string; // its id, as the ring shows it
    stats: string;
@@ -35,9 +41,12 @@ export interface FocusInfo {
 
 const LABELS_MAX = 14;
 
-/* A memory as the panel and labels name it. */
+/* An item id's number ("relation:77" -> 77). */
+const idNum = (id: string): number => Number(id.slice(id.indexOf(":") + 1));
+
+/* A memory as the panel and labels name it: You, an entity's name, or its id. */
 export function focusLabel(g: MemoryGraph, n: number): string {
-   return n === g.selfNode ? "You" : ringLabel(g.ids[n]);
+   return n === g.selfNode ? "You" : (g.names[n] ?? ringLabel(g.ids[n]));
 }
 
 /* Its neighbours: the other end of every link it has (once each). */
@@ -85,6 +94,9 @@ export function startInfo(g: MemoryGraph): FocusInfo {
    heaviest.sort((a, b) => links[b] - links[a]);
    const start = [...(g.selfNode >= 0 ? [g.selfNode] : []), ...heaviest.slice(0, 8)];
    return {
+      kind: "start",
+      itemId: "",
+      idLabel: "",
       heading: "MEMORY",
       title: "Explore",
       stats: `${count(NodeKind.Entity)} entities · ${count(NodeKind.Fact)} facts · ${count(NodeKind.Summary)} summaries`,
@@ -92,7 +104,11 @@ export function startInfo(g: MemoryGraph): FocusInfo {
          ? [
               {
                  title: "Start from",
-                 entries: start.map((n) => ({ label: focusLabel(g, n), node: n })),
+                 entries: start.map((n) => ({
+                    label: focusLabel(g, n),
+                    node: n,
+                    itemId: g.ids[n]
+                 })),
                  more: 0
               }
            ]
@@ -103,7 +119,12 @@ export function startInfo(g: MemoryGraph): FocusInfo {
 /* What the detail panel shows for node i (its links: `links`, the reactor's per-node list). */
 export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): FocusInfo {
    const num = (n: number): number => Number(g.ids[n].slice(g.ids[n].indexOf(":") + 1));
-   const entry = (n: number): FocusEntry => ({ label: focusLabel(g, n), node: n });
+   const entry = (n: number): FocusEntry => ({
+      label: focusLabel(g, n),
+      node: n,
+      itemId: g.ids[n]
+   });
+   const base = { itemId: g.ids[i], idLabel: ringLabel(g.ids[i]) };
    const section = (title: string, nodes: number[], cap: number): FocusSection => ({
       title,
       entries: nodes.slice(0, cap).map(entry),
@@ -116,6 +137,7 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
    if (g.kind[i] === NodeKind.Entity) {
       const facts: number[] = [];
       const related = new Map<number, number>(); // other entity -> relations with it
+      const firstRelation = new Map<number, string>(); // other entity -> its lowest relation id
       const summaries: number[] = [];
       for (const l of all) {
          const a = g.linkA[l];
@@ -125,6 +147,9 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
          else if (k === LinkKind.Relation) {
             const other = a === i ? b : a;
             related.set(other, (related.get(other) ?? 0) + 1);
+            const id = g.linkId[l];
+            const was = firstRelation.get(other);
+            if (id && (was === undefined || idNum(id) < idNum(was))) firstRelation.set(other, id);
          } else if (k === LinkKind.Conversation && b === i && g.kind[a] === NodeKind.Summary)
             summaries.push(a);
       }
@@ -134,16 +159,26 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
             g.weight[b] - g.weight[a] ||
             num(a) - num(b)
       );
+      const relatedEntries = byRelations.slice(0, 9).map((n) => {
+         const rel = firstRelation.get(n);
+         return rel ? { ...entry(n), relationId: rel } : entry(n);
+      });
       return {
+         kind: "entity",
+         ...base,
          heading: i === g.selfNode ? "ENTITY · YOU" : "ENTITY",
-         title: ringLabel(g.ids[i]),
+         title: focusLabel(g, i),
          stats: [
             plural(facts.length, "fact", "facts"),
             plural(related.size, "related entity", "related entities"),
             plural(summaries.length, "summary", "summaries")
          ].join(" · "),
          sections: [
-            section("Related", byRelations, 9),
+            {
+               title: "Related",
+               entries: relatedEntries,
+               more: Math.max(0, byRelations.length - 9)
+            },
             section(
                "Summaries",
                summaries.sort((a, b) => num(b) - num(a)),
@@ -168,6 +203,8 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
    ];
    if (g.kind[i] === NodeKind.Summary) {
       return {
+         kind: "summary",
+         ...base,
          heading: "SUMMARY",
          title: ringLabel(g.ids[i]),
          stats: conv ? `Summary of conversation ${conv}` : "Summary of an untracked conversation",
@@ -177,6 +214,8 @@ export function focusInfo(g: MemoryGraph, links: ArrayLike<number>, i: number): 
    const entity = g.entityOf[i];
    const linked = entity >= 0 ? [entity, ...targets.filter((t) => t !== entity)] : targets;
    return {
+      kind: "fact",
+      ...base,
       heading: "FACT",
       title: ringLabel(g.ids[i]),
       stats:

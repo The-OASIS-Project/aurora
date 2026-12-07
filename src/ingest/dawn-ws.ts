@@ -64,6 +64,8 @@ import type { ModelControl } from "../model/model.ts";
 import { str } from "./wire.ts";
 import { MEMORY_NOTICE_ID, MemoryFeed } from "./memory-feed.ts";
 import { MemoryGraphFeed } from "./memory-graph-feed.ts";
+import { MemoryItems } from "./memory-items.ts";
+import type { MemoryItem } from "./memory-graph-wire.ts";
 import { parseContextItems, parseRecall } from "./memory-graph-wire.ts";
 import { HAFeed } from "./ha-feed.ts";
 import { WatchesFeed } from "./watches-feed.ts";
@@ -482,10 +484,15 @@ export class DawnIngest implements Ingest {
    private recallFrom = 0; // the conversation whose recall the memory core shows (0: none)
    /* The Learned list (memory_batches), its marks in the conversation on screen, and the
       Context panel's memory deletes. */
+   private readonly memoryItems = new MemoryItems(
+      (msg) => this.send(msg),
+      (flag) => this.hasFeature(flag)
+   );
    private readonly memoryGraphFeed = new MemoryGraphFeed(
       (msg) => this.send(msg),
       (flag) => this.hasFeature(flag),
-      () => this.sinks
+      () => this.sinks,
+      () => this.memoryItems.reset() // a new graph: what its items say may have changed
    );
    private readonly memoryFeed = new MemoryFeed(
       (msg) => this.send(msg),
@@ -850,6 +857,7 @@ export class DawnIngest implements Ingest {
             skips that cleanup (the stale-socket guard), so say it here too. */
          this.memoryFeed.linkDown();
          this.memoryGraphFeed.linkDown();
+         this.memoryItems.linkDown();
          this.modelFeed.linkUp();
          ws.send(JSON.stringify({ type: "get_config" }));
          /* The user's timezone, so the clock shows their local time (the box running
@@ -932,6 +940,7 @@ export class DawnIngest implements Ingest {
          this.turn.linkDown();
          this.memoryFeed.linkDown(); // their replies can't come now
          this.memoryGraphFeed.linkDown();
+         this.memoryItems.linkDown();
          this.stopMetrics();
          this.musicFeed.linkDown();
          /* Drop any in-flight list latch: a load-more that never got its response must not
@@ -1712,6 +1721,10 @@ export class DawnIngest implements Ingest {
             this.memoryGraphFeed.onFrame(type, p);
             break;
 
+         case "get_memory_items_response":
+            this.memoryItems.onResponse(p);
+            break;
+
          case "set_private_response": {
             /* The conversation's privacy is persisted; a private flip also privated its
                continuations (`also_private`). Refetch the picker so every affected row's badge is
@@ -1927,7 +1940,8 @@ export class DawnIngest implements Ingest {
             if (
                this.settleModelRefusal(p) ||
                this.memoryFeed.settleMemoryRefusal(p) ||
-               this.memoryGraphFeed.settleRefusal(p)
+               this.memoryGraphFeed.settleRefusal(p) ||
+               this.memoryItems.settleRefusal(p)
             ) {
                /* What the code means for the whole connection still applies. */
                if (code === "UNKNOWN_TYPE") this.onUnknownType(str(p.request_type), str(p.req));
@@ -2443,6 +2457,10 @@ export class DawnIngest implements Ingest {
       if (!res.ok) throw new Error(`image fetch failed: ${res.status}`);
       const blob = await res.blob();
       return { blob, contentType: res.headers.get("content-type") ?? "" };
+   }
+
+   getMemoryItems(ids: readonly string[]): Promise<ReadonlyMap<string, MemoryItem>> {
+      return this.memoryItems.get(ids);
    }
 
    getDocumentText(
