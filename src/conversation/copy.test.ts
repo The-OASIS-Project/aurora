@@ -35,6 +35,14 @@ describe("messageCopyText", () => {
       expect(messageCopyText("assistant", text)).toBe(text);
    });
 
+   it("cuts a visual still arriving only while the reply streams", () => {
+      const quoted = 'Use:\n\n```js\nconst tag = "<dawn-visual";\nfind(tag);\n```';
+      expect(messageCopyText("assistant", quoted)).toBe(quoted);
+      expect(
+         messageCopyText("assistant", 'Here:\n\n<dawn-visual title="A" type="svg"><sv', true)
+      ).toBe("Here:");
+   });
+
    it("drops a reply's visuals and the blank lines they leave", () => {
       const text =
          'Before\n\n<dawn-visual title="Chart" type="svg"><svg></svg></dawn-visual>\n\nAfter';

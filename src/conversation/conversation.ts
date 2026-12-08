@@ -850,7 +850,7 @@ export function mountConversation(
             copyButton(
                "convo-copy",
                "Copy message",
-               () => messageCopyText(role, msg.text),
+               () => messageCopyText(role, msg.text, msg === streaming),
                announce
             )
          );
@@ -1089,7 +1089,9 @@ export function mountConversation(
       window.clearTimeout(longTimer);
       if (pinned || thinking || speaking || messages.length === 0) return; // pinned holds it upright
       longTimer = window.setTimeout(recede, LONG_IDLE_MS);
-      if (!hovering && !focused) shortTimer = window.setTimeout(recede, IDLE_MS);
+      /* Keyboard focus on a control in the window (a copy button) holds it up like a hover. */
+      if (!hovering && !focused && !win.querySelector(":focus-visible"))
+         shortTimer = window.setTimeout(recede, IDLE_MS);
    }
 
    /* --- ingest-facing (passive view) --------------------------------------- */
@@ -2149,6 +2151,16 @@ export function mountConversation(
    input.addEventListener("input", onInput);
    input.addEventListener("focus", engage);
    input.addEventListener("blur", disengage);
+   /* Tabbing into the transcript raises it; leaving it arms the recede. Only keyboard focus: a
+      clicked button regains focus when the user returns to the tab, which shouldn't raise it. */
+   const onFocusIn = (e: FocusEvent): void => {
+      if (e.target instanceof Element && e.target.matches(":focus-visible")) summon();
+   };
+   const onFocusOut = (e: FocusEvent): void => {
+      if (!win.contains(e.relatedTarget as Node | null)) armIdle();
+   };
+   win.addEventListener("focusin", onFocusIn);
+   win.addEventListener("focusout", onFocusOut);
    window.addEventListener("pointermove", onMove);
 
    /* `:shortcode:` autocomplete over the input; anchored to the composer bar
@@ -2320,6 +2332,8 @@ export function mountConversation(
          input.removeEventListener("keydown", onKeyDown);
          input.removeEventListener("focus", engage);
          input.removeEventListener("blur", disengage);
+         win.removeEventListener("focusin", onFocusIn);
+         win.removeEventListener("focusout", onFocusOut);
          window.removeEventListener("pointermove", onMove);
          disposeVisuals();
          disposeImageGate();

@@ -31,15 +31,24 @@ function icon(name: keyof typeof ICONS): SVGSVGElement {
 }
 
 /* What a message copies: the user's words as they are; a reply's markdown without its generated
-   visuals (their code is no use pasted; each visual has its own download), and without one still
-   arriving. Only the edges where a visual was are tidied: the text keeps its own blank lines, which
+   visuals (their code is no use pasted; each visual has its own download), and, while it streams,
+   without one still arriving (a finished reply's code may quote the tag). Only the edges where a visual was are tidied: the text keeps its own blank lines, which
    can matter in code. */
-export function messageCopyText(role: "user" | "assistant", text: string): string {
+export function messageCopyText(
+   role: "user" | "assistant",
+   text: string,
+   streaming = false
+): string {
    if (role === "user") return text.trim();
    return splitVisualSegments(text)
       .flatMap((seg) =>
          seg.kind === "text"
-            ? [seg.content.replace(/<dawn-visual[\s\S]*$/, "").replace(/^\n+|\s+$/g, "")]
+            ? [
+                 (streaming
+                    ? seg.content.replace(/<dawn-visual[\s\S]*$/, "")
+                    : seg.content
+                 ).replace(/^\n+|\s+$/g, "")
+              ]
             : []
       )
       .filter(Boolean)

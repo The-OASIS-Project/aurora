@@ -130,6 +130,16 @@ test("copies a reply as its markdown, and a code block as its code", async ({ pa
    await expect.poll(clipboard).toBe("git tag v1.0.0");
 });
 
+test("tabbing to a copy button raises the conversation it has receded", async ({ page, dawn }) => {
+   await dawn.boot(SCENARIOS.signedIn);
+   await expectSignedInShell(page, false);
+   const win = page.locator(".convo-window");
+   await expect(win).toHaveClass(/receded/, { timeout: 15_000 }); // the pointer is off it
+   await page.keyboard.press("Shift"); // the keyboard is in use, so focus shows (:focus-visible)
+   await page.locator(".convo-msg.assistant .convo-copy").last().focus();
+   await expect(win).not.toHaveClass(/receded/);
+});
+
 test("New Chat clears the conversation, and the next message starts a new one", async ({
    page,
    dawn
