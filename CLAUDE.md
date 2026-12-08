@@ -173,7 +173,9 @@ See @ARCHITECTURE.md for the four-layer design and the render seam, and
   `correctness-reviewer` (logic), `web-frontend-security-reviewer` (XSS + write safety: gestures, confirms, admin gating),
   `browser-runtime-reviewer` (leaks/lifecycle). Scale the SET to the change (a small focused fix
   may need only the one or two relevant lenses), but running SOMETHING is the default - only
-  genuinely trivial edits (a comment, a token rename, a copy tweak) skip it.
+  genuinely trivial edits (a comment, a token rename, a copy tweak) skip it. A one- or two-line fix
+  (a review or Copilot finding, a boundary slip) gets the author's own careful read of the diff and
+  its test instead of another agent; the handoff says which was done.
   - **Brief for real, supported setups, not the worst case.** Give each reviewer the change and how it
     runs, and ask for findings that each name a realistic trigger in one sentence. Never hand them
     leading "could X happen?" questions: a reviewer asked whether something could happen will find
@@ -183,7 +185,8 @@ See @ARCHITECTURE.md for the four-layer design and the render seam, and
     what isn't, in one line. The same goes for Copilot's findings on a PR.
   - **Settle a disagreement with a test or a live check,** not by picking one reviewer.
   - **One full review round per change.** Code written after the last agent pass gets one targeted
-    reviewer on that delta before it goes up, however small; never re-run the full set for polish.
+    reviewer on that delta before it goes up, unless it's a one- or two-line fix the author has read
+    and tested, as above; never re-run the full set for polish.
 - **Commit only when asked.** The user runs their own git; do not commit or push unless
   told to.
 - **Attribution, and no session links.** A commit an AI assistant helped write ends with one
@@ -222,7 +225,10 @@ player needs a secure context (WebCodecs / AudioWorklet); a plain-http network o
 cannot decode audio. Accept the self-signed cert once per browser.
 
 Run `npx tsc --noEmit` (or `npm run build`) after changes; strict TypeScript is how the
-seam is enforced. Browser verification uses the claude-in-chrome MCP against the running
+seam is enforced. `./install-git-hooks.sh` installs a pre-push hook that runs the quick CI checks
+(format, typecheck, lint, source checks, unit tests) when the pushed commits change code. Before a
+push, also run the smoke specs the change touches (`npx playwright test tests/smoke/<spec>.ts`);
+the full smoke suite runs in CI, which gates merge. Browser verification uses the claude-in-chrome MCP against the running
 dev server. The user keeps a tab open for this repo, so use or confirm it rather than
 spawning new tabs.
 

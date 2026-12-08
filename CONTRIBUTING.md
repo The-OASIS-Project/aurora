@@ -30,9 +30,14 @@ npm run build         # the production bundle
 npm run test:smoke    # the build in a browser, against a fake DAWN (once: npx playwright install chromium)
 ```
 
-CI also runs CodeQL and an audit of the runtime dependencies. (`./install-git-hooks.sh` installs a
-pre-commit hook that runs an optional, untracked `pre-commit.local.hook` for checks of your own; it
-doesn't run the commands above.) A change to behaviour should also be
+CI also runs CodeQL and an audit of the runtime dependencies. `./install-git-hooks.sh` installs two
+hooks:
+- **pre-push:** when the commits you push change code, it runs the format check, typecheck, lint,
+  source checks and unit tests, and stops the push if one fails. The build and the smoke suite stay
+  in CI, which gates merge on them.
+- **pre-commit:** it runs an optional, untracked `pre-commit.local.hook` for checks of your own.
+
+A change to behaviour should also be
 tried in a browser: for audio, the reactor or layout, a visual check is the only check.
 
 ## Standards
