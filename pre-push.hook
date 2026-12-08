@@ -1,0 +1,70 @@
+#!/bin/bash
+#
+# Pre-push hook (tracked).  When the commits being pushed change anything but prose (Markdown and
+# docs/), runs the checks CI runs that take seconds: the format check, the typecheck, lint, the
+# source checks and the unit tests.  A failure blocks the push.  CI's build and browser smoke suite
+# (minutes) stay in CI, which gates merge on them.  Like DAWN's, it checks the working tree, so
+# push what you've tested.  Then runs ./pre-push.local.hook if present (a gitignored,
+# per-developer extension).
+#
+# Install: ./install-git-hooks.sh
+# Bypass:  git push --no-verify
+#
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+code=0
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+   [[ $local_sha =~ ^0+$ ]] && continue # a branch deleted: nothing to check
+   if [[ $remote_sha =~ ^0+$ ]]; then
+      base=$(git merge-base "$local_sha" origin/main 2>/dev/null) # a new branch: since it left main
+   else
+      base=$remote_sha
+   fi
+   # Anything but prose changed, or the range can't be read (the remote moved on): check.
+   if [ -z "$base" ] || ! changed=$(git diff --name-only "$base" "$local_sha" 2>/dev/null); then
+      code=1
+   elif [ -n "$changed" ] && command grep -qvE '(\.md$|^docs/|^LICENSE$)' <<<"$changed"; then
+      code=1
+   fi
+done
+
+if [ "$code" -eq 1 ]; then
+   # Node from nvm when the shell that ran git didn't put it on the PATH.
+   if ! command -v npm >/dev/null && [ -s "$HOME/.nvm/nvm.sh" ]; then
+      . "$HOME/.nvm/nvm.sh" >/dev/null && nvm use >/dev/null
+   fi
+   if ! command -v npm >/dev/null; then
+      echo -e "${RED}pre-push: npm isn't on the PATH, so the checks can't run.${NC}"
+      echo -e "${YELLOW}Bypass: git push --no-verify${NC}"
+      exit 1
+   fi
+   echo "pre-push: format check, typecheck, lint, source checks, unit tests"
+   if npm run -s format:check && npm run -s typecheck && npm run -s lint &&
+      npm run -s check:source && npm test --silent; then
+      echo -e "${GREEN}pre-push: checks passed${NC}"
+   else
+      echo ""
+      echo -e "${RED}pre-push: a check failed, so the push was stopped.${NC}"
+      echo -e "${YELLOW}Bypass: git push --no-verify${NC}"
+      exit 1
+   fi
+fi
+
+if [ -x "./pre-push.local.hook" ]; then
+   ./pre-push.local.hook
+   rc=$?
+   if [ "$rc" -ne 0 ]; then
+      echo ""
+      echo -e "${RED}Local pre-push extension failed (exit $rc).${NC}"
+      echo -e "${YELLOW}Bypass: git push --no-verify${NC}"
+      exit "$rc"
+   fi
+fi
+
+exit 0
