@@ -122,6 +122,7 @@ test("copies a reply as its markdown, and a code block as its code", async ({ pa
    const copy = reply.locator(".convo-copy");
    await copy.click();
    await expect(copy).toHaveAttribute("title", "Copied");
+   await expect(page.locator(".convo-live")).toHaveText("Copied"); // said to a screen reader
    expect(await clipboard()).toBe(TRANSCRIPT.assistant);
    const code = reply.locator(".convo-code");
    await code.hover();

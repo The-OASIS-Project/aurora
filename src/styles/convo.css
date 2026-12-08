@@ -587,6 +587,15 @@
    background: color-mix(in srgb, var(--ground) 55%, transparent);
    color: var(--accent-glow);
 }
+/* The status line that says what a copy did: heard, not seen. */
+.convo-live {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
+}
 /* A code block sits in a wrapper that holds its copy button (src/conversation/copy.ts). */
 .convo-code {
    position: relative;

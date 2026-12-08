@@ -1,9 +1,9 @@
 /* Copying from the conversation: a whole message, or one code block in a reply (as DAWN's WebUI
    does). Icon-only buttons; the label is in aria-label and title, so a bubble's text stays its
-   words. */
+   words. The result is said through `announce` (the conversation's status line) as well as shown. */
 
 import { copyText } from "../util/clipboard.ts";
-import { stripVisualsForStreaming } from "./visual.ts";
+import { splitVisualSegments } from "./visual.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const FEEDBACK_MS = 2000;
@@ -31,14 +31,28 @@ function icon(name: keyof typeof ICONS): SVGSVGElement {
 }
 
 /* What a message copies: the user's words as they are; a reply's markdown without its generated
-   visuals (their code is no use pasted; each visual has its own download). */
+   visuals (their code is no use pasted; each visual has its own download), and without one still
+   arriving. Only the edges where a visual was are tidied: the text keeps its own blank lines, which
+   can matter in code. */
 export function messageCopyText(role: "user" | "assistant", text: string): string {
    if (role === "user") return text.trim();
-   return stripVisualsForStreaming(text).replace(/\n{3,}/g, "\n\n");
+   return splitVisualSegments(text)
+      .flatMap((seg) =>
+         seg.kind === "text"
+            ? [seg.content.replace(/<dawn-visual[\s\S]*$/, "").replace(/^\n+|\s+$/g, "")]
+            : []
+      )
+      .filter(Boolean)
+      .join("\n\n");
 }
 
 /* A copy button: a click copies what getText() gives then, shows it worked (or didn't) for 2 s. */
-export function copyButton(cls: string, label: string, getText: () => string): HTMLButtonElement {
+export function copyButton(
+   cls: string,
+   label: string,
+   getText: () => string,
+   announce: (text: string) => void
+): HTMLButtonElement {
    const b = document.createElement("button");
    b.type = "button";
    b.className = cls;
@@ -51,6 +65,7 @@ export function copyButton(cls: string, label: string, getText: () => string): H
       b.classList.toggle("is-done", state === "done");
       b.classList.toggle("is-failed", state === "failed");
       b.title = state === "done" ? "Copied" : state === "failed" ? "Couldn't copy" : label;
+      if (state) announce(b.title);
       b.replaceChildren(icon(state === "done" ? "done" : "copy"));
       if (state) timer = window.setTimeout(() => show(null), FEEDBACK_MS);
    };
@@ -70,7 +85,7 @@ export function copyButton(cls: string, label: string, getText: () => string): H
 
 /* Give each code block in a drawn reply its own copy button, in a wrapper so the button stays
    put when the block scrolls sideways. Safe to call again on the same body. */
-export function addCodeCopy(container: HTMLElement): void {
+export function addCodeCopy(container: HTMLElement, announce: (text: string) => void): void {
    for (const pre of container.querySelectorAll("pre")) {
       if (pre.parentElement?.classList.contains("convo-code")) continue;
       const wrap = document.createElement("div");
@@ -78,8 +93,11 @@ export function addCodeCopy(container: HTMLElement): void {
       pre.replaceWith(wrap);
       wrap.append(
          pre,
-         copyButton("convo-code-copy", "Copy code", () =>
-            (pre.querySelector("code") ?? pre).textContent.replace(/\n$/, "")
+         copyButton(
+            "convo-code-copy",
+            "Copy code",
+            () => (pre.querySelector("code") ?? pre).textContent.replace(/\n$/, ""),
+            announce
          )
       );
    }

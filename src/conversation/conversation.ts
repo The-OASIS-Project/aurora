@@ -246,7 +246,17 @@ export function mountConversation(
    addCorners(win);
    const scroll = document.createElement("div");
    scroll.className = "convo-scroll";
-   win.appendChild(scroll);
+   /* Hidden status line: says what a copy button did (copy.ts). Cleared first, so a second
+      "Copied" is said again. */
+   const live = document.createElement("div");
+   live.className = "convo-live";
+   live.setAttribute("role", "status");
+   live.setAttribute("aria-live", "polite");
+   const announce = (text: string): void => {
+      live.textContent = "";
+      window.setTimeout(() => (live.textContent = text), 50);
+   };
+   win.append(scroll, live);
    mount.appendChild(win);
 
    /* Report the raised window's rectangle. It moves when it resizes, changes state, finishes a
@@ -742,7 +752,7 @@ export function mountConversation(
    const renderAssistantBody = (body: HTMLElement, text: string): void => {
       if (!hasVisual(text)) {
          body.innerHTML = renderMarkdown(text);
-         addCodeCopy(body);
+         addCodeCopy(body, announce);
          return;
       }
       body.replaceChildren();
@@ -757,7 +767,7 @@ export function mountConversation(
             body.appendChild(createVisualFrame(seg.visual, opts.fetchVendorScript));
          }
       }
-      addCodeCopy(body);
+      addCodeCopy(body, announce);
    };
 
    /* An assistant bubble's body from its parsed text: the prose and visuals, then the images and
@@ -837,7 +847,12 @@ export function mountConversation(
          placeholder) gets no button; a reply's words may still be on their way. */
       if (role === "assistant" || text.trim())
          roleEl.appendChild(
-            copyButton("convo-copy", "Copy message", () => messageCopyText(role, msg.text))
+            copyButton(
+               "convo-copy",
+               "Copy message",
+               () => messageCopyText(role, msg.text),
+               announce
+            )
          );
       const at = aboveWait && waitAnchor ? messages.indexOf(waitAnchor) : -1;
       if (at >= 0 && waitAnchor) {

@@ -4,6 +4,7 @@ import { copyText } from "../util/clipboard.ts";
 import { addCodeCopy, copyButton, messageCopyText } from "./copy.ts";
 
 const writeText = vi.fn<(t: string) => Promise<void>>();
+const announce = vi.fn<(t: string) => void>();
 
 function withClipboard(): void {
    Object.defineProperty(navigator, "clipboard", {
@@ -18,6 +19,7 @@ function withoutClipboard(): void {
 
 afterEach(() => {
    writeText.mockReset();
+   announce.mockReset();
    vi.useRealTimers();
    vi.restoreAllMocks();
    document.body.replaceChildren();
@@ -26,6 +28,11 @@ afterEach(() => {
 describe("messageCopyText", () => {
    it("copies a user's words as they are", () => {
       expect(messageCopyText("user", "  a <b> line\n\nanother  ")).toBe("a <b> line\n\nanother");
+   });
+
+   it("keeps a reply's own blank lines, which can matter in code", () => {
+      const text = "```py\ndef a():\n   pass\n\n\ndef b():\n   pass\n```";
+      expect(messageCopyText("assistant", text)).toBe(text);
    });
 
    it("drops a reply's visuals and the blank lines they leave", () => {
@@ -41,12 +48,13 @@ describe("copyButton", () => {
       withClipboard();
       writeText.mockResolvedValue();
       let text = "first";
-      const b = copyButton("convo-copy", "Copy message", () => text);
+      const b = copyButton("convo-copy", "Copy message", () => text, announce);
       text = "the text now";
       b.click();
       await vi.waitFor(() => expect(b.classList.contains("is-done")).toBe(true));
       expect(writeText).toHaveBeenCalledWith("the text now");
       expect(b.title).toBe("Copied");
+      expect(announce).toHaveBeenCalledWith("Copied");
       expect(b.textContent).toBe("");
       vi.advanceTimersByTime(2000);
       expect(b.classList.contains("is-done")).toBe(false);
@@ -56,15 +64,16 @@ describe("copyButton", () => {
    it("says so when the copy fails", async () => {
       withClipboard();
       writeText.mockRejectedValue(new Error("denied"));
-      const b = copyButton("convo-copy", "Copy message", () => "words");
+      const b = copyButton("convo-copy", "Copy message", () => "words", announce);
       b.click();
       await vi.waitFor(() => expect(b.classList.contains("is-failed")).toBe(true));
       expect(b.title).toBe("Couldn't copy");
+      expect(announce).toHaveBeenCalledWith("Couldn't copy");
    });
 
    it("copies nothing when there's nothing to copy, and says so", () => {
       withClipboard();
-      const b = copyButton("convo-copy", "Copy message", () => "");
+      const b = copyButton("convo-copy", "Copy message", () => "", announce);
       b.click();
       expect(writeText).not.toHaveBeenCalled();
       expect(b.classList.contains("is-failed")).toBe(true);
@@ -77,8 +86,8 @@ describe("addCodeCopy", () => {
       writeText.mockResolvedValue();
       const body = document.createElement("div");
       body.innerHTML = "<p>x</p><pre><code>git tag v1\n</code></pre><pre><code>two</code></pre>";
-      addCodeCopy(body);
-      addCodeCopy(body);
+      addCodeCopy(body, announce);
+      addCodeCopy(body, announce);
       const wraps = body.querySelectorAll(".convo-code");
       expect(wraps).toHaveLength(2);
       expect(body.querySelectorAll(".convo-code-copy")).toHaveLength(2);
