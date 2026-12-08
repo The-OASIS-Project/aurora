@@ -262,7 +262,7 @@ export const TRANSCRIPT = {
       "- Tag the build",
       "",
       "```sh",
-      "git tag v1.0.0",
+      'git tag v1.0.0 -m "Release 1.0"',
       "```"
    ].join("\n")
 };

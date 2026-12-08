@@ -1,0 +1,35 @@
+/* Syntax colouring in code blocks: the highlighter's hljs-* spans (src/render/markdown.ts), in a
+   finished reply or a document. Colours from the scheme picked in the Display menu (--syn-*, set
+   by applySyntax in src/design/tokens.ts), and bold keywords when that's ticked. */
+pre code .hljs-keyword,
+pre code .hljs-selector-tag,
+pre code .hljs-doctag {
+   color: var(--syn-keyword);
+}
+pre code .hljs-string,
+pre code .hljs-regexp,
+pre code .hljs-char {
+   color: var(--syn-string);
+}
+pre code .hljs-number,
+pre code .hljs-literal {
+   color: var(--syn-number);
+}
+pre code .hljs-title,
+pre code .hljs-section,
+pre code .hljs-selector-id,
+pre code .hljs-selector-class {
+   color: var(--syn-title);
+}
+pre code .hljs-built_in,
+pre code .hljs-type {
+   color: var(--syn-type);
+}
+pre code .hljs-comment,
+pre code .hljs-quote {
+   color: var(--syn-comment);
+   font-style: italic;
+}
+.syntax-bold pre code .hljs-keyword {
+   font-weight: 700;
+}

@@ -112,7 +112,10 @@ test("sends a message and shows the streamed reply", async ({ page, dawn }) => {
    expect(fake.requests).toContain("text");
 });
 
-test("copies a reply as its markdown, and a code block as its code", async ({ page, dawn }) => {
+test("copies a reply as its markdown, and a coloured code block as its code", async ({
+   page,
+   dawn
+}) => {
    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
    await dawn.boot(SCENARIOS.signedIn);
    await expectSignedInShell(page, false);
@@ -124,10 +127,32 @@ test("copies a reply as its markdown, and a code block as its code", async ({ pa
    await expect(copy).toHaveAttribute("title", "Copied");
    await expect(page.locator(".convo-live")).toHaveText("Copied"); // said to a screen reader
    expect(await clipboard()).toBe(TRANSCRIPT.assistant);
+   /* The block is coloured (its fence names sh): the string in the string colour. */
+   const str = reply.locator("pre code .hljs-string");
+   await expect(str).toHaveText('"Release 1.0"');
+   await expect(str).toHaveCSS("color", "rgb(181, 207, 160)"); // SYNTAX_SCHEMES.aurora.colors.string
    const code = reply.locator(".convo-code");
    await code.hover();
    await code.locator(".convo-code-copy").click();
-   await expect.poll(clipboard).toBe("git tag v1.0.0");
+   await expect.poll(clipboard).toBe('git tag v1.0.0 -m "Release 1.0"');
+});
+
+test("Display's Code colours changes the code's colours, and it's kept", async ({ page, dawn }) => {
+   await dawn.boot(SCENARIOS.signedIn);
+   await expectSignedInShell(page, false);
+   const str = page.locator(".convo-msg.assistant pre code .hljs-string");
+   await expect(str).toHaveCSS("color", "rgb(181, 207, 160)"); // Aurora
+   await page.locator(".menu-btn", { hasText: "Display" }).click();
+   const row = page.locator(".menu-select-row");
+   await row.locator(".model-dd-btn").click();
+   await row.locator(".model-dd-opt", { hasText: "Colour-blind safe" }).click();
+   await expect(row.locator(".model-dd-value")).toHaveText("Colour-blind safe");
+   await expect(str).toHaveCSS("color", "rgb(239, 216, 115)"); // Colour-blind safe
+   await page.reload();
+   await expect(page.locator(".convo-msg.assistant pre code .hljs-string")).toHaveCSS(
+      "color",
+      "rgb(239, 216, 115)"
+   );
 });
 
 test("tabbing to a copy button raises the conversation it has receded", async ({ page, dawn }) => {

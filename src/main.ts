@@ -36,6 +36,7 @@ import "./styles/email.css";
 import "./styles/watchlist.css";
 import "./styles/library.css";
 import "./styles/docview.css";
+import "./styles/syntax.css";
 import "./styles/context.css";
 import "./styles/memory.css";
 import "./styles/notifications.css";
@@ -44,7 +45,13 @@ import "./styles/conversations.css";
 import "./styles/standby.css";
 import "./styles/inspect.css";
 
-import { applyPalette } from "./design/tokens.ts";
+import {
+   SYNTAX_SCHEMES,
+   applyPalette,
+   applySyntax,
+   isSyntaxScheme,
+   type SyntaxScheme
+} from "./design/tokens.ts";
 import {
    CORE_HUE_DEFAULT,
    CORE_HUE_MAX,
@@ -172,20 +179,24 @@ const display = ((): {
    bloom: boolean;
    memoryCore: boolean;
    coreHue: number;
+   codeColours: SyntaxScheme;
+   boldKeywords: boolean;
 } => {
    const d = {
       starfield: true,
       clouds: true,
       bloom: true,
       memoryCore: false,
-      coreHue: CORE_HUE_DEFAULT
+      coreHue: CORE_HUE_DEFAULT,
+      codeColours: "aurora" as SyntaxScheme,
+      boldKeywords: false
    };
    try {
       const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? "{}") as Record<
          string,
          unknown
       >;
-      for (const k of ["starfield", "clouds", "bloom", "memoryCore"] as const) {
+      for (const k of ["starfield", "clouds", "bloom", "memoryCore", "boldKeywords"] as const) {
          if (typeof saved[k] === "boolean") d[k] = saved[k];
       }
       const hue = saved.coreHue;
@@ -196,6 +207,7 @@ const display = ((): {
          hue <= CORE_HUE_MAX
       )
          d.coreHue = hue;
+      if (isSyntaxScheme(saved.codeColours)) d.codeColours = saved.codeColours;
    } catch {
       /* corrupt/absent -> defaults (all on) */
    }
@@ -207,6 +219,7 @@ const saveDisplay = (): void => localStorage.setItem(DISPLAY_KEY, JSON.stringify
 anchor.setStarfield(display.starfield);
 anchor.setClouds(display.clouds);
 anchor.setBloom(display.bloom);
+applySyntax(display.codeColours, display.boldKeywords);
 anchor.setCoreColor(coreColorAt(display.coreHue));
 /* The memory core draws DAWN's memory graph, so it's offered only once there is one to draw. In
    development, ?reactor=standin draws a generated graph shaped like a real store instead of
@@ -692,6 +705,30 @@ const menu = mountMenu(stage, {
          coreColorAt(CORE_HUE_MIN + ((CORE_HUE_MAX - CORE_HUE_MIN) * i) / 9)
       ).join(", ")})`,
       available: () => memoryGraphReady && display.memoryCore
+   },
+   displayChoice: {
+      choice: {
+         label: "Code colours",
+         options: Object.entries(SYNTAX_SCHEMES).map(([value, s]) => ({ value, label: s.label })),
+         get: () => display.codeColours,
+         set: (v) => {
+            if (!isSyntaxScheme(v)) return;
+            display.codeColours = v;
+            applySyntax(display.codeColours, display.boldKeywords);
+            saveDisplay();
+         }
+      },
+      toggles: [
+         {
+            label: "Bold keywords",
+            get: () => display.boldKeywords,
+            toggle: () => {
+               display.boldKeywords = !display.boldKeywords;
+               applySyntax(display.codeColours, display.boldKeywords);
+               saveDisplay();
+            }
+         }
+      ]
    },
    displaySlider: {
       label: "Text Size",

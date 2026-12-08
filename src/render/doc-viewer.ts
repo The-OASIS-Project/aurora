@@ -93,7 +93,7 @@ export function textDownload(filename: string, text: string, mime = "text/markdo
 export function setDocBodyText(body: HTMLElement, text: string, asMarkdown: boolean): void {
    if (asMarkdown) {
       body.classList.add("markdown");
-      body.innerHTML = renderMarkdown(text); // sanitized; off-origin images are click-to-load
+      body.innerHTML = renderMarkdown(text, { highlight: true }); // sanitized; off-origin images are click-to-load
       if (!gated.has(body)) {
          gated.add(body); // one listener per body element (it lives and dies with the element)
          wireImageGate(body);

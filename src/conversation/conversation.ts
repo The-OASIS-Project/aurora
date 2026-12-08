@@ -751,7 +751,7 @@ export function mountConversation(
       <dawn-visual> blocks - alternating markdown text segments and sandboxed visual frames. */
    const renderAssistantBody = (body: HTMLElement, text: string): void => {
       if (!hasVisual(text)) {
-         body.innerHTML = renderMarkdown(text);
+         body.innerHTML = renderMarkdown(text, { highlight: true });
          addCodeCopy(body, announce);
          return;
       }
@@ -761,7 +761,7 @@ export function mountConversation(
             if (!seg.content.trim()) continue;
             const d = document.createElement("div");
             d.className = "convo-seg";
-            d.innerHTML = renderMarkdown(seg.content);
+            d.innerHTML = renderMarkdown(seg.content, { highlight: true });
             body.appendChild(d);
          } else {
             body.appendChild(createVisualFrame(seg.visual, opts.fetchVendorScript));
