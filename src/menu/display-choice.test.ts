@@ -55,6 +55,16 @@ it("shows the scheme by its label, a pick sets it and shows it, and the checkbox
    const activeId = btn.getAttribute("aria-activedescendant")!;
    expect(document.getElementById(activeId)?.textContent).toBe("Colour-blind safe");
    expect(btn.getAttribute("aria-controls")).toBe(row().querySelector(".model-dd-list")!.id);
+
+   /* Tab closes the list and lets focus move on, choosing nothing. */
+   const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+   btn.dispatchEvent(tab);
+   expect(tab.defaultPrevented).toBe(false);
+   expect(btn.getAttribute("aria-expanded")).toBe("false");
+   expect(btn.hasAttribute("aria-activedescendant")).toBe(false);
+   expect(row().querySelector<HTMLElement>(".model-dd-list")!.hidden).toBe(true);
+   expect(scheme).toBe("aurora");
+   btn.click();
    const high = [...row().querySelectorAll(".model-dd-opt")].find(
       (o) => o.textContent === "Colour-blind safe"
    )!;

@@ -816,6 +816,8 @@ function selectRow(
          e.preventDefault();
          close();
          btn.focus();
+      } else if (e.key === "Tab") {
+         close(); // focus moves on as usual; the value stays as it was
       } else if (e.key === "ArrowDown") {
          e.preventDefault();
          setActive(active + 1);
