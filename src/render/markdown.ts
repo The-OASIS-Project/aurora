@@ -7,6 +7,22 @@
 
 import { marked } from "marked";
 import DOMPurify from "dompurify";
+import hljs from "highlight.js/lib/core";
+import bash from "highlight.js/lib/languages/bash";
+import c from "highlight.js/lib/languages/c";
+import cpp from "highlight.js/lib/languages/cpp";
+import css from "highlight.js/lib/languages/css";
+import go from "highlight.js/lib/languages/go";
+import ini from "highlight.js/lib/languages/ini";
+import java from "highlight.js/lib/languages/java";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import python from "highlight.js/lib/languages/python";
+import rust from "highlight.js/lib/languages/rust";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
 import { emojify } from "../util/emoji.ts";
 import { tagIfDawnApi } from "../util/dawn-app.ts";
 
@@ -39,6 +55,42 @@ marked.use({
          if (!CITED_TAG.test(text)) return false;
          const shown = text.replace(/[&<>"']/g, (c) => ESCAPES[c]);
          return block ? `<p>${shown.replace(/\n+$/, "").replace(/\n/g, "<br>")}</p>\n` : shown;
+      }
+   }
+});
+
+/* Syntax colouring for a fenced code block that names a language this knows (each grammar is
+   registered by hand, so only these ship). Only when the caller asks (renderMarkdown's
+   `highlight`): a finished reply or a document, never the per-frame streaming render. An unknown
+   or missing language falls back to marked's plain block. hljs escapes the code; its spans then
+   pass the sanitizer below like the rest of the reply, keeping only their hljs-* classes. */
+for (const [name, lang] of Object.entries({
+   bash,
+   c,
+   cpp,
+   css,
+   go,
+   ini,
+   java,
+   javascript,
+   json,
+   python,
+   rust,
+   sql,
+   typescript,
+   xml,
+   yaml
+}))
+   hljs.registerLanguage(name, lang);
+hljs.registerAliases(["shell"], { languageName: "bash" });
+let highlighting = false;
+marked.use({
+   renderer: {
+      code({ text, lang }: { text: string; lang?: string }): string | false {
+         const language = (lang ?? "").match(/^\S*/)?.[0] ?? ""; // the first word, as marked reads it
+         if (!highlighting || !language || !hljs.getLanguage(language)) return false;
+         const code = hljs.highlight(text.replace(/\n$/, ""), { language, ignoreIllegals: true });
+         return `<pre><code>${code.value}\n</code></pre>\n`;
       }
    }
 });
@@ -103,6 +155,18 @@ const FORBID_ATTR = [
    "action",
    "formaction"
 ];
+
+/* A class is forbidden (above), except the highlighter's colour classes on a span: only its
+   hljs-* tokens are kept. A reply that writes one itself gets a coloured word, nothing more. */
+const HLJS_CLASS = /^hljs-[a-z_-]+$/;
+purify.addHook("uponSanitizeAttribute", (node, data) => {
+   if (data.attrName !== "class" || node.nodeName !== "SPAN") return;
+   const kept = data.attrValue.split(/\s+/).filter((t) => HLJS_CLASS.test(t));
+   if (kept.length === 0) return;
+   /* Written to the element: with forceKeepAttr, DOMPurify doesn't apply a changed attrValue. */
+   node.setAttribute("class", kept.join(" "));
+   data.forceKeepAttr = true;
+});
 
 /* Any link kept with target="_blank" also gets rel="noopener noreferrer" so the opened
    page cannot reach window.opener (reverse tabnabbing). DOMPurify already strips
@@ -205,9 +269,16 @@ export function wireImageGate(root: HTMLElement): () => void {
 }
 
 /* Render markdown to sanitized HTML. Links open in a new tab (ADD_ATTR target),
-   same allowance the existing WebUI makes. Off-origin images come back as placeholders. */
-export function renderMarkdown(text: string): string {
-   const html = marked.parse(text, { async: false });
+   same allowance the existing WebUI makes. Off-origin images come back as placeholders.
+   `highlight`: colour fenced code (a finished reply, a document; not the streaming render). */
+export function renderMarkdown(text: string, opts: { highlight?: boolean } = {}): string {
+   highlighting = opts.highlight === true;
+   let html: string;
+   try {
+      html = marked.parse(text, { async: false });
+   } finally {
+      highlighting = false;
+   }
    return gateImages(
       purify.sanitize(html, {
          ADD_ATTR: ["target"],

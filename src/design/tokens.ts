@@ -201,6 +201,73 @@ export const FEEL = {
    this much. The reactor reads it too, to keep the panel's text readable over the memory core. */
 export const CONVO_PANEL = { alpha: 0.6, blurPx: 7 } as const;
 
+/*
+ * Syntax colouring in code blocks (src/styles/syntax.css), one scheme picked in the Display menu.
+ * Aurora's is quiet and cool, held clear of alert, gold and gain/loss. The others are for
+ * readers it doesn't serve, each checked with a colour-vision simulation (Machado 2009):
+ * - Colour-blind safe: built on the Okabe-Ito palette for red-green and blue-yellow colour
+ *   blindness alike. Blue against yellow is the one difference red-green colour blindness
+ *   keeps, so it uses warm colours, in code text only, never the alert red.
+ * - No colour: only brightness and the comments' italics.
+ * Every colour is at least 4.5:1 on the lightest code background (groundRaise).
+ */
+export interface SyntaxColors {
+   keyword: string;
+   string: string;
+   number: string;
+   title: string; // a function or class name
+   type: string; // a type or built-in
+   comment: string; // drawn italic
+}
+export const SYNTAX_SCHEMES = {
+   aurora: {
+      label: "Aurora",
+      colors: {
+         keyword: "#A3B5FF",
+         string: "#B5CFA0",
+         number: "#EFBDD9",
+         title: PALETTE.accentGlow,
+         type: PALETTE.coolGlow,
+         comment: PALETTE.textDim
+      }
+   },
+   colourblind: {
+      label: "Colour-blind safe",
+      colors: {
+         keyword: "#6FC9F3",
+         string: "#EFD873",
+         number: "#A969E3",
+         title: "#DD8210",
+         type: "#3E9659",
+         comment: "#7A8496"
+      }
+   },
+   none: {
+      label: "No colour",
+      colors: {
+         keyword: "#F4F8F7",
+         string: "#A9BBB7",
+         number: PALETTE.text,
+         title: "#F4F8F7",
+         type: "#F4F8F7",
+         comment: PALETTE.textDim
+      }
+   }
+} as const satisfies Record<string, { label: string; colors: SyntaxColors }>;
+export type SyntaxScheme = keyof typeof SYNTAX_SCHEMES;
+
+export function isSyntaxScheme(v: unknown): v is SyntaxScheme {
+   return typeof v === "string" && Object.hasOwn(SYNTAX_SCHEMES, v);
+}
+
+/* Put a scheme's colours on the code (the --syn-* properties) and bold its keywords or not. */
+export function applySyntax(scheme: SyntaxScheme, boldKeywords: boolean): void {
+   const root = document.documentElement;
+   for (const [role, color] of Object.entries(SYNTAX_SCHEMES[scheme].colors))
+      root.style.setProperty(`--syn-${role}`, color);
+   root.classList.toggle("syntax-bold", boldKeywords);
+}
+
 /* Convert "#RRGGBB" to normalized [r, g, b] in 0..1 for the WebGL anchor. */
 export function hexToRgb01(hex: string): [number, number, number] {
    const h = hex.replace("#", "");
@@ -229,6 +296,7 @@ export function applyPalette(p: Palette = PALETTE): void {
    root.setProperty("--text-dim", p.textDim);
    root.setProperty("--text-faint", p.textFaint);
    p.account.forEach((c, i) => root.setProperty(`--account-${i + 1}`, c));
+   applySyntax("aurora", false);
    root.setProperty("--convo-panel-alpha", `${CONVO_PANEL.alpha * 100}%`);
    root.setProperty("--convo-panel-blur", `${CONVO_PANEL.blurPx}px`);
    applyType();

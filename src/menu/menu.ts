@@ -50,6 +50,14 @@ export interface MenuSlider {
    available?: () => boolean;
 }
 
+/* A one-of-several setting shown as a dropdown (Display menu, e.g. "Code colours"). */
+export interface MenuChoice {
+   label: string;
+   options: readonly { value: string; label: string }[];
+   get: () => string;
+   set: (value: string) => void;
+}
+
 /* A menu row that does something once (closing the menu), rather than a setting. */
 export interface MenuAction {
    label: string;
@@ -68,6 +76,9 @@ export interface MenuOptions {
    displaySlider?: MenuSlider;
    /* Optional slider right below the Display toggles (e.g. the memory core's colour). */
    displayColor?: MenuSlider;
+   /* A dropdown after the Display toggles (and Core Color), with its own checkboxes right below
+      it (e.g. "Code colours", then "Bold keywords"). */
+   displayChoice?: { choice: MenuChoice; toggles: MenuToggle[] };
    /* Actions at the bottom of the Display menu, after a divider (e.g. "Explore Memory"); each
       closes the menu. */
    displayActions?: MenuAction[];
@@ -133,6 +144,7 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
             })),
       opts.displaySlider,
       opts.displayColor,
+      opts.displayChoice,
       () => (opts.displayActions ?? []).filter((a) => a.available?.() ?? true),
       closeAll
    );
@@ -230,6 +242,7 @@ function displayMenu(
    getRows: () => ToggleRow[],
    slider: MenuSlider | undefined,
    color: MenuSlider | undefined,
+   choice: { choice: MenuChoice; toggles: MenuToggle[] } | undefined,
    getActions: () => MenuAction[],
    close: () => void
 ): { el: HTMLElement; refresh: () => void } {
@@ -253,6 +266,34 @@ function displayMenu(
          return row;
       });
       if (color && (color.available?.() ?? true)) rows.push(sliderRow(color));
+      if (choice) {
+         const c = choice.choice;
+         rows.push(
+            selectRow(
+               c.label,
+               c.options,
+               c.get(),
+               (v) => {
+                  c.set(v);
+                  refresh(); // the dropdown shows the pick
+               },
+               "menu-row menu-select-row"
+            ),
+            ...choice.toggles.map((t) => {
+               const row = document.createElement("label");
+               row.className = "menu-row";
+               const cb = document.createElement("input");
+               cb.type = "checkbox";
+               cb.className = "menu-check";
+               cb.checked = t.get();
+               cb.addEventListener("change", () => t.toggle());
+               const span = document.createElement("span");
+               span.textContent = t.label;
+               row.append(cb, span);
+               return row;
+            })
+         );
+      }
       if (slider) {
          const divider = document.createElement("div");
          divider.className = "menu-divider";
@@ -463,7 +504,14 @@ function modelMenu(ctrl: ModelControl): {
                )
             );
       }
-      rows.push(modelSelect(s.models, s.noProvider ? "" : s.model, (v) => ctrl.setModel(v)));
+      rows.push(
+         selectRow(
+            "Model",
+            s.models.map((m) => ({ value: m, label: m })),
+            s.noProvider ? "" : s.model,
+            (v) => ctrl.setModel(v)
+         )
+      );
       /* The conversation has a model of its own: offer to follow DAWN's default again. */
       if (s.followsDefault === false) rows.push(useDefaultRow(() => ctrl.useDefaultModel()));
       rows.push(...reasoningRows(s, ctrl));
@@ -627,58 +675,78 @@ function modelHint(text: string): HTMLElement {
    return hint;
 }
 
-/* The model dropdown (long lists). A custom on-theme control (a native <select> renders an
-   OS-styled option list that breaks the design); shows the current value even if it is not
-   in the available list yet (state can arrive before the list). Keyboard: Enter/Space/Down
-   opens, Up/Down move, Enter selects, Esc closes; a mousedown outside closes. Selecting fires
-   onSelect, which rebuilds the whole panel, so this control is short-lived - no teardown
-   beyond the open-only document listener it removes on close. */
-function modelSelect(
-   options: string[],
+/* A labelled dropdown row: the model list in the MODEL panel, "Code colours" in Display. A
+   custom on-theme control (a native <select> renders an OS-styled option list that breaks the
+   design); shows the current value even if it is not in the list yet (state can arrive before
+   the list). Keyboard: Enter/Space/Down opens, Up/Down move, Enter selects, Esc closes; a
+   mousedown outside closes. Selecting fires onSelect, which rebuilds the whole menu, so this
+   control is short-lived - no teardown beyond the open-only document listener it removes on
+   close. `rowClass` styles the row and label for the menu it sits in. */
+let selectIds = 0; // ties a dropdown's label, value, list and options together for assistive tech
+function selectRow(
+   label: string,
+   options: readonly { value: string; label: string }[],
    current: string,
-   onSelect: (value: string) => void
+   onSelect: (value: string) => void,
+   rowClass = "model-row"
 ): HTMLElement {
    const row = document.createElement("div");
-   row.className = "model-row";
+   row.className = rowClass;
    const lbl = document.createElement("span");
-   lbl.className = "model-label";
-   lbl.textContent = "Model";
+   lbl.className = rowClass === "model-row" ? "model-label" : "menu-slider-label";
+   lbl.textContent = label;
+   /* A select-only combobox (WAI-ARIA): named by its label ("Code colours"), its value read from
+      its content, and while open it points at the option the arrow keys are on, so a screen
+      reader says it. */
+   const id = `menu-select-${++selectIds}`;
+   lbl.id = `${id}-label`;
 
    const dd = document.createElement("div");
    dd.className = "model-dd";
    const btn = document.createElement("button");
    btn.type = "button";
    btn.className = "model-dd-btn";
+   btn.setAttribute("role", "combobox");
    btn.setAttribute("aria-haspopup", "listbox");
    btn.setAttribute("aria-expanded", "false");
+   btn.setAttribute("aria-labelledby", lbl.id);
    const valEl = document.createElement("span");
    valEl.className = "model-dd-value";
    const caret = document.createElement("span");
    caret.className = "model-dd-caret";
    caret.textContent = "▾"; // ▾
+   caret.setAttribute("aria-hidden", "true");
    btn.append(valEl, caret);
    dd.appendChild(btn);
 
-   const values = options.includes(current) || !current ? options : [current, ...options];
+   const values =
+      options.some((o) => o.value === current) || !current
+         ? options
+         : [{ value: current, label: current }, ...options];
    if (values.length === 0) {
       valEl.textContent = "—"; // -
       btn.disabled = true;
       row.append(lbl, dd);
       return row;
    }
-   valEl.textContent = current || values[0];
+   valEl.textContent = values.find((o) => o.value === current)?.label ?? values[0].label;
+   const at = values.findIndex((o) => o.value === current);
 
    const list = document.createElement("ul");
    list.className = "model-dd-list";
+   list.id = `${id}-list`;
+   btn.setAttribute("aria-controls", list.id);
    list.setAttribute("role", "listbox");
+   list.setAttribute("aria-labelledby", lbl.id);
    list.hidden = true;
    const opts: HTMLElement[] = values.map((v, i) => {
       const li = document.createElement("li");
       li.className = "model-dd-opt";
       li.setAttribute("role", "option");
-      li.setAttribute("aria-selected", v === current ? "true" : "false");
-      if (v === current) li.classList.add("selected");
-      li.textContent = v; // model string is trusted config text, but bind as text regardless
+      li.id = `${id}-opt-${i}`;
+      li.setAttribute("aria-selected", v.value === current ? "true" : "false");
+      if (v.value === current) li.classList.add("selected");
+      li.textContent = v.label; // a model string is trusted config text, but bind as text regardless
       li.dataset.index = String(i);
       list.appendChild(li);
       return li;
@@ -686,12 +754,13 @@ function modelSelect(
    dd.appendChild(list);
 
    let open = false;
-   let active = Math.max(0, values.indexOf(current));
+   let active = Math.max(0, at);
    let onDocDown: ((e: Event) => void) | null = null;
 
    const setActive = (i: number): void => {
       active = (i + values.length) % values.length;
       opts.forEach((o, idx) => o.classList.toggle("active", idx === active));
+      btn.setAttribute("aria-activedescendant", opts[active].id);
       opts[active].scrollIntoView({ block: "nearest" });
    };
    const close = (): void => {
@@ -700,6 +769,7 @@ function modelSelect(
       list.hidden = true;
       dd.classList.remove("open");
       btn.setAttribute("aria-expanded", "false");
+      btn.removeAttribute("aria-activedescendant");
       if (onDocDown) document.removeEventListener("mousedown", onDocDown);
       onDocDown = null;
    };
@@ -709,23 +779,23 @@ function modelSelect(
       list.hidden = false;
       dd.classList.add("open");
       btn.setAttribute("aria-expanded", "true");
-      setActive(Math.max(0, values.indexOf(current)));
+      setActive(Math.max(0, at));
       onDocDown = (e: Event): void => {
          if (!dd.contains(e.target as Node)) close();
       };
       document.addEventListener("mousedown", onDocDown);
    };
    const choose = (i: number): void => {
-      const v = values[i];
+      const v = values[i].value;
       close();
-      if (v !== current) onSelect(v); // rebuilds the panel via onChange
+      if (v !== current) onSelect(v); // rebuilds the menu
    };
 
    btn.addEventListener("click", () => (open ? close() : openList()));
    /* mousedown (not click) so it fires before the open-only outside-close listener. It stops
       here: choosing rebuilds the whole panel during this very event, detaching the clicked option,
       and the menubar's document-level "mousedown outside?" check would then read the detached
-      target as outside and close the MODEL panel. */
+      target as outside and close the menu. */
    list.addEventListener("mousedown", (e) => {
       const li = (e.target as HTMLElement).closest<HTMLElement>(".model-dd-opt");
       if (li && li.dataset.index) {

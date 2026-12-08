@@ -529,6 +529,15 @@ body.engaged #docks {
    flex-shrink: 0;
    color: var(--text-dim);
 }
+/* A dropdown row (Code colours): its label like a slider's, the shared dropdown at the right. */
+.menu-select-row {
+   cursor: default;
+   justify-content: space-between;
+   gap: 0.75rem;
+}
+.menu-select-row:hover {
+   background: transparent;
+}
 .menu-slider {
    flex: 1;
    min-width: 5rem;
