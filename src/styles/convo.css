@@ -240,6 +240,70 @@
    color: var(--text);
 }
 
+/* Copy a message (on its role line) or a code block: shown on hover or focus, the check or the
+   alert tone for a moment after a click. */
+.convo-copy,
+.convo-code-copy {
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   padding: 0.2rem;
+   color: var(--text-faint);
+   background: none;
+   border: none;
+   border-radius: 2px;
+   cursor: pointer;
+   opacity: 0;
+   transition:
+      opacity 140ms ease,
+      color 140ms ease;
+}
+.convo-copy {
+   margin: -0.25rem -0.2rem -0.25rem auto; /* doesn't make the role line taller */
+}
+.convo-code-copy {
+   position: absolute;
+   top: 0.3rem;
+   right: 0.3rem;
+   background: color-mix(in srgb, var(--ground) 70%, transparent);
+}
+.convo-copy svg,
+.convo-code-copy svg {
+   width: 14px;
+   height: 14px;
+}
+.convo-msg:hover .convo-copy,
+.convo-code:hover .convo-code-copy {
+   opacity: 0.6;
+}
+.convo-copy:focus-visible,
+.convo-code-copy:focus-visible,
+.convo-copy:hover,
+.convo-code-copy:hover,
+.convo-copy.is-done,
+.convo-code-copy.is-done,
+.convo-copy.is-failed,
+.convo-code-copy.is-failed {
+   opacity: 1;
+}
+.convo-copy:hover,
+.convo-code-copy:hover,
+.convo-copy.is-done,
+.convo-code-copy.is-done {
+   color: var(--accent-glow);
+}
+.convo-copy.is-failed,
+.convo-code-copy.is-failed {
+   color: var(--alert-glow);
+}
+@media (hover: none) {
+   /* No hover on a touch screen: keep them reachable. */
+   .convo-copy,
+   .convo-code-copy {
+      opacity: 0.5;
+   }
+}
+
 /* A system error line: the alert red, reserved for a failed turn / server error. */
 .convo-msg.system {
    border-color: color-mix(in srgb, var(--alert) 55%, transparent);
@@ -523,8 +587,25 @@
    background: color-mix(in srgb, var(--ground) 55%, transparent);
    color: var(--accent-glow);
 }
-.convo-body pre {
+/* The status line that says what a copy did: heard, not seen. */
+.convo-live {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
+}
+/* A code block sits in a wrapper that holds its copy button (src/conversation/copy.ts). */
+.convo-code {
+   position: relative;
    margin: 0.5em 0;
+}
+.convo-body .convo-code > pre {
+   margin: 0;
+}
+.convo-body pre {
+   margin: 0.5em 0; /* while it streams; once finished the wrapper carries the margin */
    padding: 0.7rem 0.9rem;
    overflow-x: auto;
    border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);

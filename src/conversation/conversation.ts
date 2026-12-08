@@ -36,6 +36,7 @@ import {
    textDownload
 } from "../render/doc-viewer.ts";
 import { renderMarkdown, wireImageGate } from "../render/markdown.ts";
+import { addCodeCopy, copyButton, messageCopyText } from "./copy.ts";
 import {
    hasVisual,
    splitVisualSegments,
@@ -199,7 +200,7 @@ export interface ConversationOptions {
 interface Msg {
    role: "user" | "assistant";
    el: HTMLElement; // the .convo-msg root (carries data-message-id once known)
-   roleEl: HTMLElement;
+   nameEl: HTMLElement; // the name on its role line
    body: HTMLElement;
    text: string;
    id?: number; // server DB message id, once adopted / loaded (dedup key)
@@ -245,7 +246,17 @@ export function mountConversation(
    addCorners(win);
    const scroll = document.createElement("div");
    scroll.className = "convo-scroll";
-   win.appendChild(scroll);
+   /* Hidden status line: says what a copy button did (copy.ts). Cleared first, so a second
+      "Copied" is said again. */
+   const live = document.createElement("div");
+   live.className = "convo-live";
+   live.setAttribute("role", "status");
+   live.setAttribute("aria-live", "polite");
+   const announce = (text: string): void => {
+      live.textContent = "";
+      window.setTimeout(() => (live.textContent = text), 50);
+   };
+   win.append(scroll, live);
    mount.appendChild(win);
 
    /* Report the raised window's rectangle. It moves when it resizes, changes state, finishes a
@@ -741,6 +752,7 @@ export function mountConversation(
    const renderAssistantBody = (body: HTMLElement, text: string): void => {
       if (!hasVisual(text)) {
          body.innerHTML = renderMarkdown(text);
+         addCodeCopy(body, announce);
          return;
       }
       body.replaceChildren();
@@ -755,6 +767,7 @@ export function mountConversation(
             body.appendChild(createVisualFrame(seg.visual, opts.fetchVendorScript));
          }
       }
+      addCodeCopy(body, announce);
    };
 
    /* An assistant bubble's body from its parsed text: the prose and visuals, then the images and
@@ -809,7 +822,9 @@ export function mountConversation(
 
       const roleEl = document.createElement("div");
       roleEl.className = "convo-role";
-      roleEl.textContent = role === "user" ? "USER" : assistantName;
+      const nameEl = document.createElement("span");
+      nameEl.textContent = role === "user" ? "USER" : assistantName;
+      roleEl.appendChild(nameEl);
 
       /* Split inline attachment markers ([IMAGE:...] / [ATTACHED DOCUMENT:...]) out of the
          text; render the remaining prose, then the thumbnails/chips below it. Markers only
@@ -827,7 +842,18 @@ export function mountConversation(
       } else text = fillAssistantBody(body, parseAttachments(rawText, role));
 
       el.append(roleEl, body);
-      const msg: Msg = { role, el, roleEl, body, text };
+      const msg: Msg = { role, el, nameEl, body, text };
+      /* A user bubble's words never change, so one without words (an image-only turn, the voice
+         placeholder) gets no button; a reply's words may still be on their way. */
+      if (role === "assistant" || text.trim())
+         roleEl.appendChild(
+            copyButton(
+               "convo-copy",
+               "Copy message",
+               () => messageCopyText(role, msg.text, msg === streaming),
+               announce
+            )
+         );
       const at = aboveWait && waitAnchor ? messages.indexOf(waitAnchor) : -1;
       if (at >= 0 && waitAnchor) {
          scroll.insertBefore(el, waitAnchor.el);
@@ -1063,7 +1089,9 @@ export function mountConversation(
       window.clearTimeout(longTimer);
       if (pinned || thinking || speaking || messages.length === 0) return; // pinned holds it upright
       longTimer = window.setTimeout(recede, LONG_IDLE_MS);
-      if (!hovering && !focused) shortTimer = window.setTimeout(recede, IDLE_MS);
+      /* Keyboard focus on a control in the window (a copy button) holds it up like a hover. */
+      if (!hovering && !focused && !win.querySelector(":focus-visible"))
+         shortTimer = window.setTimeout(recede, IDLE_MS);
    }
 
    /* --- ingest-facing (passive view) --------------------------------------- */
@@ -1370,7 +1398,7 @@ export function mountConversation(
       if (!name) return;
       assistantName = name;
       for (const m of messages) {
-         if (m.role === "assistant") m.roleEl.textContent = name;
+         if (m.role === "assistant") m.nameEl.textContent = name;
       }
    };
 
@@ -2123,6 +2151,16 @@ export function mountConversation(
    input.addEventListener("input", onInput);
    input.addEventListener("focus", engage);
    input.addEventListener("blur", disengage);
+   /* Tabbing into the transcript raises it; leaving it arms the recede. Only keyboard focus: a
+      clicked button regains focus when the user returns to the tab, which shouldn't raise it. */
+   const onFocusIn = (e: FocusEvent): void => {
+      if (e.target instanceof Element && e.target.matches(":focus-visible")) summon();
+   };
+   const onFocusOut = (e: FocusEvent): void => {
+      if (!win.contains(e.relatedTarget as Node | null)) armIdle();
+   };
+   win.addEventListener("focusin", onFocusIn);
+   win.addEventListener("focusout", onFocusOut);
    window.addEventListener("pointermove", onMove);
 
    /* `:shortcode:` autocomplete over the input; anchored to the composer bar
@@ -2294,6 +2332,8 @@ export function mountConversation(
          input.removeEventListener("keydown", onKeyDown);
          input.removeEventListener("focus", engage);
          input.removeEventListener("blur", disengage);
+         win.removeEventListener("focusin", onFocusIn);
+         win.removeEventListener("focusout", onFocusOut);
          window.removeEventListener("pointermove", onMove);
          disposeVisuals();
          disposeImageGate();

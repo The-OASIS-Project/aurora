@@ -11,8 +11,9 @@ Project). Vanilla TypeScript + Vite, no web framework. It reflects DAWN's WebSoc
 and lets the user act on it. The direction is parity with DAWN's own WebUI, admin functions
 included, and then replacing it. It runs on a PC or laptop, not the Jetson.
 
-See @ARCHITECTURE.md for the four-layer design and the render seam, and
-@docs/DAWN_UI_SIGNAL_MAP.md for which DAWN signals the UI consumes.
+See @ARCHITECTURE.md for the four-layer design and the render seam. Which DAWN signals the UI
+consumes, and the wire contract for each, is in `docs/DAWN_UI_SIGNAL_MAP.md`: read the sections
+for the feature at hand before changing how Aurora talks to DAWN (it's too large to load whole).
 
 ## ⚠️ THE PRIME DIRECTIVE: WE ALWAYS DO IT RIGHT. WE DON'T DO STOP-GAPS. ⚠️
 
