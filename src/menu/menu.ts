@@ -682,6 +682,7 @@ function modelHint(text: string): HTMLElement {
    mousedown outside closes. Selecting fires onSelect, which rebuilds the whole menu, so this
    control is short-lived - no teardown beyond the open-only document listener it removes on
    close. `rowClass` styles the row and label for the menu it sits in. */
+let selectIds = 0; // ties a dropdown's label, value, list and options together for assistive tech
 function selectRow(
    label: string,
    options: readonly { value: string; label: string }[],
@@ -694,19 +695,27 @@ function selectRow(
    const lbl = document.createElement("span");
    lbl.className = rowClass === "model-row" ? "model-label" : "menu-slider-label";
    lbl.textContent = label;
+   /* A select-only combobox (WAI-ARIA): named by its label ("Code colours"), its value read from
+      its content, and while open it points at the option the arrow keys are on, so a screen
+      reader says it. */
+   const id = `menu-select-${++selectIds}`;
+   lbl.id = `${id}-label`;
 
    const dd = document.createElement("div");
    dd.className = "model-dd";
    const btn = document.createElement("button");
    btn.type = "button";
    btn.className = "model-dd-btn";
+   btn.setAttribute("role", "combobox");
    btn.setAttribute("aria-haspopup", "listbox");
    btn.setAttribute("aria-expanded", "false");
+   btn.setAttribute("aria-labelledby", lbl.id);
    const valEl = document.createElement("span");
    valEl.className = "model-dd-value";
    const caret = document.createElement("span");
    caret.className = "model-dd-caret";
    caret.textContent = "▾"; // ▾
+   caret.setAttribute("aria-hidden", "true");
    btn.append(valEl, caret);
    dd.appendChild(btn);
 
@@ -725,12 +734,16 @@ function selectRow(
 
    const list = document.createElement("ul");
    list.className = "model-dd-list";
+   list.id = `${id}-list`;
+   btn.setAttribute("aria-controls", list.id);
    list.setAttribute("role", "listbox");
+   list.setAttribute("aria-labelledby", lbl.id);
    list.hidden = true;
    const opts: HTMLElement[] = values.map((v, i) => {
       const li = document.createElement("li");
       li.className = "model-dd-opt";
       li.setAttribute("role", "option");
+      li.id = `${id}-opt-${i}`;
       li.setAttribute("aria-selected", v.value === current ? "true" : "false");
       if (v.value === current) li.classList.add("selected");
       li.textContent = v.label; // a model string is trusted config text, but bind as text regardless
@@ -747,6 +760,7 @@ function selectRow(
    const setActive = (i: number): void => {
       active = (i + values.length) % values.length;
       opts.forEach((o, idx) => o.classList.toggle("active", idx === active));
+      btn.setAttribute("aria-activedescendant", opts[active].id);
       opts[active].scrollIntoView({ block: "nearest" });
    };
    const close = (): void => {
@@ -755,6 +769,7 @@ function selectRow(
       list.hidden = true;
       dd.classList.remove("open");
       btn.setAttribute("aria-expanded", "false");
+      btn.removeAttribute("aria-activedescendant");
       if (onDocDown) document.removeEventListener("mousedown", onDocDown);
       onDocDown = null;
    };

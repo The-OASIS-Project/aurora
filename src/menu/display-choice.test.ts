@@ -45,7 +45,16 @@ it("shows the scheme by its label, a pick sets it and shows it, and the checkbox
    expect(row().querySelector(".menu-slider-label")?.textContent).toBe("Code colours");
    expect(row().querySelector(".model-dd-value")?.textContent).toBe("Aurora");
 
-   row().querySelector<HTMLButtonElement>(".model-dd-btn")!.click();
+   /* A screen reader hears the setting and its value, and the option the arrow keys are on. */
+   const btn = row().querySelector<HTMLButtonElement>(".model-dd-btn")!;
+   const name = document.getElementById(btn.getAttribute("aria-labelledby")!)?.textContent;
+   expect(name).toBe("Code colours");
+   expect(btn.getAttribute("role")).toBe("combobox");
+   btn.click();
+   btn.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+   const activeId = btn.getAttribute("aria-activedescendant")!;
+   expect(document.getElementById(activeId)?.textContent).toBe("Colour-blind safe");
+   expect(btn.getAttribute("aria-controls")).toBe(row().querySelector(".model-dd-list")!.id);
    const high = [...row().querySelectorAll(".model-dd-opt")].find(
       (o) => o.textContent === "Colour-blind safe"
    )!;
