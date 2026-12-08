@@ -7,7 +7,7 @@
    a user can get, with a notice saying why the centerpiece is off. The reactor's own tests, with
    WebGL, are in reactor.spec.ts. */
 
-import { CONVERSATION_ID, SCENARIOS } from "../fake-dawn/scenarios.ts";
+import { CONVERSATION_ID, SCENARIOS, TRANSCRIPT } from "../fake-dawn/scenarios.ts";
 import { expect, expectSignedInShell, test } from "./fixture.ts";
 import type { Page } from "@playwright/test";
 
@@ -110,6 +110,23 @@ test("sends a message and shows the streamed reply", async ({ page, dawn }) => {
       /This is the fake DAWN/
    ]);
    expect(fake.requests).toContain("text");
+});
+
+test("copies a reply as its markdown, and a code block as its code", async ({ page, dawn }) => {
+   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+   await dawn.boot(SCENARIOS.signedIn);
+   await expectSignedInShell(page, false);
+   const clipboard = (): Promise<string> => page.evaluate(() => navigator.clipboard.readText());
+   const reply = page.locator(".convo-msg.assistant", { hasText: "Release checklist" });
+   await reply.hover();
+   const copy = reply.locator(".convo-copy");
+   await copy.click();
+   await expect(copy).toHaveAttribute("title", "Copied");
+   expect(await clipboard()).toBe(TRANSCRIPT.assistant);
+   const code = reply.locator(".convo-code");
+   await code.hover();
+   await code.locator(".convo-code-copy").click();
+   await expect.poll(clipboard).toBe("git tag v1.0.0");
 });
 
 test("New Chat clears the conversation, and the next message starts a new one", async ({

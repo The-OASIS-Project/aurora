@@ -36,6 +36,7 @@ import {
    textDownload
 } from "../render/doc-viewer.ts";
 import { renderMarkdown, wireImageGate } from "../render/markdown.ts";
+import { addCodeCopy, copyButton, messageCopyText } from "./copy.ts";
 import {
    hasVisual,
    splitVisualSegments,
@@ -199,7 +200,7 @@ export interface ConversationOptions {
 interface Msg {
    role: "user" | "assistant";
    el: HTMLElement; // the .convo-msg root (carries data-message-id once known)
-   roleEl: HTMLElement;
+   nameEl: HTMLElement; // the name on its role line
    body: HTMLElement;
    text: string;
    id?: number; // server DB message id, once adopted / loaded (dedup key)
@@ -741,6 +742,7 @@ export function mountConversation(
    const renderAssistantBody = (body: HTMLElement, text: string): void => {
       if (!hasVisual(text)) {
          body.innerHTML = renderMarkdown(text);
+         addCodeCopy(body);
          return;
       }
       body.replaceChildren();
@@ -755,6 +757,7 @@ export function mountConversation(
             body.appendChild(createVisualFrame(seg.visual, opts.fetchVendorScript));
          }
       }
+      addCodeCopy(body);
    };
 
    /* An assistant bubble's body from its parsed text: the prose and visuals, then the images and
@@ -809,7 +812,9 @@ export function mountConversation(
 
       const roleEl = document.createElement("div");
       roleEl.className = "convo-role";
-      roleEl.textContent = role === "user" ? "USER" : assistantName;
+      const nameEl = document.createElement("span");
+      nameEl.textContent = role === "user" ? "USER" : assistantName;
+      roleEl.appendChild(nameEl);
 
       /* Split inline attachment markers ([IMAGE:...] / [ATTACHED DOCUMENT:...]) out of the
          text; render the remaining prose, then the thumbnails/chips below it. Markers only
@@ -827,7 +832,13 @@ export function mountConversation(
       } else text = fillAssistantBody(body, parseAttachments(rawText, role));
 
       el.append(roleEl, body);
-      const msg: Msg = { role, el, roleEl, body, text };
+      const msg: Msg = { role, el, nameEl, body, text };
+      /* A user bubble's words never change, so one without words (an image-only turn, the voice
+         placeholder) gets no button; a reply's words may still be on their way. */
+      if (role === "assistant" || text.trim())
+         roleEl.appendChild(
+            copyButton("convo-copy", "Copy message", () => messageCopyText(role, msg.text))
+         );
       const at = aboveWait && waitAnchor ? messages.indexOf(waitAnchor) : -1;
       if (at >= 0 && waitAnchor) {
          scroll.insertBefore(el, waitAnchor.el);
@@ -1370,7 +1381,7 @@ export function mountConversation(
       if (!name) return;
       assistantName = name;
       for (const m of messages) {
-         if (m.role === "assistant") m.roleEl.textContent = name;
+         if (m.role === "assistant") m.nameEl.textContent = name;
       }
    };
 
