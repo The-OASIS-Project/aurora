@@ -909,12 +909,12 @@ export function mountConversation(
    /* The model's reasoning (thoughts.ts): a pill before the step's tools or reply. Reasoning that
       comes after the reply's text has started goes above that reply, as a reload draws it; the
       other turn's, while our message waits, above our message. */
-   let replyAnchored = false; // the open reply is a live stream's (not one a lost link left open)
+   let replyAnchored = false; // the open reply's turn is still running here
    const thoughts = createThoughts({
       place: (el) => {
          win.classList.remove("empty");
-         /* The reply still streaming, unless the link went while it did: that one never ends here,
-            and the next turn's reasoning must not go above it. */
+         /* The reply still streaming, until its turn is over here: one a provider error or a lost
+            link left open never ends, and the next turn's reasoning must not go above it. */
          const open = replyAnchored ? streaming : null;
          const before =
             open?.el ?? (waitAnchor && messages.includes(waitAnchor) ? waitAnchor.el : null);
@@ -1131,7 +1131,6 @@ export function mountConversation(
    const sendHint = form.querySelector<HTMLButtonElement>(".composer-hint");
    const onlinePlaceholder = input.placeholder;
    const setLinked = (linked: boolean): void => {
-      if (!linked) replyAnchored = false;
       form.classList.toggle("composer-offline", !linked);
       if (sendHint) sendHint.disabled = !linked;
       input.placeholder = linked ? onlinePlaceholder : "Not connected to DAWN";
@@ -1148,6 +1147,7 @@ export function mountConversation(
       if (!on) {
          thoughts.end();
          thoughts.settle();
+         replyAnchored = false;
       }
       turnActive = on;
       if (on) stopShownAt = performance.now();

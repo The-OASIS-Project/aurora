@@ -82,15 +82,28 @@ describe("reasoning placement", () => {
       expect(order()).toEqual(["user", "thought", "reply"]);
    });
 
-   it("never above a reply a lost link left open, once the next question is asked", () => {
+   it("never above a reply its turn left open (a provider error, a lost link)", () => {
       const view = mount();
+      view.setTurnActive(true);
       view.showUser("first question");
       view.startReply();
-      view.appendDelta("Cut off by the link");
-      view.setLinked(false); // the link went: this reply never ends here
-      view.setLinked(true);
+      view.appendDelta("Cut off");
+      view.setTurnActive(false); // the turn is over here, with no end for this reply
       view.showUser("next question");
+      view.setTurnActive(true);
       view.thoughtStart();
       expect(order()).toEqual(["user", "reply", "user", "thought"]);
+   });
+
+   it("still above the reply when only a heartbeat was missed", () => {
+      const view = mount();
+      view.setTurnActive(true);
+      view.showUser("first question");
+      view.startReply();
+      view.appendDelta("Still going, ");
+      view.setLinked(false); // a missed heartbeat: the same reply carries on
+      view.setLinked(true);
+      view.thoughtStart();
+      expect(order()).toEqual(["user", "thought", "reply"]);
    });
 });
