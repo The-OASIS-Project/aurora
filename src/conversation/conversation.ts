@@ -909,13 +909,13 @@ export function mountConversation(
    /* The model's reasoning (thoughts.ts): a pill before the step's tools or reply. Reasoning that
       comes after the reply's text has started goes above that reply, as a reload draws it; the
       other turn's, while our message waits, above our message. */
+   let replyAnchored = false; // the open reply is a live stream's (not one a lost link left open)
    const thoughts = createThoughts({
       place: (el) => {
          win.classList.remove("empty");
-         /* Only a reply still the newest bubble (or the newest above our waiting message) is this
-            turn's: one left open by a lost link is behind the next question by now. */
-         const next = streaming ? messages[messages.indexOf(streaming) + 1] : undefined;
-         const open = streaming && (!next || next === waitAnchor) ? streaming : null;
+         /* The reply still streaming, unless the link went while it did: that one never ends here,
+            and the next turn's reasoning must not go above it. */
+         const open = replyAnchored ? streaming : null;
          const before =
             open?.el ?? (waitAnchor && messages.includes(waitAnchor) ? waitAnchor.el : null);
          if (before) scroll.insertBefore(el, before);
@@ -1131,6 +1131,7 @@ export function mountConversation(
    const sendHint = form.querySelector<HTMLButtonElement>(".composer-hint");
    const onlinePlaceholder = input.placeholder;
    const setLinked = (linked: boolean): void => {
+      if (!linked) replyAnchored = false;
       form.classList.toggle("composer-offline", !linked);
       if (sendHint) sendHint.disabled = !linked;
       input.placeholder = linked ? onlinePlaceholder : "Not connected to DAWN";
@@ -1246,6 +1247,7 @@ export function mountConversation(
       summon();
       streaming = appendMsg("assistant", "");
       streaming.text = takePendingVisuals();
+      replyAnchored = true;
       win.classList.remove("thinking");
    };
 

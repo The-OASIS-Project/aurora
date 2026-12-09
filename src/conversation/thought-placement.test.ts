@@ -63,6 +63,16 @@ const order = (): string[] =>
    );
 
 describe("reasoning placement", () => {
+   it("goes above the streaming reply even with a follow-up queued below it", () => {
+      const view = mount();
+      view.showUser("first question");
+      view.startReply();
+      view.appendDelta("Some text, ");
+      view.showUser("a follow-up, queued with Enter");
+      view.reasoningTokens(512); // a count with no block: a pill of its own
+      expect(order()).toEqual(["user", "thought", "reply", "user"]);
+   });
+
    it("goes above the reply this turn is streaming", () => {
       const view = mount();
       view.showUser("first question");
@@ -76,7 +86,9 @@ describe("reasoning placement", () => {
       const view = mount();
       view.showUser("first question");
       view.startReply();
-      view.appendDelta("Cut off by the link"); // no end: the link went
+      view.appendDelta("Cut off by the link");
+      view.setLinked(false); // the link went: this reply never ends here
+      view.setLinked(true);
       view.showUser("next question");
       view.thoughtStart();
       expect(order()).toEqual(["user", "reply", "user", "thought"]);
