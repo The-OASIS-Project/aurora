@@ -7,6 +7,7 @@
  */
 
 import { registerKeepOut } from "../render/movable.ts";
+import { openDialog } from "./dialog.ts";
 import {
    effortLabel,
    formatBudgetTokens,
@@ -191,7 +192,10 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
       click handler would run, and `bar.contains` on a detached node reads as
       "outside" and closes the menu. mousedown fires before any such rebuild. */
    const onDocDown = (e: Event): void => {
-      if (!bar.contains(e.target as Node)) closeAll();
+      const target = e.target as Element;
+      /* A dialog a menu opened (the private-off confirm) renders on the body, but isn't outside:
+         the menu stays open under it, so its answer lands back on the control that asked. */
+      if (!bar.contains(target) && !target.closest?.(".dialog-overlay")) closeAll();
    };
    document.addEventListener("mousedown", onDocDown);
 
@@ -841,7 +845,27 @@ function privacyToggle(checked: boolean, onChange: (on: boolean) => void): HTMLE
    cb.type = "checkbox";
    cb.className = "menu-check";
    cb.checked = checked;
-   cb.addEventListener("change", () => onChange(cb.checked));
+   cb.addEventListener("change", () => {
+      if (cb.checked) {
+         onChange(true);
+         return;
+      }
+      /* Turning it off lets memory learn from what comes next, so it's confirmed, as in DAWN's
+         WebUI; turning it on isn't. The box stays ticked until the user says so. */
+      cb.checked = true;
+      openDialog({
+         title: "Turn off private?",
+         body:
+            "Messages you send from now on in this conversation may be learned from, as memories " +
+            "and preferences. What you sent while it was private stays unlearned.",
+         actions: [
+            { label: "Keep private", onClick: () => {}, autofocus: true },
+            { label: "Turn off", danger: true, onClick: () => onChange(false) }
+         ],
+         /* The panel redraws as it turns off: back to the checkbox now on screen. */
+         returnFocus: () => document.querySelector<HTMLElement>(".model-privacy input")
+      });
+   });
    const span = document.createElement("span");
    span.textContent = "Private conversation";
    row.append(cb, span);
