@@ -55,6 +55,19 @@ describe("live reasoning", () => {
       expect(follow).toHaveBeenCalled();
    });
 
+   it("lands the last words of an open pill at the bottom even when it ends before the frame", () => {
+      thoughts.start();
+      const [p] = pills();
+      chip(p).click();
+      Object.defineProperty(detail(p), "scrollHeight", { value: 800, configurable: true });
+      follow.mockClear();
+      thoughts.delta("the last words"); // its render is still waiting for a frame
+      thoughts.end();
+      expect(detail(p).textContent).toContain("the last words");
+      expect(detail(p).scrollTop).toBe(800);
+      expect(follow).toHaveBeenCalled();
+   });
+
    it("puts the token count on the block it belongs to, or on a pill of its own", () => {
       thoughts.start();
       thoughts.end(); // OpenAI: no summary text

@@ -912,8 +912,12 @@ export function mountConversation(
    const thoughts = createThoughts({
       place: (el) => {
          win.classList.remove("empty");
+         /* Only a reply still the newest bubble (or the newest above our waiting message) is this
+            turn's: one left open by a lost link is behind the next question by now. */
+         const next = streaming ? messages[messages.indexOf(streaming) + 1] : undefined;
+         const open = streaming && (!next || next === waitAnchor) ? streaming : null;
          const before =
-            streaming?.el ?? (waitAnchor && messages.includes(waitAnchor) ? waitAnchor.el : null);
+            open?.el ?? (waitAnchor && messages.includes(waitAnchor) ? waitAnchor.el : null);
          if (before) scroll.insertBefore(el, before);
          else scroll.appendChild(el);
       },

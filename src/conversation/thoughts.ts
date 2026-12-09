@@ -128,10 +128,10 @@ export function createThoughts(deps: {
       if (!t) return;
       live = null;
       stopTicking();
+      render(t); // still live: its last words land, and an open one follows them down
       t.live = false;
       t.seconds = Math.max(1, Math.round((performance.now() - t.started) / 1000));
       refresh(t);
-      render(t);
       lastDone = t;
    };
 
