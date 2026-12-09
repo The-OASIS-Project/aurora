@@ -1341,6 +1341,34 @@ changes memory. Without the flag the memory core isn't offered.
   - **Without the flag:** ids, and the request is never sent.
   - **Safety:** every string is bound as text, since memory can hold an outsider's words.
 
+### 9.21 The model's reasoning (`thinking_*`, `reasoning_summary`) - consumed 2026-12-09
+
+No flag; the frames are older than the flags. Aurora draws a pill before each step's tools or
+reply (`src/conversation/thoughts.ts`).
+- **Live:**
+  - `thinking_start {stream_id, conversation_id, provider}`, `thinking_delta {…, delta}`,
+    `thinking_end {…, has_content}`: sent to the session's own connection only (and job
+    viewers). They carry `conversation_id` (the protocol doc leaves it out), so a turn left behind
+    is dropped like its stream.
+  - `stream_id` before the text is the previous stream's (the stream opens on the first text),
+    so nothing keys on it.
+  - One or more blocks per tool-loop step, usually before its text or tool calls.
+- **`reasoning_summary {reasoning_tokens, conversation_id?}`:** OpenAI and the
+  chat-completions providers. It comes after the call's text and before its `stream_end` or
+  tool steps, and its count goes on the block just finished, or on a count-only pill. An OpenAI
+  block with no summary text ends `has_content:false`, and is kept until its step ends so the
+  count can land on it.
+- **No end on a provider error:** a failure mid-thought sends neither `thinking_end` nor
+  `stream_end`. Aurora ends a live pill whenever this session's turn ends.
+- **Saved:**
+  - DAWN saves `{provider, content?, tokens?}` with each reply and tool-loop step
+    (`llm_tool_loop.c` `build_reasoning_json`): an object on `load_conversation`'s messages,
+    a JSON string on `message_appended` (only the final answer's row is fanned out).
+  - No duration is saved (asked of DAWN as an optional `duration_ms`), so a reloaded pill says
+    "Thought"; rows the old browser client saved may carry `duration` in seconds.
+- **Safety:** the reasoning is model output that can echo an outsider's words. It's rendered
+  through `renderMarkdown` (DOMPurify); the label is text.
+
 *Last mapped against source: 2026-07-28. Backend-TODO added 2026-07-30; music items
 (#5, #6) added 2026-07-30 while wiring the dedicated audio socket. §9.1–9.3 added
 2026-07-30 recording items #1/#2/#5 shipped + the reasoning-control behaviour and

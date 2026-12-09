@@ -4,6 +4,7 @@
    screen, loading it, and matching replies to requests stay in the core; this reads the
    conversation through it and never changes it. */
 
+import { parseReasoning } from "./reasoning-wire.ts";
 import type {
    ActivityStatus,
    IngestSinks,
@@ -393,6 +394,26 @@ export class Turn {
             break;
          }
 
+         /* The model's reasoning (this session's own turn only): a pill before the step's tools or
+            reply. stream_id is the previous stream's before the text starts, so nothing keys on
+            it. */
+         case "thinking_start":
+            if (this.dropsStoppedReply()) break;
+            this.sinks.conversation.thoughtStart();
+            break;
+         case "thinking_delta":
+            if (this.dropsStoppedReply()) break;
+            this.sinks.conversation.thoughtDelta(str(p.delta));
+            break;
+         case "thinking_end":
+            if (this.dropsStoppedReply()) break;
+            this.sinks.conversation.thoughtEnd();
+            break;
+         case "reasoning_summary":
+            if (this.dropsStoppedReply()) break;
+            this.sinks.conversation.reasoningTokens(Number(p.reasoning_tokens ?? 0));
+            break;
+
          case "tool_step": {
             /* Live tool use, fanned to every viewer of the active conversation - the ORIGIN too,
                since Aurora advertised `tool_step_origin` (it has no stream-derived tool render, so
@@ -581,7 +602,8 @@ export class Turn {
                   role,
                   text,
                   messageId,
-                  stopped: (p as { stopped?: unknown }).stopped === true
+                  stopped: (p as { stopped?: unknown }).stopped === true,
+                  reasoning: parseReasoning((p as { reasoning?: unknown }).reasoning)
                });
             if (info?.tools) for (const c of info.tools) this.sinks.conversation.toolCall(c);
             break;

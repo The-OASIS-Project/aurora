@@ -21,6 +21,10 @@ const ALLOWED_WARNINGS: { pattern: RegExp; why: string }[] = [
       why: "an optional subsystem this DAWN is built without, answered UNKNOWN_TYPE by design"
    },
    {
+      pattern: /^\[dawn\] error frame: error LLM_ERROR The model is overloaded\. Try again/,
+      why: "the fake's scripted provider failure (a message asking it to think and fail)"
+   },
+   {
       pattern: /^\[\.WebGL-0x[0-9a-f]+\]GL Driver Message \(OpenGL, Performance, /,
       why: "the browser's own GL driver noting a slow path (headless frame readback), not the app"
    }

@@ -75,6 +75,14 @@ export interface ToolCall {
    error?: boolean;
 }
 
+/* The reasoning behind a reply, as saved (src/ingest/reasoning-wire.ts): its text, the tokens it
+   took, and (only on rows the old browser client saved) how long it took, in seconds. */
+export interface Reasoning {
+   content?: string;
+   tokens?: number;
+   duration?: number;
+}
+
 /* One entry in a loaded transcript: a text turn, a run of tool calls, or both (a turn
    that spoke and then called tools). `tools` is the ordered invocations, rendered as
    compact expandable pills instead of the raw tool_use JSON DAWN persists in history. */
@@ -85,6 +93,7 @@ export interface ConversationItem {
    id?: number; // server DB message id, stamped for message_appended dedup (absent on older servers)
    email?: EmailRef; // a user turn that asked about an email (DAWN's row `email_ref`, P1.4)
    stopped?: boolean; // a reply the user stopped, saved as far as it got (stopped_replies_saved)
+   reasoning?: Reasoning; // drawn before the row's text and tools
 }
 
 /* This session's turn waiting for another turn on the same conversation (DAWN's turn_wait):
@@ -155,6 +164,13 @@ export interface ConversationSink {
       A subsequent text turn closes the current run so the next tools start a fresh group. */
    toolCall(call: ToolCall): void;
    toolResult(id: string, result: string, error?: boolean): void;
+   /* The model's reasoning as it streams (thinking_start/delta/end), this session's own turn only:
+      a pill before that step's tools or reply. `reasoningTokens` (reasoning_summary) puts the
+      count on the block just finished, or adds a count-only pill. */
+   thoughtStart(): void;
+   thoughtDelta(text: string): void;
+   thoughtEnd(): void;
+   reasoningTokens(tokens: number): void;
    /* The configured assistant display name (ai_name), for the reply header. */
    setAssistantName(name: string): void;
    /* Replace the transcript with a loaded conversation's history (oldest first). */
@@ -187,6 +203,7 @@ export interface ConversationSink {
       messageId: number;
       stopped?: boolean;
       email?: EmailRef;
+      reasoning?: Reasoning;
    }): void;
    /* A tool reset the conversation - empty the surface. */
    clear(): void;

@@ -191,7 +191,8 @@ src/
   inspect/           exploring the memory core in place (gestures, the detail panel, labels)
   conversation/      the front window, the 3D-lean recede, generated visuals, attachment
                      display + the composer's attach/upload (attachments.ts), and the
-                     ordered/expandable tool-use pills (live tool_step + reload rehydration)
+                     ordered/expandable tool-use pills (live tool_step + reload rehydration),
+                     and the model's reasoning as a pill before each step (thoughts.ts)
   conversation-picker/  the top-band history panel
   memory/            the movable Memory panel (what memory learned per batch: undo / keep /
                      forget, memory_batches; default-off) + the "forget what a conversation

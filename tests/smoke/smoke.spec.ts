@@ -165,6 +165,51 @@ test("tabbing to a copy button raises the conversation it has receded", async ({
    await expect(win).not.toHaveClass(/receded/);
 });
 
+test("shows the model's reasoning before its reply, live and after a reload", async ({
+   page,
+   dawn
+}) => {
+   const fake = await dawn.boot(SCENARIOS.signedIn);
+   await expectSignedInShell(page, false);
+   const composer = page.locator("#composer-input");
+   await composer.fill("Please think about it");
+   await composer.press("Enter");
+   const thought = page.locator(".convo-thought").last();
+   const chip = thought.locator(".convo-tool-chip");
+   /* Open it while it thinks: the text streams in, and the window stays on its newest line. */
+   await expect(chip).toContainText("Thinking…");
+   await chip.click();
+   await expect(chip).toHaveText(/^Thought for \d+s$/, { timeout: 30_000 });
+   await expect(thought.locator(".convo-thought-detail strong")).toHaveText("think");
+   /* It sits before the reply it led to. */
+   const reply = page.locator(".convo-msg.assistant").last();
+   await expect(reply).toContainText("This is the fake DAWN");
+   expect(
+      await thought.evaluate(
+         (t, r) => !!(t.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING),
+         await reply.elementHandle()
+      )
+   ).toBe(true);
+   /* A reload draws it from the saved reply: no time, since DAWN doesn't save one. */
+   await expect
+      .poll(() => fake.store.get(CONVERSATION_ID)?.messages.at(-1)?.reasoning?.content)
+      .toContain("think");
+   await page.reload();
+   await expect(page.locator(".convo-thought .convo-tool-chip").last()).toHaveText("Thought");
+});
+
+test("reasoning cut short by a provider error stops thinking", async ({ page, dawn }) => {
+   await dawn.boot(SCENARIOS.signedIn);
+   await expectSignedInShell(page, false);
+   const composer = page.locator("#composer-input");
+   await composer.fill("Think about it, then fail");
+   await composer.press("Enter");
+   /* DAWN sends no thinking end and no reply: the turn's end ends the pill. */
+   const chip = page.locator(".convo-thought .convo-tool-chip").last();
+   await expect(chip).toHaveText(/^Thought for \d+s$/, { timeout: 30_000 });
+   await expect(page.locator(".convo-thought.live")).toHaveCount(0);
+});
+
 test("New Chat clears the conversation, and the next message starts a new one", async ({
    page,
    dawn
