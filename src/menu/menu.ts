@@ -192,7 +192,10 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
       click handler would run, and `bar.contains` on a detached node reads as
       "outside" and closes the menu. mousedown fires before any such rebuild. */
    const onDocDown = (e: Event): void => {
-      if (!bar.contains(e.target as Node)) closeAll();
+      const target = e.target as Element;
+      /* A dialog a menu opened (the private-off confirm) renders on the body, but isn't outside:
+         the menu stays open under it, so its answer lands back on the control that asked. */
+      if (!bar.contains(target) && !target.closest?.(".dialog-overlay")) closeAll();
    };
    document.addEventListener("mousedown", onDocDown);
 

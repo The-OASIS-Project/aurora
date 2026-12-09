@@ -135,8 +135,11 @@ describe("Private conversation", () => {
    it("turns off when the user confirms", () => {
       const { panel, setPrivate } = open({ isPrivate: true });
       box(panel).click();
+      /* A real click: the mousedown inside the dialog doesn't count as outside the menu. */
+      action("Turn off").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       action("Turn off").click();
       expect(setPrivate).toHaveBeenCalledWith(false);
+      expect(document.querySelector(".menu-group.open .model-panel")).not.toBeNull();
       expect(document.activeElement).toBe(box(panel)); // the keyboard is back on the checkbox
    });
 });
