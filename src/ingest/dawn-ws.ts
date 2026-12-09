@@ -48,6 +48,7 @@ import { TtsPlayback } from "../audio/tts.ts";
 import type { MusicAudio } from "../audio/music.ts";
 import type { MicControl } from "../audio/mic.ts";
 import { AlarmChime } from "../audio/alarm-chime.ts";
+import { parseReasoning } from "./reasoning-wire.ts";
 import { collectToolNotes } from "./tool-notes.ts";
 import type { EmailSource } from "./email.ts";
 import { PhoneCalls, PHONE_NOTICE_ID } from "./phone-wire.ts";
@@ -154,6 +155,10 @@ const FOREIGN_GATED_FRAMES = new Set([
    "stream_start",
    "stream_delta",
    "stream_end",
+   "thinking_start",
+   "thinking_delta",
+   "thinking_end",
+   "reasoning_summary", // conversation_id left out when it is 0, which always passes
    "transcript",
    "context_injection",
    "context_citations",
@@ -1540,6 +1545,10 @@ export class DawnIngest implements Ingest {
          case "stream_start":
          case "stream_delta":
          case "stream_end":
+         case "thinking_start":
+         case "thinking_delta":
+         case "thinking_end":
+         case "reasoning_summary":
          case "tool_step":
          case "transcript":
          case "message_appended":
@@ -2731,7 +2740,11 @@ export class DawnIngest implements Ingest {
             id,
             email:
                m.role === "user" ? toEmailRef((m as { email_ref?: unknown }).email_ref) : undefined,
-            stopped: (m as { stopped?: unknown }).stopped === true
+            stopped: (m as { stopped?: unknown }).stopped === true,
+            reasoning:
+               m.role === "assistant"
+                  ? parseReasoning((m as { reasoning?: unknown }).reasoning)
+                  : undefined
          });
       }
       /* A reload of the conversation our message waits in (a takeover reclaim, a reconnect)

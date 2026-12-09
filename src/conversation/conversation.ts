@@ -23,6 +23,7 @@ import type {
    TurnWait,
    OutDocument,
    OutImage,
+   Reasoning,
    ToolCall,
    UploadedDoc
 } from "../ingest/ingest.ts";
@@ -37,6 +38,7 @@ import {
 } from "../render/doc-viewer.ts";
 import { renderMarkdown, wireImageGate } from "../render/markdown.ts";
 import { addCodeCopy, copyButton, messageCopyText } from "./copy.ts";
+import { createThoughts } from "./thoughts.ts";
 import {
    hasVisual,
    splitVisualSegments,
@@ -81,6 +83,10 @@ export interface ConversationController {
    showError(text: string): void;
    toolCall(call: ToolCall): void;
    toolResult(id: string, result: string, error?: boolean): void;
+   thoughtStart(): void;
+   thoughtDelta(text: string): void;
+   thoughtEnd(): void;
+   reasoningTokens(tokens: number): void;
    setAssistantName(name: string): void;
    /* `keep`: the ref of our turn still waiting at DAWN (turn_wait): it isn't saved yet, so it
       comes back after the loaded rows, its draft kept. */
@@ -900,6 +906,25 @@ export function mountConversation(
       lastToolIter = undefined;
    };
 
+   /* The model's reasoning (thoughts.ts): a pill before the step's tools or reply. Reasoning that
+      comes after the reply's text has started goes above that reply, as a reload draws it; the
+      other turn's, while our message waits, above our message. */
+   const thoughts = createThoughts({
+      place: (el) => {
+         win.classList.remove("empty");
+         const before =
+            streaming?.el ?? (waitAnchor && messages.includes(waitAnchor) ? waitAnchor.el : null);
+         if (before) scroll.insertBefore(el, before);
+         else scroll.appendChild(el);
+      },
+      follow: () => scrollToEnd()
+   });
+   const thoughtStart = (): void => {
+      closeToolGroup(); // this step's tools come after its reasoning
+      thoughts.start();
+      summon();
+   };
+
    const capDetail = (s: string): string =>
       s.length > TOOL_DETAIL_CAP
          ? `${s.slice(0, TOOL_DETAIL_CAP)}\n…(${s.length - TOOL_DETAIL_CAP} more chars)`
@@ -1027,6 +1052,7 @@ export function mountConversation(
       updateToolCollapse(g);
       updateGroupError(g);
       if (!bulkLoadingTools) {
+         thoughts.settle(); // the step's reasoning is done with
          scrollToEnd();
          summon(); // a live tool firing is activity: raise the window (skipped during a bulk reload)
       }
@@ -1112,6 +1138,12 @@ export function mountConversation(
    let stopShownAt = 0;
    const setTurnActive = (on: boolean): void => {
       if (on === turnActive) return;
+      /* The turn is over here (it ended, failed, was stopped, or the link went): reasoning it was
+         doing is over too, even when DAWN sent no end for it (a provider error mid-thought). */
+      if (!on) {
+         thoughts.end();
+         thoughts.settle();
+      }
       turnActive = on;
       if (on) stopShownAt = performance.now();
       if (!sendHint) return;
@@ -1226,6 +1258,8 @@ export function mountConversation(
          raf = 0;
       }
       if (streaming) renderAssistantBody(streaming.body, streaming.text);
+      thoughts.end(); // a stop can come mid-reasoning
+      thoughts.settle();
       lastFinalized = streaming; // remember for linkStream (the message_appended lands later)
       streaming = null;
       scrollToEnd(true); // final markdown reflow can change height; ease it, don't snap
@@ -1335,9 +1369,11 @@ export function mountConversation(
       messageId: number;
       email?: EmailRef;
       stopped?: boolean;
+      reasoning?: Reasoning;
    }): void => {
       if (item.messageId > 0 && renderedIds.has(item.messageId)) return; // already in the transcript
       if (item.role === "assistant" && hasVisual(item.text)) pendingVisuals = []; // that saved reply carries them
+      if (item.reasoning) thoughts.saved(item.reasoning);
       const msg = appendMsg(item.role, item.text, item.email, true);
       stampId(msg, item.messageId);
       if (item.stopped) setStoppedMark(msg, "saved");
@@ -1431,6 +1467,7 @@ export function mountConversation(
       revokeObjectUrls();
       scroll.replaceChildren();
       closeToolGroup(); // the group DOM was just wiped; drop the dangling ref
+      thoughts.reset();
       messages.length = 0;
       recallIndex = null; // messages[] just changed out from under any in-flight recall
       recallSnapshot = [];
@@ -1462,6 +1499,7 @@ export function mountConversation(
       revokeObjectUrls(held.map((t) => t.msg.el));
       scroll.replaceChildren();
       closeToolGroup(); // the group DOM was just wiped; drop the dangling ref
+      thoughts.reset();
       messages.length = 0;
       recallIndex = null; // switching conversations must not let recall walk the old snapshot
       recallSnapshot = [];
@@ -1477,6 +1515,7 @@ export function mountConversation(
       try {
          for (const it of items) {
             closeToolGroup();
+            if (it.reasoning) thoughts.saved(it.reasoning); // before the row's text and tools
             if (it.text) {
                const msg = appendMsg(it.role, it.text, it.email);
                if (typeof it.id === "number") stampId(msg, it.id);
@@ -2227,6 +2266,10 @@ export function mountConversation(
       showError,
       toolCall,
       toolResult,
+      thoughtStart,
+      thoughtDelta: (text) => thoughts.delta(text),
+      thoughtEnd: () => thoughts.end(),
+      reasoningTokens: (n) => thoughts.tokens(n),
       setAssistantName,
       loadHistory,
       clear,
@@ -2321,6 +2364,7 @@ export function mountConversation(
       noteMessageId,
       hasMessage,
       destroy: () => {
+         thoughts.destroy();
          window.clearTimeout(markTimer);
          window.clearTimeout(shortTimer);
          window.clearTimeout(longTimer);

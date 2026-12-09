@@ -30,7 +30,13 @@ import {
    unknownType,
    type Scenario
 } from "./scenarios.ts";
-import { cannedReply, turnFrames, type TurnTiming } from "./turns.ts";
+import {
+   cannedFailure,
+   cannedReasoning,
+   cannedReply,
+   turnFrames,
+   type TurnTiming
+} from "./turns.ts";
 import { MemoryBatchStore } from "./memory-batches.ts";
 import { memoryGraphReply, memoryItemsReply } from "./memory-graph.ts";
 
@@ -1061,7 +1067,10 @@ export class FakeDawn {
       const conv = want > 0 && store.get(want) ? want : 0;
       const user = conv ? store.reserve("user", text) : undefined;
       if (user) store.add(conv, user);
-      const reply = conv ? store.reserve("assistant", cannedReply(text)) : undefined;
+      const fails = cannedFailure(text);
+      const reply = conv && !fails ? store.reserve("assistant", cannedReply(text)) : undefined;
+      const reasoning = cannedReasoning(text);
+      if (reply && reasoning) reply.reasoning = { provider: "claude", content: reasoning };
       const frames = turnFrames(
          {
             text,
@@ -1070,7 +1079,9 @@ export class FakeDawn {
             userMessageId: user?.id,
             replyMessageId: reply?.id,
             streamId: ++s.streamId,
-            sessionId: s.id
+            sessionId: s.id,
+            reasoning,
+            fails
          },
          this.timing
       );

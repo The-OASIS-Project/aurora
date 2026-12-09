@@ -32,6 +32,23 @@ export interface TurnInput {
    streamId: number;
    /* The session whose turn this is: its saved rows name it (message_appended session_id). */
    sessionId: number;
+   /* What the model reasons before replying (thinking_start/delta/end), if it does. */
+   reasoning?: string;
+   /* The provider fails mid-reasoning: an error and idle, with no thinking_end, no stream and
+      nothing saved (as DAWN does when a provider errors before any text). */
+   fails?: boolean;
+}
+
+/* The fake reasons only when asked to "think", so other turns stream as before; asked to "fail"
+   too, the provider errors mid-thought. */
+export function cannedFailure(text: string): boolean {
+   return /\bthink\b/i.test(text) && /\bfail\b/i.test(text);
+}
+
+export function cannedReasoning(text: string): string | undefined {
+   return /\bthink\b/i.test(text)
+      ? "Weighing the question first: it asks me to **think**, so this is the reasoning, then the reply."
+      : undefined;
 }
 
 /* The canned reply: says plainly what it is, quotes the message, and exercises markdown. */
@@ -133,8 +150,41 @@ export function turnFrames(input: TurnInput, timing: TurnTiming): TimedFrame[] {
       others(0, { type: "message_appended", payload: appended });
    }
 
+   /* Reasoning first, when there is any: it carries the previous stream's id (the stream opens
+      lazily on the first text, webui_server.c), and its conversation. */
+   let first = timing.firstTokenMs;
+   if (input.reasoning) {
+      at(first, {
+         type: "thinking_start",
+         payload: { stream_id: sid - 1, conversation_id: conv, provider: "claude" }
+      });
+      for (const delta of chunks(input.reasoning)) {
+         first += timing.chunkMs;
+         at(first, {
+            type: "thinking_delta",
+            payload: { stream_id: sid - 1, conversation_id: conv, delta }
+         });
+      }
+      if (input.fails) {
+         at(first, {
+            type: "error",
+            payload: {
+               code: "LLM_ERROR",
+               message: "The model is overloaded. Try again in a moment.",
+               severity: "error",
+               recoverable: true,
+               ...ref
+            }
+         });
+         at(first, state("idle", conv));
+         return out;
+      }
+      at(first, {
+         type: "thinking_end",
+         payload: { stream_id: sid - 1, conversation_id: conv, has_content: true }
+      });
+   }
    /* The first token: metrics, speaking, the stream opens with it. */
-   const first = timing.firstTokenMs;
    const parts = chunks(reply);
    at(first, metrics("thinking", conv, first, 0));
    at(first, state("speaking", conv));
@@ -172,7 +222,10 @@ export function turnFrames(input: TurnInput, timing: TurnTiming): TimedFrame[] {
             role: "assistant",
             text: reply,
             stream_id: sid,
-            session_id: sessionId
+            session_id: sessionId,
+            ...(input.reasoning
+               ? { reasoning: JSON.stringify({ provider: "claude", content: input.reasoning }) }
+               : {})
          }
       });
    }

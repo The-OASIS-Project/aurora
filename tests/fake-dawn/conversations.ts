@@ -10,6 +10,8 @@ export interface FakeMessage {
    created_at: number;
    /* A reply the user stopped, saved as far as it got (stopped_replies_saved). */
    stopped?: boolean;
+   /* The reasoning behind a reply, as DAWN saves it (llm_tool_loop.c build_reasoning_json). */
+   reasoning?: { provider: string; content: string };
 }
 
 /* The reasoning a conversation was last set to (the stored picks; DAWN stamps them on the
