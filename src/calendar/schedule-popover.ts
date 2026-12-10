@@ -58,6 +58,7 @@ export function openPopover(opts: {
       closed = true;
       document.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", position);
       sized.disconnect();
       el.remove();
@@ -67,6 +68,11 @@ export function openPopover(opts: {
       const t = e.target as Node;
       if (!el.contains(t) && !anchor.contains(t)) close();
    };
+   /* The list under it scrolled: it would float away from its row, so it goes (its own scroll,
+      a long details, is fine). */
+   const onScroll = (e: Event): void => {
+      if (!el.contains(e.target as Node)) close();
+   };
    const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       e.preventDefault();
@@ -75,6 +81,7 @@ export function openPopover(opts: {
    };
    document.addEventListener("mousedown", onDown, true);
    document.addEventListener("keydown", onKey, true);
+   document.addEventListener("scroll", onScroll, true);
    window.addEventListener("resize", position);
    (el.querySelector<HTMLElement>("textarea, button") ?? el).focus();
 

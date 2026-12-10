@@ -194,6 +194,16 @@ describe("the Schedule tab", () => {
       expect(button("Cancel it?")).toBeTruthy();
    });
 
+   it("closes a pop-over when the list under it scrolls", () => {
+      events = [ev({ name: "Wake up", recurrence: "weekdays", effectiveFireAt: NOW + 86400 })];
+      draw();
+      button("Cancel").click();
+      document.querySelector(".sched-pop")!.dispatchEvent(new Event("scroll")); // its own: stays
+      expect(document.querySelector(".sched-pop")).not.toBeNull();
+      list.dispatchEvent(new Event("scroll"));
+      expect(document.querySelector(".sched-pop")).toBeNull();
+   });
+
    it("takes the keyboard into a task's details, which have nothing to press", () => {
       events = [
          ev({
