@@ -36,10 +36,17 @@ test("the clock's line and the Schedule tab: act on what needs you, cancel, skip
    await expect(line).toContainText("1 missed");
    await expect(line).toContainText("Next: Call the vet at");
 
-   /* Today, the default tab: DAWN's reminder on the timeline, with DAWN's mark. */
+   /* Today, the default tab: DAWN's reminder on the timeline, with DAWN's mark. The fake sets it
+      half an hour ahead, so from 23:30 (the fake user's UTC) it is tomorrow's, and not on it. */
    const today = page.locator(".calendar-dawn", { hasText: "Call the vet" });
-   await expect(today).toBeVisible();
-   await expect(today.locator(".calendar-mark")).toBeVisible();
+   const dueToday = new Date(Date.now() + 1800_000).getUTCDate() === new Date().getUTCDate();
+   if (dueToday) {
+      await expect(today).toBeVisible();
+      await expect(today.locator(".calendar-mark")).toBeVisible();
+   } else {
+      await expect(page.locator(".calendar-tabs")).toBeVisible();
+      await expect(today).toHaveCount(0);
+   }
 
    /* The line opens the Schedule tab, whose count says one thing needs you. */
    await line.click();

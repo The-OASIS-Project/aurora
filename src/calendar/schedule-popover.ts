@@ -24,6 +24,7 @@ export function openPopover(opts: {
    el.className = `sched-pop sched-pop-${opts.place}`;
    el.setAttribute("role", "dialog");
    el.setAttribute("aria-label", opts.label);
+   el.tabIndex = -1; // focusable itself, for one with nothing in it to press
    el.appendChild(opts.content);
    document.body.appendChild(el);
    let anchor = opts.anchor;
@@ -71,7 +72,7 @@ export function openPopover(opts: {
    document.addEventListener("mousedown", onDown, true);
    document.addEventListener("keydown", onKey, true);
    window.addEventListener("resize", position);
-   el.querySelector<HTMLElement>("textarea, button, [tabindex]")?.focus();
+   (el.querySelector<HTMLElement>("textarea, button") ?? el).focus();
 
    return {
       el,

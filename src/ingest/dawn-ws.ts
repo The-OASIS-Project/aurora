@@ -2972,7 +2972,7 @@ export class DawnIngest implements Ingest {
       this.turn.submit(text, attachments);
    }
 
-   /* The schedule's writes (scheduler-feed.ts; dismiss and snooze through the alarm feed). */
+   /* The schedule's writes (scheduler-feed.ts, which tracks each for a refusal). */
    scheduleCancel(eventId: number, occurrence: boolean): boolean {
       return this.schedulerFeed.cancel(eventId, occurrence);
    }
@@ -2982,7 +2982,9 @@ export class DawnIngest implements Ingest {
       return true;
    }
    scheduleRespond(eventId: number, action: "dismiss" | "snooze", minutes?: number): boolean {
-      return this.alarmsFeed.respond(eventId, action, minutes);
+      if (!this.schedulerFeed.respond(eventId, action, minutes)) return false;
+      this.alarmsFeed.silence(eventId); // this tab's ring, if it was ringing it
+      return true;
    }
    scheduleSetInstructions(eventId: number, instructions: string): boolean {
       return this.schedulerFeed.setInstructions(eventId, instructions);

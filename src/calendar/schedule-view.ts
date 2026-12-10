@@ -284,7 +284,7 @@ export class ScheduleView {
       this.pop = { kind, id: e.id, pop };
       this.fillPop();
       pop.follow(anchor);
-      pop.el.querySelector<HTMLElement>("textarea, button")?.focus();
+      (pop.el.querySelector<HTMLElement>("textarea, button") ?? pop.el).focus();
       this.onChange();
    }
 

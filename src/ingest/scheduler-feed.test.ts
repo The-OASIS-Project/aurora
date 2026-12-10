@@ -55,13 +55,20 @@ describe("the schedule feed", () => {
       f.cancel(8, false);
       f.clearMissed(9);
       f.setInstructions(10, "Short.");
+      f.respond(11, "snooze", 10);
+      f.respond(12, "dismiss");
       const p = sent.map((m) => m.payload);
       expect(p.map((x) => x.action)).toEqual([
          "cancel_occurrence",
          "cancel",
          "clear_missed",
-         "update"
+         "update",
+         "snooze",
+         "dismiss"
       ]);
+      expect(p[4]).toMatchObject({ event_id: 11, snooze_minutes: 10, req: expect.any(String) });
+      expect(f.settleRefusal({ req: p[5].req, message: "Not ringing" })).toBe(true);
+      expect(schedule.writeFailed).toHaveBeenCalledWith(12); // Dismissing… comes back too
       expect(p[3]).toMatchObject({ event_id: 10, instructions: "Short." });
       expect(
          f.settleRefusal({
@@ -82,10 +89,13 @@ describe("the schedule feed", () => {
       expect(f.settleRefusal({ req: p[0].req, message: "x" })).toBe(false);
    });
 
-   it("sends no req to a DAWN without request_refs", () => {
+   it("sends no req to a DAWN without request_refs, and reads the list again after it", () => {
       refs = false;
       feed().cancel(7, false);
-      expect(sent[0].payload).toEqual({ action: "cancel", event_id: 7 });
+      expect(sent.map((m) => m.payload)).toEqual([
+         { action: "cancel", event_id: 7 },
+         { action: "list" } // done or refused, the row is redrawn as DAWN has it
+      ]);
    });
 });
 

@@ -185,6 +185,19 @@ describe("the Schedule tab", () => {
       expect(button("Cancel it?")).toBeTruthy();
    });
 
+   it("takes the keyboard into a task's details, which have nothing to press", () => {
+      events = [
+         ev({
+            kind: "task",
+            name: "Porch lights",
+            runs: [{ tool: "lights", action: "off", value: "" }]
+         })
+      ];
+      draw();
+      button("Details").click();
+      expect(document.activeElement).toBe(document.querySelector(".sched-pop"));
+   });
+
    it("offers a repeating event's choice in a pop-over, and sends the one picked", () => {
       events = [ev({ name: "Wake up", recurrence: "weekdays", effectiveFireAt: NOW + 86400 })];
       draw();

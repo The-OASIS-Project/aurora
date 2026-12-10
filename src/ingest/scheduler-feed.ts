@@ -61,13 +61,25 @@ export class SchedulerFeed {
       const req = this.hasFeature("request_refs") ? `sched-${++this.seq}` : "";
       const payload = { action, event_id: eventId, ...extra, ...(req ? { req } : {}) };
       if (!this.send({ type: "scheduler_action", payload })) return false;
+      /* An older DAWN can't say which write it refused: read the list again after it (DAWN
+         answers in order), so the row is drawn as DAWN has it either way. */
       if (req) this.pending.set(req, eventId);
+      else this.list();
       return true;
    }
 
    /* `occurrence`: skip this one only (a repeating event's next is scheduled), else end it. */
    cancel(eventId: number, occurrence: boolean): boolean {
       return this.write(occurrence ? "cancel_occurrence" : "cancel", eventId);
+   }
+
+   /* A ringing one: dismissed, or snoozed for 1 to 120 minutes. */
+   respond(eventId: number, action: "dismiss" | "snooze", minutes?: number): boolean {
+      const extra =
+         action === "snooze" && minutes !== undefined && minutes >= 1 && minutes <= 120
+            ? { snooze_minutes: Math.round(minutes) }
+            : {};
+      return this.write(action, eventId, extra);
    }
 
    clearMissed(eventId: number): boolean {

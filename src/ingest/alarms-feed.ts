@@ -180,12 +180,17 @@ export class AlarmsFeed {
    /* Dismiss or Snooze from the schedule's row. Sent whether or not this tab saw it start ringing
       (it may have rung before this tab opened); a loop this tab runs for it stops. */
    respond(eventId: number, action: "dismiss" | "snooze", minutes?: number): boolean {
-      if (this.ringingAlarms.delete(eventId) && this.ringingAlarms.size === 0)
-         this.alarmChime.stopLoop();
+      this.silence(eventId);
       const payload: Record<string, unknown> = { action, event_id: eventId };
       if (action === "snooze" && minutes !== undefined && minutes >= 1 && minutes <= 120)
          payload.snooze_minutes = Math.round(minutes);
       return this.send({ type: "scheduler_action", payload }); // DAWN's notification closes its notice
+   }
+
+   /* Stop this tab's ringing for one alarm (the user answered it). */
+   silence(eventId: number): void {
+      if (this.ringingAlarms.delete(eventId) && this.ringingAlarms.size === 0)
+         this.alarmChime.stopLoop();
    }
 
    /* Whether an alarm is ringing (the screensaver's don't-sleep guard). */
