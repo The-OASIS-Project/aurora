@@ -91,6 +91,10 @@
    color: var(--text-faint);
    white-space: nowrap;
 }
+/* The clock already says what day it is; the panel says it only while the clock is hidden. */
+body:has(#hud-clock:not(.hud-clock-off)) .calendar-date {
+   display: none;
+}
 
 /* Event list. Sizing / overflow-fade / hover-expand come from the shared .lcard rules
    (styles/list-card.css); this just sets the event spacing. */
