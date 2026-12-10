@@ -181,7 +181,7 @@ export function mountCalendarPanel(
       summary.className = "calendar-summary";
       summary.textContent = item.name || "(untitled)";
       row.append(dawnMark("calendar-mark"), when, summary);
-      row.addEventListener("click", () => selectTab("schedule"));
+      row.addEventListener("click", () => selectTab("schedule", true)); // the row goes: focus follows
       return row;
    };
 

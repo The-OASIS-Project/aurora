@@ -48,6 +48,9 @@ export function openPopover(opts: {
       el.style.top = `${Math.max(gap, Math.min(top, window.innerHeight - h - gap))}px`;
    };
    position();
+   /* Its own size changes too (the instructions box is resized): placed again, kept on screen. */
+   const sized = new ResizeObserver(() => position());
+   sized.observe(el);
 
    let closed = false;
    const close = (): void => {
@@ -56,6 +59,7 @@ export function openPopover(opts: {
       document.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", position);
+      sized.disconnect();
       el.remove();
       opts.onClose();
    };

@@ -33,6 +33,14 @@ const button = (name: string): HTMLButtonElement =>
    [...document.querySelectorAll("button")].find((b) => b.textContent === name)!; // the pop-over's too
 
 beforeEach(() => {
+   /* jsdom has no ResizeObserver (the pop-over watches its own size). */
+   vi.stubGlobal(
+      "ResizeObserver",
+      class {
+         observe(): void {}
+         disconnect(): void {}
+      }
+   );
    vi.useFakeTimers();
    list = document.body.appendChild(document.createElement("div"));
    events = [ev({})];
@@ -47,6 +55,7 @@ beforeEach(() => {
 afterEach(() => {
    view.destroy();
    vi.useRealTimers();
+   vi.unstubAllGlobals();
    document.body.replaceChildren();
 });
 
