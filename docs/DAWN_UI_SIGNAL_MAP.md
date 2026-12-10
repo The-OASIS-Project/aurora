@@ -116,7 +116,7 @@ intended presentation.
 | Frame | Payload | Fires when |
 |-------|---------|------------|
 | `scheduler_notification` | `event_id`, `event_type` ∈ alarm \| timer \| reminder \| task \| **briefing**, `status` ∈ ringing \| dismissed \| snoozed \| cancelled \| fired, `name`, `message`, `fire_at`, `tts_routed`, **`conversation_id?`** | A scheduled event fires or changes state. Broadcast to all the user's clients (system events, `user_id 0`, go to everyone). |
-| `scheduler_events_changed` | *(empty)* | The event queue changed. Signal to refetch (Tier B `scheduler_events` request). |
+| `scheduler_events_changed` | *(empty)* | The event queue changed. Signal to refetch (`scheduler_action {action:"list"}`, §9.22). |
 
 `ringing` is the actionable state (would show dismiss/snooze). `tts_routed` tells
 you DAWN is already speaking the alert, so a silent client should not also chime.
@@ -220,7 +220,7 @@ Convention: every response is `{type: "<request>_response", payload: {success, e
 |---------|---------|----------|--------------|
 | **Home Assistant** | `ha_list_entities` | `ha_entities_response` | **Live entity states**. Each entity is `{entity_id, friendly_name, domain, state, area?}` - the `domain` (light/lock/climate/sensor…) and the optional `area` (room; present only when assigned in HA) are real fields the earlier docs omitted; verified in `serialize_entity_list()` (`webui_homeassistant.c`). `state` is a bare string with no units/attributes. `ha_refresh_entities` bypasses DAWN's 5-min cache and forces a live re-poll (returns the same shape). Cap 512, server-filtered to supported domains. **Admin-only** (all `ha_*` verbs call `conn_require_admin`). |
 | **System metrics** | `get_metrics` | `get_metrics_response` | Uptime, sessions, last/avg TTFT, etc. Snapshot to pair with the live `metrics_update` stream. |
-| **Scheduler queue** | `scheduler_events` | `scheduler_events_response` | The pending alarm/timer/reminder list. Refetch on `scheduler_events_changed`. |
+| **Scheduler queue** | `scheduler_action {action:"list"}` | `scheduler_events_response` | The pending alarm/timer/reminder list. Refetch on `scheduler_events_changed`. |
 | **Attention watches** | `watch_list` | `watch_list_response` | The user's SAGE watch rules (what DAWN is proactively watching for). |
 | **Jobs (active)** | `jobs_request` | `jobs_snapshot` | Complete active set (bounded, countable). |
 | **Jobs (history)** | `list_jobs` | `list_jobs_response` | Paginated terminal jobs (keyset cursor). |
@@ -242,7 +242,7 @@ current WebSocket actually support?
 | **Subsystems / health** | `metrics_update` push | `get_metrics` snapshot | ✅ **Fully wireable now.** |
 | **Home Assistant** | `ha_state_changed` delta push (§9.4 #3) + reconcile broadcast on control | `ha_list_entities` (real states) | ✅ **Built + interactive.** Hero UI's HA board (`src/homeassistant/`) merges the realtime `ha_state_changed` delta by `entity_id` (30s `ha_refresh_entities` poll retained as a backstop), groups by `area`, and diffs each update to briefly spike a changed row. Dims a row only when the entity is **offline** (unavailable/unknown); on/off is carried by the widget + dot. Interactive widgets write via `ha_call_service` (§9.4 #8), a deliberate user action. |
 | **Background jobs / tasks** | `job_notification`, `job_update` push | `jobs_request`, `list_jobs` | ✅ **Fully wireable now.** Best-supported observe surface in DAWN. |
-| **Alarms / timers / reminders** | `scheduler_notification` push | `scheduler_events` | ✅ **Fully wireable now.** |
+| **Alarms / timers / reminders** | `scheduler_notification` push | `scheduler_action` list | ✅ **Built:** the calendar panel's Schedule tab and the clock's line (§9.22). |
 | **Ambient notices / attention** | `attention_alert`, `silent_observation` push | `watch_list` for config | ✅ **Fully wireable now.** This is the ambient-spike engine. `level` maps to tone. |
 | **Calendar** | `calendar_events_changed` push | `calendar_upcoming_events` + `calendar_list_my_calendars` | ✅ **Wireable now - built.** Hero UI's calendar card consumes it (today's window, per-event color, refetch on the push). §9.1g. |
 | **Email** | *(none)* | *(none - WS exposes only account management, not an inbox/message feed)* | ⚠️ **Not wireable as an inbox today.** See gap below. |
@@ -1368,6 +1368,39 @@ reply (`src/conversation/thoughts.ts`).
     "Thought"; rows the old browser client saved may carry `duration` in seconds.
 - **Safety:** the reasoning is model output that can echo an outsider's words. It's rendered
   through `renderMarkdown` (DOMPurify); the label is text.
+
+### 9.22 The schedule (`scheduler_action`) - consumed 2026-12-09
+
+No flag (DAWN has had the verb since well before flags). One verb, `scheduler_action {action, …}`
+(WEBSOCKET_PROTOCOL.md, scheduler_action; `webui_scheduler.c`). Aurora's feed is
+`src/ingest/scheduler-feed.ts`; the view is the calendar panel's Schedule and Today tabs and the
+line under the clock.
+- **The list:** `list` → `scheduler_events_response {success, events[]}`. It holds active events
+  (pending, snoozed, ringing; soonest first, at most 50), then missed ones (newest first, at most
+  50). Aurora reads it on connect and again (debounced) on `scheduler_events_changed`, which DAWN
+  sends to every connection of the user after any change: a write, a fire, a snooze.
+  `success:false`, or the link going, keeps the shown list, marked out of date.
+- **Times:** epoch seconds; `effective_fire_at` is when it fires next (the snooze time when
+  snoozed) and the one to show and sort on. Days are worked out in the DAWN user's zone.
+- **A running task or briefing is `ringing`** while it runs; it needs nothing from the user and
+  can't be dismissed (it ends itself), so Aurora shows it as running.
+- **Writes, each from a button:**
+  - `cancel` ends a series (or a one-off);
+  - `cancel_occurrence` skips one occurrence (the next becomes a new row with a new id, so nothing
+    is keyed on an id across lists);
+  - `clear_missed`;
+  - `update {instructions}` (a briefing not yet fired; ≤1023 bytes);
+  - `dismiss` / `snooze` (a ringing alarm, timer or reminder).
+
+  Only `list` replies. A refusal is an `error`: with `request_refs` it names the write's `req`,
+  and Aurora brings the row's button back and shows DAWN's text. A one-off's Cancel arms for 3 s
+  and takes a second click; a repeating one's offers "Skip … only" or "Stop it for good"; none
+  further confirmed, as in DAWN's WebUI.
+- **Missed replays:** a `scheduler_notification` with `missed:true` carries `missed_notif_id` and
+  is replayed on every connect for 24 h until `dismiss_missed {missed_notif_id, event_id}`, which
+  Aurora sends when that notice is closed or the event's "Got it" clears it.
+- **Safety:** names come from the model and `tool_value` from tools: every string is drawn as
+  text.
 
 *Last mapped against source: 2026-07-28. Backend-TODO added 2026-07-30; music items
 (#5, #6) added 2026-07-30 while wiring the dedicated audio socket. §9.1–9.3 added

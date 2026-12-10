@@ -333,10 +333,20 @@ const musicPlayer = mountMusicPlayer(stage, {
    library: (type, params) => ingest.musicLibrary(type, params)
 });
 
-/* The calendar card: a standalone movable view (like the music player) showing
-   today's agenda from DAWN's calendar cache. Read-only; the ingest feeds it the
-   calendar map + events and refetches on calendar_events_changed. */
-const calendarPanel = mountCalendarPanel(stage);
+/* The calendar panel: a standalone movable view (like the music player) with two tabs. Today is
+   the day's calendar events and DAWN's own items in one timeline (read-only); Schedule is DAWN's
+   whole schedule, with the writes DAWN allows on each event, each from a button. The clock's line
+   under the time reads the same schedule and opens the Schedule tab. */
+const calendarPanel = mountCalendarPanel(stage, {
+   cancel: (id, occurrence) => ingest.scheduleCancel(id, occurrence),
+   clearMissed: (id) => ingest.scheduleClearMissed(id),
+   respond: (id, action, minutes) => ingest.scheduleRespond(id, action, minutes),
+   setInstructions: (id, text) => ingest.scheduleSetInstructions(id, text)
+});
+hud.setSchedule({
+   events: () => calendarPanel.scheduleEvents(),
+   open: () => calendarPanel.showSchedule()
+});
 
 /* The Home Assistant board: a standalone movable view showing DAWN's HA entity
    snapshot grouped by room, with interactive widgets. The ingest polls HA and feeds it
@@ -603,7 +613,11 @@ const menu = mountMenu(stage, {
             .snapshot()
             .filter((e) => PANEL_LABELS[e.id])
             .map((e) => ({ id: e.id, label: PANEL_LABELS[e.id], enabled: e.enabled !== false })),
-         { id: "calendar", label: "Calendar", enabled: calendarPanel.isVisible() },
+         {
+            id: "calendar",
+            label: "Calendar and schedule",
+            enabled: calendarPanel.isVisible()
+         },
          { id: "homeassistant", label: "Home Assistant", enabled: haPanel.isVisible() },
          { id: "watches", label: "Watches", enabled: watchesPanel.isVisible() },
          { id: "stocks", label: "Stocks", enabled: stocksPanel.isVisible() },
@@ -1034,6 +1048,7 @@ ingest.start({
    },
    music: musicPlayer,
    calendar: calendarPanel,
+   schedule: calendarPanel.schedule,
    ha: haPanel,
    watches: watchesPanel,
    stocks: stocksPanel,

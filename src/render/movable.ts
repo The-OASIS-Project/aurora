@@ -75,20 +75,28 @@ function deadZoneX(): [number, number] {
 const KEEPOUT_GAP = 6;
 /* Each keep-out, with whether it keeps out right now (the conversation picker does only while at
    its default spot in the top band). */
-const keepOuts = new Map<HTMLElement, () => boolean>();
+const keepOuts = new Map<
+   HTMLElement,
+   { active: () => boolean; keeps: (view: HTMLElement) => boolean }
+>();
 /* Each movable view's re-clamp: re-places it (through the floor) where it stands. */
 const reclamps = new Set<() => void>();
 /* The highest a view spanning [left, left + width] may sit; `self` (the view itself, when it is
    a keep-out too) is never in its own way. */
 export function keepOutFloor(left: number, width: number, self?: HTMLElement): number {
    let floor = -Infinity;
-   for (const [k, active] of keepOuts) {
-      if (k === self || !active()) continue;
+   for (const [k, { active, keeps }] of keepOuts) {
+      if (k === self || !active() || (self && !keeps(self))) continue;
       if (k.getClientRects().length === 0) continue; // not rendered: nothing to keep out of
       const r = k.getBoundingClientRect();
       if (left < r.right && left + width > r.left) floor = Math.max(floor, r.bottom + KEEPOUT_GAP);
    }
    return floor;
+}
+/* Whether a view is itself a keep-out (two keep-outs that kept each other out would push each
+   other down without end). */
+export function isKeepOut(view: HTMLElement): boolean {
+   return keepOuts.has(view);
 }
 /* Re-place every movable view against the keep-outs as they are now. */
 export function keepOutsChanged(): void {
@@ -100,9 +108,11 @@ export function keepOutsChanged(): void {
    when `active()` changes. Returns the unregister. */
 export function registerKeepOut(
    chrome: HTMLElement,
-   active: () => boolean = () => true
+   active: () => boolean = () => true,
+   /* Which views it keeps out (all of them unless said). */
+   keeps: (view: HTMLElement) => boolean = () => true
 ): () => void {
-   keepOuts.set(chrome, active);
+   keepOuts.set(chrome, { active, keeps });
    const ro = new ResizeObserver(keepOutsChanged);
    ro.observe(chrome);
    keepOutsChanged();

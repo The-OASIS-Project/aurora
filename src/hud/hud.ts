@@ -13,8 +13,10 @@
 
 import { safeTimeZone } from "../util/tz.ts";
 import { formatClockTime, formatClockDate } from "../util/clock-format.ts";
-import { makeMovable } from "../render/movable.ts";
+import { isKeepOut, keepOutsChanged, makeMovable, registerKeepOut } from "../render/movable.ts";
 import { makeVisibility } from "../render/visibility.ts";
+import type { ScheduleEvent } from "../ingest/ingest.ts";
+import { clockLine, countdown } from "../calendar/schedule-model.ts";
 
 const SVGNS = "http://www.w3.org/2000/svg";
 const HUD_CACHE_KEY = "dawn.hero.hud"; // last telemetry values, to survive a refresh
@@ -40,6 +42,9 @@ export interface HudController {
       fixed HUD chrome now. */
    clock: HudPanel;
    status: HudPanel;
+   /* The schedule's line under the clock: a running timer counting down, how many were missed,
+      or what's next; a click opens the calendar panel's Schedule tab. */
+   setSchedule(source: { events: () => ScheduleEvent[]; open: () => void }): void;
    destroy(): void;
 }
 
@@ -48,7 +53,14 @@ export function mountHud(root: HTMLElement): HudController {
    /* Timezone the clock renders in: the DAWN user's, once known; browser-local
       until then (the machine running Chrome may be UTC). */
    let tz: string | undefined;
-   const stopClock = startClock(root, () => tz);
+   let schedule: { events: () => ScheduleEvent[]; open: () => void } | null = null;
+   const line = buildScheduleLine(root, () => schedule?.open());
+   const stopClock = startClock(
+      root,
+      () => tz,
+      () =>
+         line?.(schedule ? clockLine(schedule.events(), Math.floor(Date.now() / 1000), tz) : null)
+   );
 
    const rows = root.querySelectorAll<HTMLElement>("#hud-status .tel-val");
    const applyRows = (values: Record<string, string>): void => {
@@ -104,6 +116,7 @@ export function mountHud(root: HTMLElement): HudController {
       ? makeMovable(clockEl, {
            storageKey: CLOCK_POS_KEY,
            raise: false,
+           onSnap: () => keepOutsChanged(), // off its default spot it keeps nothing out
            lockSlot: (btn) => (clockEl.querySelector(".clk-mark") ?? clockEl).append(btn) // after "D.A.W.N."
         })
       : noop;
@@ -113,6 +126,19 @@ export function mountHud(root: HTMLElement): HudController {
            raise: false,
            lockSlot: (btn) => statusEl.append(btn) // below the readout rows, right-aligned
         })
+      : noop;
+   /* At its default corner the clock, with its schedule line, sits beneath the panels docked
+      under it: they keep out from under it. Once dragged it is an ordinary movable view. */
+   const unregisterClockKeepOut = clockEl
+      ? registerKeepOut(
+           clockEl,
+           () => clockEl.style.left === "",
+           /* Panels, not notices (a notice passes over the clock for a while, and pushing it down
+              would only land it on something else), nor other keep-outs (the conversation picker
+              keeps the clock out of the top band in a narrow window; keeping each other out, the
+              two would push each other down without end). */
+           (view) => !view.classList.contains("notice-card") && !isKeepOut(view)
+        )
       : noop;
    const clockVis = clockEl
       ? makeVisibility(clockEl, { storageKey: CLOCK_SHOWN_KEY, offClass: "hud-clock-off" })
@@ -130,8 +156,12 @@ export function mountHud(root: HTMLElement): HudController {
       setTimezone,
       clock: panel(clockVis),
       status: panel(statusVis),
+      setSchedule: (source) => {
+         schedule = source;
+      },
       destroy: () => {
          stopClock();
+         unregisterClockKeepOut();
          disposeClockMove();
          disposeStatusMove();
       }
@@ -178,7 +208,78 @@ function buildReticle(root: HTMLElement): void {
    holder.appendChild(svg);
 }
 
-function startClock(root: HTMLElement, getTz: () => string | undefined): () => void {
+/* The line under the clock (a button: a click opens the Schedule tab; the clock still drags from
+   it, as makeMovable starts a drag only after the pointer moves). Returns its draw. */
+function buildScheduleLine(
+   root: HTMLElement,
+   open: () => void
+): ((l: ReturnType<typeof clockLine>) => void) | null {
+   const clock = root.querySelector<HTMLElement>("#hud-clock");
+   if (!clock) return null;
+   const btn = document.createElement("button");
+   btn.type = "button";
+   btn.className = "clk-sched empty";
+   const timer = document.createElement("span");
+   timer.className = "clk-sched-timer";
+   const left = document.createElement("span");
+   left.className = "clk-sched-left";
+   const name = document.createElement("span");
+   name.className = "clk-sched-name";
+   /* Text from the start, so the row has its height before any timer has run. */
+   setDigits(left, "00:00");
+   name.textContent = "\u00a0";
+   timer.append(left, name);
+   const bar = document.createElement("span");
+   bar.className = "clk-sched-bar";
+   const fill = document.createElement("span");
+   bar.appendChild(fill);
+   const meta = document.createElement("span");
+   meta.className = "clk-sched-meta";
+   const missed = document.createElement("span");
+   missed.className = "clk-sched-missed";
+   const next = document.createElement("span");
+   meta.append(missed, next);
+   btn.append(timer, bar, meta);
+   /* A drag of the clock that starts on the line ends in a click there: not a request to open. */
+   let downAt: [number, number] | null = null;
+   btn.addEventListener("pointerdown", (e) => (downAt = [e.clientX, e.clientY]));
+   btn.addEventListener("click", (e) => {
+      const moved = downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) >= 4;
+      downAt = null;
+      if (e.detail === 0 || !moved) open(); // Enter or Space: always
+   });
+   clock.appendChild(btn);
+   return (l) => {
+      /* Its space is kept either way (the clock keeps panels out from under it, and they shouldn't
+         move whenever a timer starts); with nothing to say it's invisible and out of reach. */
+      btn.classList.toggle("empty", l === null);
+      if (!l) return;
+      /* Not shown, but still taking its room: the line is the same height either way. */
+      timer.classList.toggle("off", !l.timer);
+      bar.classList.toggle("off", !l.timer);
+      if (l.timer) {
+         setDigits(left, countdown(l.timer.left, true));
+         name.textContent = l.timer.name || "Timer";
+         fill.style.width = `${Math.round(l.timer.fraction * 100)}%`;
+      }
+      missed.hidden = l.missed === 0;
+      missed.textContent = l.missed ? `${l.missed} missed` : "";
+      next.hidden = !l.next;
+      next.textContent = l.next ? `Next: ${l.next.name || "(untitled)"} at ${l.next.at}` : "";
+      const said = [
+         l.timer ? `${name.textContent} timer, ${countdown(l.timer.left)} left` : "",
+         l.missed ? `${l.missed} missed` : "",
+         next.textContent
+      ].filter(Boolean);
+      btn.setAttribute("aria-label", `Open the schedule. ${said.join(". ")}`);
+   };
+}
+
+function startClock(
+   root: HTMLElement,
+   getTz: () => string | undefined,
+   onTick: () => void
+): () => void {
    const timeEl = root.querySelector<HTMLElement>(".clk-time");
    const dateEl = root.querySelector<HTMLElement>(".clk-date");
 
@@ -187,8 +288,24 @@ function startClock(root: HTMLElement, getTz: () => string | undefined): () => v
       const tz = getTz();
       if (timeEl) timeEl.textContent = formatClockTime(now, tz);
       if (dateEl) dateEl.textContent = formatClockDate(now, tz);
+      onTick();
    };
    tick();
    const id = window.setInterval(tick, 1000);
    return () => window.clearInterval(id);
+}
+
+/* The clock face has no fixed-width digits (a 1 is half a 0), so each digit gets a cell as wide as
+   the widest: the countdown, and the name beside it, hold still as it ticks. */
+function setDigits(el: HTMLElement, text: string): void {
+   if (el.dataset.text === text) return;
+   el.dataset.text = text;
+   el.replaceChildren(
+      ...[...text].map((c) => {
+         const s = document.createElement("span");
+         s.textContent = c;
+         if (c >= "0" && c <= "9") s.className = "clk-digit";
+         return s;
+      })
+   );
 }

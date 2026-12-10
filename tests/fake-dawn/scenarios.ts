@@ -104,6 +104,16 @@ export const SCENARIOS = {
       features: CURRENT_FEATURES,
       storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
    },
+   /* Signed in with a schedule: a missed alarm, a running timer, a reminder, a repeating alarm and
+      a briefing (schedule.ts). */
+   withSchedule: {
+      name: "withSchedule",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: CURRENT_FEATURES,
+      storage: RETURNING
+   },
    legacyDawn: {
       name: "legacyDawn",
       authenticated: true,

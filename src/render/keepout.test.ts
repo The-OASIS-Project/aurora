@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { keepOutFloor, makeMovable, registerKeepOut } from "./movable.ts";
+import { isKeepOut, keepOutFloor, makeMovable, registerKeepOut } from "./movable.ts";
 import { makeResizable } from "./resizable.ts";
 
 /* Keep-outs (the menubar): no movable view is placed under one. jsdom has no layout, so each
@@ -61,6 +61,26 @@ const menubar = (shown = true): HTMLElement => {
 };
 
 describe("the floor under a keep-out", () => {
+   it("keeps out only the views it says (the clock: panels, not notices or other keep-outs)", () => {
+      const clock = boxed(40, 30, 280, 150);
+      cleanups.push(
+         registerKeepOut(
+            clock,
+            () => true,
+            (v) => !v.classList.contains("notice-card") && !isKeepOut(v)
+         )
+      );
+      const panel = boxed(40, 120, 300, 200);
+      const notice = boxed(40, 120, 300, 100);
+      notice.className = "notice-card";
+      const picker = boxed(100, 60, 400, 40); // another keep-out, in the same column
+      cleanups.push(registerKeepOut(picker));
+      expect(keepOutFloor(40, 300, panel)).toBe(186); // below the clock (180 + 6)
+      expect(keepOutFloor(40, 300, notice)).toBe(106); // only the picker's floor (100 + 6), not the clock's
+      /* The picker isn't lifted by the clock: the two would push each other down without end. */
+      expect(keepOutFloor(100, 400, picker)).toBe(-Infinity);
+   });
+
    it("applies to a view whose span overlaps it, and only to one", () => {
       menubar();
       expect(keepOutFloor(400, 100)).toBe(56); // overlaps 450..500

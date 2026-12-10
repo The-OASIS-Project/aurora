@@ -15,6 +15,9 @@ export class AlarmsFeed {
       (loop runs while the set is non-empty). Keyed per event so concurrent alarms + a
       reminder don't clobber each other's cards (each notice is `scheduler-<eventId>`). */
    private readonly ringingAlarms = new Set<number>();
+   /* A missed-notification replay's id (`missed_notif_id`) by its notice: DAWN replays it on
+      every connect for a day until told it was seen (dismiss_missed). */
+   private readonly missedNotifs = new Map<string, number>();
 
    constructor(
       private readonly send: (msg: object) => boolean,
@@ -56,6 +59,8 @@ export class AlarmsFeed {
                daemon or a briefing whose conversation failed to create won't carry it. */
             const convId = Number(p.conversation_id ?? 0);
             const wasRinging = this.ringingAlarms.has(eventId);
+            const missedNotif = Number(p.missed_notif_id ?? 0);
+            if (missed && missedNotif > 0) this.missedNotifs.set(noticeId, missedNotif);
             if (status === "ringing" || status === "fired") {
                /* A live ringing alarm is `critical` so the notification layer's persist-cap
                   can't silently evict its card - that would leave the loop beeping with no
@@ -127,6 +132,7 @@ export class AlarmsFeed {
    dismiss(id: string): void {
       if (!id.startsWith("scheduler-")) return;
       const eventId = Number(id.slice("scheduler-".length));
+      if (this.seenMissed(id, eventId)) return;
       if (this.ringingAlarms.delete(eventId)) {
          if (this.ringingAlarms.size === 0) this.alarmChime.stopLoop();
          this.send({ type: "scheduler_action", payload: { action: "dismiss", event_id: eventId } });
@@ -148,6 +154,43 @@ export class AlarmsFeed {
             payload.snooze_minutes = Math.round(mins);
       }
       this.send({ type: "scheduler_action", payload });
+   }
+
+   /* A missed replay the user closed (or answered "Got it" in the schedule): tell DAWN it was seen,
+      so it stops replaying it on every connect. With the event id, DAWN also dismisses the event
+      if it is still ringing. Whether the notice was one. */
+   private seenMissed(noticeId: string, eventId: number): boolean {
+      const missedNotif = this.missedNotifs.get(noticeId);
+      if (missedNotif === undefined) return false;
+      /* Forgotten only once DAWN is told; offline, the next close (or its replay) tells it. */
+      const told = this.send({
+         type: "scheduler_action",
+         payload: { action: "dismiss_missed", missed_notif_id: missedNotif, event_id: eventId }
+      });
+      if (told) this.missedNotifs.delete(noticeId);
+      return true;
+   }
+
+   /* "Got it" on a missed event in the schedule: its replay notice, if one is up, goes too. */
+   missedCleared(eventId: number): void {
+      const id = `scheduler-${eventId}`;
+      if (this.seenMissed(id, eventId)) this.sinks.notifications.remove(id);
+   }
+
+   /* Dismiss or Snooze from the schedule's row. Sent whether or not this tab saw it start ringing
+      (it may have rung before this tab opened); a loop this tab runs for it stops. */
+   respond(eventId: number, action: "dismiss" | "snooze", minutes?: number): boolean {
+      this.silence(eventId);
+      const payload: Record<string, unknown> = { action, event_id: eventId };
+      if (action === "snooze" && minutes !== undefined && minutes >= 1 && minutes <= 120)
+         payload.snooze_minutes = Math.round(minutes);
+      return this.send({ type: "scheduler_action", payload }); // DAWN's notification closes its notice
+   }
+
+   /* Stop this tab's ringing for one alarm (the user answered it). */
+   silence(eventId: number): void {
+      if (this.ringingAlarms.delete(eventId) && this.ringingAlarms.size === 0)
+         this.alarmChime.stopLoop();
    }
 
    /* Whether an alarm is ringing (the screensaver's don't-sleep guard). */
