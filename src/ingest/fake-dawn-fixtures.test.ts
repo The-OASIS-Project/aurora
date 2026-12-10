@@ -626,6 +626,39 @@ describe("the fake's interactive requests", () => {
    const others = { except: "default" };
    afterEach(() => vi.useRealTimers());
 
+   it("the schedule: listed, skipped and cleared, every tab told, a refusal named", () => {
+      const { send, to } = interactive(SCENARIOS.withSchedule);
+      const list = (): Array<{ id: number; name: string; status: string }> =>
+         send("scheduler_action", { action: "list" })[0].payload.events;
+      const before = list();
+      expect(before.map((e) => e.name)).toEqual([
+         "Take medication",
+         "Pasta",
+         "Call the vet",
+         "Wake up",
+         "Morning briefing"
+      ]);
+      const wake = before.find((e) => e.name === "Wake up")!;
+      /* Skipping one of a repeating alarm: no reply, every tab (the sender too) told to read again,
+         and the next one is a new row. */
+      expect(send("scheduler_action", { action: "cancel_occurrence", event_id: wake.id })).toEqual(
+         []
+      );
+      expect(to({ except: "" }).map((f) => f.type)).toEqual(["scheduler_events_changed"]);
+      const next = list().find((e) => e.name === "Wake up")!;
+      expect(next.id).not.toBe(wake.id);
+      const missed = before.find((e) => e.status === "missed")!;
+      send("scheduler_action", { action: "clear_missed", event_id: missed.id });
+      expect(list().some((e) => e.status === "missed")).toBe(false);
+      /* A refusal is an error, naming the request (request_refs). */
+      const refused = send("scheduler_action", {
+         action: "cancel",
+         event_id: 9999,
+         req: "sched-1"
+      });
+      expect(refused[0].payload).toMatchObject({ code: "NOT_FOUND", req: "sched-1" });
+   });
+
    it("memory batches: the Learned list reads them, and undo / keep / forget change them", () => {
       const { pushed, send, to } = interactive();
       const c = client();

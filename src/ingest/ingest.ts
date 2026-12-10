@@ -366,6 +366,39 @@ export interface CalendarEvent {
    isOverride: boolean;
 }
 
+/* One of the user's scheduled events (DAWN's scheduler: scheduler_action list). Times are epoch
+   seconds; `effectiveFireAt` is when it fires next (the snooze time when snoozed), the one to show
+   and sort on. A repeating event's next occurrence gets a new id when one is skipped, so nothing
+   is keyed on an id across lists. Every string is untrusted (names come from the model). */
+export type ScheduleKind = "timer" | "alarm" | "reminder" | "task" | "briefing";
+export type ScheduleStatus = "pending" | "ringing" | "snoozed" | "missed";
+export interface ScheduleEvent {
+   id: number;
+   kind: ScheduleKind;
+   status: ScheduleStatus;
+   name: string;
+   message: string;
+   fireAt: number;
+   effectiveFireAt: number;
+   durationSec: number;
+   /* once | daily | weekdays | weekends | weekly | custom ("" when unknown) */
+   recurrence: string;
+   /* custom days, e.g. ["mon", "wed"] */
+   recurrenceDays: string[];
+   instructions: string;
+   /* What it runs: a briefing's steps, or a task's one action. */
+   runs: ScheduleStep[];
+   /* A messaging channel a briefing's output goes to ("" = here). */
+   deliverTo: string;
+   /* Spoken when it fires: "always", "never", or "" (DAWN's default). */
+   sayAloud: "always" | "never" | "";
+}
+export interface ScheduleStep {
+   tool: string;
+   action: string;
+   value: string;
+}
+
 /* What ingest can push to the calendar panel (a passive view). The calendar map
    and the event list arrive separately (two requests) and refresh together on the
    calendar_events_changed push. */
@@ -377,6 +410,15 @@ export interface CalendarSink {
    setTimezone(tz: string): void;
    /* This DAWN doesn't have the calendar (it answered UNKNOWN_TYPE); false again on a new connection. */
    setUnsupported?(on: boolean): void;
+}
+
+/* What ingest pushes to the schedule (the calendar panel's Schedule and Today tabs, and the clock's
+   line): DAWN's latest list, whether it's out of date (DAWN unreachable, or a list refused), and
+   a write DAWN refused, so that row's button comes back. */
+export interface ScheduleSink {
+   setEvents(events: ScheduleEvent[]): void;
+   setStale(on: boolean): void;
+   writeFailed(eventId: number): void;
 }
 
 /* Per-entity attributes that drive the richer widgets (brightness slider, climate
@@ -939,6 +981,7 @@ export interface IngestSinks {
    telemetry: TelemetrySink;
    music: MusicSink;
    calendar: CalendarSink;
+   schedule: ScheduleSink;
    ha: HASink;
    watches: WatchesSink;
    stocks: StocksSink;
@@ -1040,6 +1083,13 @@ export interface Ingest {
       is the context row's `item_id` ("fact:8502" / "entity:7" / "summary:2496"); the source
       maps the prefix to the matching delete_memory_* verb. Non-memory prefixes are ignored. */
    deleteMemory(itemId: string): void;
+   /* The schedule's writes, each from a button in the Schedule tab (scheduler_action): cancel an
+      event (`occurrence`: skip this one only; otherwise a repeating one ends), clear a missed one,
+      dismiss or snooze a ringing one, set a briefing's instructions. Whether it was sent. */
+   scheduleCancel(eventId: number, occurrence: boolean): boolean;
+   scheduleClearMissed(eventId: number): boolean;
+   scheduleRespond(eventId: number, action: "dismiss" | "snooze", minutes?: number): boolean;
+   scheduleSetInstructions(eventId: number, instructions: string): boolean;
    /* User engaged/left the input (focus), which affects the listening state. */
    setEngaged(engaged: boolean): void;
    /* Music transport (a deliberate Tier-C write, like chat submit): a music_control

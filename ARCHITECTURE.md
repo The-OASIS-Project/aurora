@@ -201,7 +201,9 @@ src/
   library/           the movable notes + documents viewer
   notify/            the self-owned movable notification cards + importance model
   music/             the movable music player view
-  calendar/          the movable calendar card
+  calendar/          the movable calendar panel: Today (calendar events and DAWN's own items in
+                     one timeline) and Schedule (DAWN's alarms, timers, reminders and briefings,
+                     to act on), whose line under the clock (hud/) reads the same schedule
   homeassistant/     the movable Home Assistant board
   watches/           the movable Watches board (SAGE proactive-alert rules + live readings)
   stocks/            the movable Stocks panel (read-only Schwab portfolio; default-off, opt-in)

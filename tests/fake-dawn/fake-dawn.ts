@@ -38,6 +38,7 @@ import {
    type TurnTiming
 } from "./turns.ts";
 import { MemoryBatchStore } from "./memory-batches.ts";
+import { CHANGED, ScheduleStore } from "./schedule.ts";
 import { memoryGraphReply, memoryItemsReply } from "./memory-graph.ts";
 
 /* Requests DAWN answers that the fake models (the client's core boot verbs, plus the heartbeat). */
@@ -77,7 +78,9 @@ export const INTERACTIVE = new Set([
    "list_memory_batches",
    "undo_memory_batch",
    "keep_memory_op",
-   "delete_memory_fact"
+   "delete_memory_fact",
+   /* The user's schedule (schedule.ts). */
+   "scheduler_action"
 ]);
 
 /* Who a pushed frame goes to: one connection, or every connection but one. */
@@ -244,6 +247,7 @@ export class FakeDawn {
       logout is dropped rather than starting anything. */
    private readonly stores = new Map<string, ConversationStore>();
    private readonly memories = new Map<string, MemoryBatchStore>();
+   private readonly schedules = new Map<string, ScheduleStore>();
    private readonly storeLimit: StoreLimit | undefined;
    private readonly sessions = new Map<string, Session>();
    private readonly conns = new Map<string, Connection>();
@@ -359,6 +363,18 @@ export class FakeDawn {
    }
 
    /* The signed-in user's memory batches, kept like their conversations. */
+   /* The signed-in user's schedule: seeded in the scenario the schedule's test reads. */
+   get schedule(): ScheduleStore {
+      const user = this.signedIn.username;
+      let s = this.schedules.get(user);
+      if (!s) {
+         s = new ScheduleStore(this.scenario.name === "withSchedule");
+         this.schedules.set(user, s);
+         remember(this.schedules, MAX_USERS);
+      }
+      return s;
+   }
+
    get memory(): MemoryBatchStore {
       const user = this.signedIn.username;
       let m = this.memories.get(user);
@@ -916,6 +932,12 @@ export class FakeDawn {
          }
          case "list_memory_batches":
             return [this.memory.list(payload)];
+         case "scheduler_action": {
+            const { reply, changed } = this.schedule.handle(payload);
+            /* Every connection of the user hears of a change, the sender among them. */
+            if (changed) this.push(CHANGED, { except: "" });
+            return reply;
+         }
          /* The changed batch goes to every tab of the user first, then the reply to the asker. */
          case "undo_memory_batch":
          case "keep_memory_op":

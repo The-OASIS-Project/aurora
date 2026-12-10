@@ -102,7 +102,10 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
     `set_session_llm` (one message per pick, `type` with the model; "Use default model" =
     `{type:"reset"}` with the reasoning, signal-map §9.19); `set_private`; `set_tts_enabled` (a per-connection "mute my socket's voice"
     preference - it also stops DAWN pacing the reply to synthesis speed, so a client-side audio drop
-    alone is not enough); `scheduler_action` dismiss / **snooze**; `new_conversation` + the UI's own
+    alone is not enough); `scheduler_action` dismiss / **snooze**, and from the calendar panel's Schedule tab
+    `cancel` / `cancel_occurrence` (a one-off's Cancel arms, then a second click; a repeating one's
+    Skip or Stop menu, as in DAWN's WebUI), `clear_missed`, a briefing's `update` (instructions)
+    and `dismiss_missed` for a missed replay the user closed; `new_conversation` + the UI's own
     final-answer persistence; music transport (`music_subscribe` / `music_control` + the
     `music_buffer` flow-control report, solicited telemetry the server clamps, not a control verb; the
     player's queue and library section reads `music_queue` list / `music_search` / `music_library` and

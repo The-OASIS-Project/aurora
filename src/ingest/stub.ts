@@ -94,6 +94,18 @@ export class StubIngest implements Ingest {
    dismiss(_id: string): void {}
    noticeAction(_id: string, _action: string, _value?: string): void {}
    deleteMemory(_itemId: string): void {}
+   scheduleCancel(_eventId: number, _occurrence: boolean): boolean {
+      return false;
+   }
+   scheduleClearMissed(_eventId: number): boolean {
+      return false;
+   }
+   scheduleRespond(_eventId: number, _action: "dismiss" | "snooze", _minutes?: number): boolean {
+      return false;
+   }
+   scheduleSetInstructions(_eventId: number, _instructions: string): boolean {
+      return false;
+   }
    forgetConversationMemories(_id: number): void {}
    /* No memory batches behind the stub (it never advertises memory_batches). */
    listMemoryBatches(_before?: number): number {

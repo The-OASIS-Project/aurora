@@ -69,6 +69,7 @@ const ON_OPEN = [
    "music_subscribe",
    "calendar_list_my_calendars",
    "calendar_upcoming_events",
+   "scheduler_action", // the schedule's list
    "doc_library_list",
    "ha_status",
    "ha_list_entities",

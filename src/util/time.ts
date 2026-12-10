@@ -28,6 +28,12 @@ function dayDiff(then: Date, now: Date, tz: string | undefined): number {
    return Math.round((tzMidnightUTC(now, tz) - tzMidnightUTC(then, tz)) / 86400000);
 }
 
+/* Calendar days from `nowSec`'s day to `epochSec`'s day in the user's zone: 0 today, 1 tomorrow,
+   -1 yesterday. */
+export function dayOffset(epochSec: number, nowSec: number, tz?: string | null): number {
+   return -dayDiff(new Date(epochSec * 1000), new Date(nowSec * 1000), safeTimeZone(tz));
+}
+
 /* A compact "when" for a list row: just now / 5m / 3h / Yesterday / a weekday within
    the last week / an absolute date beyond that. tz only affects the day-boundary
    decisions (Yesterday / weekday / date), not the sub-day elapsed math. */

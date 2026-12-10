@@ -281,6 +281,89 @@ body.engaged #docks {
    color: var(--text-dim);
    margin-top: 0.2rem;
 }
+/* The schedule's line under the clock: a running timer counting down in the clock's own face,
+   gold (working), with a thin draining bar; then what was missed and what's next. A click opens
+   the calendar panel's Schedule tab. */
+.clk-sched {
+   display: flex;
+   flex-direction: column;
+   gap: 0.3rem;
+   max-width: 17rem; /* a long name doesn't widen the clock */
+   overflow: hidden;
+   margin-top: 0.55rem;
+   padding: 0.45rem 0 0;
+   width: 100%;
+   font: inherit;
+   text-align: left;
+   color: var(--text-dim);
+   background: none;
+   border: none;
+   border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+   cursor: pointer;
+}
+.clk-sched.empty {
+   visibility: hidden; /* its space kept, nothing to read or reach */
+}
+.clk-sched [hidden] {
+   display: none;
+}
+/* Every row keeps its room, so the line is as tall with a timer as without, at any text size. */
+.clk-sched .off {
+   visibility: hidden;
+}
+.clk-sched:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 3px;
+}
+.clk-sched-timer {
+   display: flex;
+   align-items: baseline;
+   gap: 0.6rem;
+}
+.clk-sched-left {
+   font-family: var(--font-clock);
+   font-size: 1.35rem;
+   letter-spacing: 0.06em;
+   color: var(--warn);
+}
+.clk-digit {
+   display: inline-block;
+   width: 1ch; /* the face's 0, its widest digit */
+   text-align: center;
+}
+.clk-sched-name,
+.clk-sched-meta > span {
+   min-width: 0;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.clk-sched-name {
+   font-size: var(--fs-data);
+   color: var(--text);
+}
+.clk-sched-bar {
+   display: block;
+   height: 2px;
+   background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+.clk-sched-bar > span {
+   display: block;
+   height: 2px;
+   background: var(--warn);
+}
+.clk-sched-meta {
+   display: flex;
+   line-height: 1.4;
+   min-height: 1.4em; /* a line's height even with nothing in it */
+   gap: 0.2rem 0.8rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+}
+.clk-sched-missed {
+   color: var(--alert-glow);
+}
+
 .clk-mark {
    font-size: var(--fs-label);
    letter-spacing: 0.5em;

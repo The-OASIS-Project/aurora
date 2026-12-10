@@ -72,6 +72,7 @@ import { parseContextItems, parseRecall } from "./memory-graph-wire.ts";
 import { HAFeed } from "./ha-feed.ts";
 import { WatchesFeed } from "./watches-feed.ts";
 import { StocksFeed } from "./stocks-feed.ts";
+import { SchedulerFeed } from "./scheduler-feed.ts";
 import { CalendarFeed } from "./calendar-feed.ts";
 import { LibraryFeed } from "./library-feed.ts";
 import { AlarmsFeed } from "./alarms-feed.ts";
@@ -275,6 +276,13 @@ export class DawnIngest implements Ingest {
    );
    private readonly attentionFeed = new AttentionFeed((id, kind, summary, opts) =>
       this.spikeNotice(id, kind, summary, opts)
+   );
+   /* The schedule: the calendar panel's Schedule and Today tabs and the clock's line. */
+   private readonly schedulerFeed = new SchedulerFeed(
+      (msg) => this.send(msg),
+      () => this.sinks,
+      (flag) => this.hasFeature(flag),
+      (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts)
    );
    /* The Calendar card's and the Library panel's feeds. */
    private readonly calendarFeed = new CalendarFeed(
@@ -886,6 +894,7 @@ export class DawnIngest implements Ingest {
             alone starts no audio. */
          ws.send(JSON.stringify({ type: "music_subscribe", payload: { quality: "standard" } }));
          this.calendarFeed.linkUp();
+         this.schedulerFeed.linkUp();
          this.libraryFeed.linkUp();
          this.haFeed.linkUp();
          this.watchesFeed.linkUp();
@@ -939,6 +948,7 @@ export class DawnIngest implements Ingest {
             outage that terminal frame is lost (DAWN won't re-broadcast it on reconnect), so it
             would otherwise beep forever. The persistent card carries the state across. */
          this.alarmsFeed.linkDown();
+         this.schedulerFeed.linkDown();
          this.phone.reset(); // a call's frames can't arrive on a dead link; a reconnect re-asks
          /* No turn survives the link for this view: Stop goes away until one runs again, and a
             waiting turn's frames aren't re-sent after a reconnect (DAWN keeps it; its own frames
@@ -1951,7 +1961,8 @@ export class DawnIngest implements Ingest {
                this.settleModelRefusal(p) ||
                this.memoryFeed.settleMemoryRefusal(p) ||
                this.memoryGraphFeed.settleRefusal(p) ||
-               this.memoryItems.settleRefusal(p)
+               this.memoryItems.settleRefusal(p) ||
+               this.schedulerFeed.settleRefusal(p)
             ) {
                /* What the code means for the whole connection still applies. */
                if (code === "UNKNOWN_TYPE") this.onUnknownType(str(p.request_type), str(p.req));
@@ -2177,6 +2188,10 @@ export class DawnIngest implements Ingest {
 
          case "scheduler_notification":
             this.alarmsFeed.onFrame(type, p);
+            break;
+         case "scheduler_events_response":
+         case "scheduler_events_changed":
+            this.schedulerFeed.onFrame(type, p);
             break;
 
          case "context":
@@ -2957,6 +2972,22 @@ export class DawnIngest implements Ingest {
       this.turn.submit(text, attachments);
    }
 
+   /* The schedule's writes (scheduler-feed.ts; dismiss and snooze through the alarm feed). */
+   scheduleCancel(eventId: number, occurrence: boolean): boolean {
+      return this.schedulerFeed.cancel(eventId, occurrence);
+   }
+   scheduleClearMissed(eventId: number): boolean {
+      if (!this.schedulerFeed.clearMissed(eventId)) return false;
+      this.alarmsFeed.missedCleared(eventId); // its replay notice, if one is up
+      return true;
+   }
+   scheduleRespond(eventId: number, action: "dismiss" | "snooze", minutes?: number): boolean {
+      return this.alarmsFeed.respond(eventId, action, minutes);
+   }
+   scheduleSetInstructions(eventId: number, instructions: string): boolean {
+      return this.schedulerFeed.setInstructions(eventId, instructions);
+   }
+
    /* A dismissed notice: a ringing alarm's close silences it at DAWN (alarms-feed.ts). */
    dismiss(id: string): void {
       this.alarmsFeed.dismiss(id);
@@ -3046,6 +3077,7 @@ export class DawnIngest implements Ingest {
       this.stopHeartbeat();
       this.musicFeed.closeMusicStream();
       this.alarmsFeed.linkDown();
+      this.schedulerFeed.linkDown();
       this.phone.reset();
       this.tts?.stop();
       this.turn.dawnSpeaking = false;

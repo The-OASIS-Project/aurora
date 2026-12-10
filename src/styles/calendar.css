@@ -47,11 +47,42 @@
    justify-content: space-between;
    gap: 0.6rem;
 }
-.calendar-title {
+/* Today / Schedule tabs, in the header. The selected tab carries the accent underline; the
+   Schedule tab's count is the one warm mark, for what needs the user. */
+.calendar-tabs {
+   display: flex;
+   gap: 1rem;
+}
+.calendar-tab {
+   display: inline-flex;
+   align-items: center;
+   gap: 0.4rem;
+   padding: 0 0 0.25rem;
+   font: inherit;
    font-size: var(--fs-data);
-   color: var(--text);
    letter-spacing: 0.04em;
+   color: var(--text-dim);
+   background: none;
+   border: none;
+   border-bottom: 1px solid transparent;
+   cursor: pointer;
+}
+.calendar-tab.on {
+   color: var(--text);
+   border-bottom-color: var(--accent);
    text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.calendar-tab:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 3px;
+}
+.calendar-badge {
+   padding: 0 0.35em;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   line-height: 1.4;
+   color: var(--ground);
+   background: var(--alert);
 }
 .calendar-date {
    font-family: var(--font-mono);
@@ -141,4 +172,299 @@
    font-size: var(--fs-label);
    letter-spacing: 0.06em;
    color: var(--text-faint);
+}
+
+/* DAWN's own items on the Today timeline: its mark where a calendar event has its dot; a click
+   opens the Schedule tab. */
+.calendar-dawn {
+   width: 100%;
+   padding: 0;
+   font: inherit;
+   text-align: left;
+   color: inherit;
+   background: none;
+   border: none;
+   cursor: pointer;
+}
+.calendar-dawn:hover .calendar-summary,
+.calendar-dawn:focus-visible .calendar-summary {
+   color: var(--accent-glow);
+}
+.calendar-dawn:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}
+.calendar-mark {
+   align-self: center;
+   width: 10px;
+   height: 10px;
+   color: var(--accent);
+}
+
+/* The Schedule tab (src/calendar/schedule-view.ts). */
+.sched-group {
+   margin-top: 0.35rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.2em;
+   text-transform: uppercase;
+   color: var(--text-dim);
+}
+.sched-group:first-child {
+   margin-top: 0;
+}
+.sched-group-needs {
+   color: var(--alert-glow);
+}
+.sched-row {
+   display: flex;
+   flex-direction: column;
+   gap: 0.35rem;
+   padding-bottom: 0.5rem;
+   border-bottom: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.sched-needs {
+   padding: 0.5rem 0.6rem;
+   border: 1px solid color-mix(in srgb, var(--alert) 40%, transparent);
+   background: color-mix(in srgb, var(--alert) 6%, transparent);
+}
+.sched-main {
+   display: flex;
+   flex-wrap: wrap; /* a long time ("Missed Tue 9:00 AM") takes its own line */
+   gap: 0.1rem 0.6rem;
+   align-items: baseline;
+}
+.sched-text {
+   flex: 1 1 9rem;
+   min-width: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 0.1rem;
+}
+.sched-name {
+   font-size: var(--fs-data);
+   color: var(--text);
+   overflow: hidden;
+   text-overflow: ellipsis;
+}
+.sched-kind {
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+}
+.sched-when {
+   margin-left: auto;
+   display: flex;
+   flex-direction: column;
+   align-items: flex-end;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text);
+   white-space: nowrap;
+}
+.sched-needs .sched-when {
+   color: var(--alert-glow);
+}
+.sched-when-sub {
+   color: var(--text-dim);
+}
+.sched-left {
+   color: var(--warn);
+}
+.sched-bar {
+   height: 2px;
+   background: color-mix(in srgb, var(--warn) 18%, transparent);
+}
+.sched-bar-fill {
+   display: block;
+   height: 2px;
+   background: var(--warn);
+}
+/* A row's actions take the place of its time while it's pointed at or focused (or armed, open or
+   working), over the same spot, so the row never changes height. A row that needs the user shows
+   them below its name, always; so does every row on a touch screen. */
+.sched-main {
+   position: relative;
+}
+.sched-actions {
+   display: flex;
+   gap: 0.4rem;
+}
+/* Where the pointer can hover, a row's buttons sit over its time, see-through until the row is
+   pointed at or focused (still reachable by Tab: a hidden button couldn't be focused). */
+@media (hover: hover) {
+   .sched-main > .sched-actions {
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      padding-left: 0.6rem;
+      background: linear-gradient(to right, transparent, var(--ground) 0.6rem);
+      opacity: 0;
+      pointer-events: none;
+   }
+   .sched-row:hover .sched-main > .sched-actions,
+   .sched-row:focus-within .sched-main > .sched-actions,
+   .sched-main > .sched-actions.shown {
+      opacity: 1;
+      pointer-events: auto;
+   }
+   .sched-row:hover .sched-main:has(> .sched-actions) > .sched-when,
+   .sched-row:focus-within .sched-main:has(> .sched-actions) > .sched-when,
+   .sched-main:has(> .sched-actions.shown) > .sched-when {
+      visibility: hidden;
+   }
+}
+/* On a touch screen, below the time. */
+@media (hover: none) {
+   .sched-main > .sched-actions {
+      flex-basis: 100%;
+      justify-content: flex-end;
+   }
+}
+.sched-actions-needs {
+   justify-content: flex-end;
+}
+@media (hover: none) {
+   .sched-main > .sched-actions {
+      position: static;
+      transform: none;
+      flex-basis: 100%;
+      justify-content: flex-end;
+      padding: 0;
+      background: none;
+      visibility: visible;
+   }
+   .sched-row .sched-when {
+      visibility: visible;
+   }
+}
+.sched-btn,
+.sched-menu-item {
+   padding: 0.25rem 0.6rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   color: var(--accent);
+   background: none;
+   border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+   cursor: pointer;
+}
+.sched-btn:disabled {
+   color: var(--text-dim);
+   border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+   cursor: default;
+}
+.sched-btn-needs {
+   color: var(--alert-glow);
+   border-color: color-mix(in srgb, var(--alert) 50%, transparent);
+}
+.sched-btn:focus-visible,
+.sched-menu-item:focus-visible,
+.sched-instr:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}
+/* The pop-over (schedule-popover.ts): on the page, above the panels. */
+.sched-pop {
+   position: fixed;
+   z-index: 1100;
+   box-sizing: border-box;
+   max-height: calc(100vh - 12px);
+   overflow: auto;
+   background: color-mix(in srgb, var(--ground-raise) 92%, transparent);
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+   backdrop-filter: blur(7px);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+}
+.sched-pop-beside {
+   width: min(22rem, calc(100vw - 12px));
+   padding: 0.85rem 0.95rem 0.95rem;
+}
+.sched-pop-beside .sched-pop-body {
+   display: flex;
+   flex-direction: column;
+   gap: 0.45rem;
+}
+.sched-pop-title {
+   font-size: var(--fs-data);
+   color: var(--text);
+}
+.sched-pop-label {
+   margin-top: 0.35rem;
+   color: var(--text);
+}
+.sched-pop-facts {
+   line-height: 1.5;
+}
+.sched-steps {
+   margin: 0;
+   padding-left: 1.3rem;
+   display: flex;
+   flex-direction: column;
+   gap: 0.3rem;
+   line-height: 1.45;
+}
+.sched-step-tool {
+   color: var(--text);
+}
+.sched-step-action::before,
+.sched-step-value::before {
+   content: " · ";
+   color: var(--text-dim);
+}
+.sched-step-value {
+   font-family: var(--font-mono);
+   overflow-wrap: anywhere;
+}
+.sched-menu {
+   display: flex;
+   flex-direction: column;
+}
+.sched-menu-item {
+   border: none;
+   text-align: left;
+   color: var(--text);
+   white-space: nowrap;
+}
+.sched-menu-item + .sched-menu-item {
+   border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.sched-menu-end {
+   color: var(--alert-glow);
+}
+.sched-instr {
+   box-sizing: border-box;
+   width: 100%;
+   min-height: 5.5rem;
+   max-height: 60vh;
+   padding: 0.4rem;
+   font: inherit;
+   line-height: 1.5;
+   color: var(--text);
+   background: var(--ground);
+   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+   resize: vertical;
+}
+.sched-instr-foot {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+   font-family: var(--font-mono);
+}
+.sched-instr-buttons {
+   display: flex;
+   gap: 0.4rem;
+}
+.sched-instr-count.over {
+   color: var(--alert-glow);
+}
+.sched-empty-head {
+   font-size: var(--fs-data);
+   color: var(--text);
+}
+.sched-empty-hint,
+.sched-stale {
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text-dim);
 }
