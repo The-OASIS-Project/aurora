@@ -6,6 +6,10 @@ import { CONVERSATION_ID, SCENARIOS } from "../fake-dawn/scenarios.ts";
 import { expect, expectSignedInShell, reactorIsLive, test } from "./fixture.ts";
 import type { Page } from "@playwright/test";
 
+/* The time a test that draws the reactor for a while may take. CI renders WebGL in software, and a
+   busy runner has taken these from under 40 seconds to over 90; they're slow there, not stuck. */
+const SLOW_WEBGL = 180_000;
+
 test("signed in: resumes the session and the open conversation", async ({ page, dawn }) => {
    const fake = await dawn.boot(SCENARIOS.signedIn);
    await expectSignedInShell(page);
@@ -17,7 +21,7 @@ test("the memory core draws the graph DAWN sends, when this browser chose it", a
    page,
    dawn
 }) => {
-   test.setTimeout(90_000); // two settles; slow where WebGL runs in software
+   test.setTimeout(SLOW_WEBGL); // two settles
    const fake = await dawn.boot(SCENARIOS.memoryCore);
    await expectSignedInShell(page);
    expect(fake.requests).toContain("get_memory_graph");
@@ -38,7 +42,7 @@ test("the memory core shows what the conversation's context carries, at rest", a
    page,
    dawn
 }) => {
-   test.setTimeout(90_000); // two settles; slow where WebGL runs in software
+   test.setTimeout(SLOW_WEBGL); // two settles
    const fake = await dawn.boot(SCENARIOS.memoryCore);
    await expectSignedInShell(page);
    await expect(page.locator("body.reactor-memory")).toHaveCount(1);
@@ -55,7 +59,7 @@ test("exploring the memory core: in by double-click, a memory focused, let go an
    page,
    dawn
 }) => {
-   test.setTimeout(90_000); // slow where WebGL runs in software
+   test.setTimeout(SLOW_WEBGL);
    await dawn.boot(SCENARIOS.memoryCore);
    await expectSignedInShell(page);
    await expect(page.locator("body.reactor-memory")).toHaveCount(1);
@@ -104,7 +108,7 @@ test("exploring with memory_items: names in the lists, and what a fact says", as
    page,
    dawn
 }) => {
-   test.setTimeout(90_000); // slow where WebGL runs in software
+   test.setTimeout(SLOW_WEBGL);
    await dawn.boot(SCENARIOS.memoryNames);
    await expectSignedInShell(page);
    await expect(page.locator("body.reactor-memory")).toHaveCount(1);
@@ -261,7 +265,7 @@ for (const [reactor, scenario, lit] of [
       page,
       dawn
    }) => {
-      test.setTimeout(90_000); // two settles and a rebuild; slow where WebGL runs in software
+      test.setTimeout(SLOW_WEBGL); // two settles and a rebuild
       await dawn.boot(scenario);
       await expectSignedInShell(page);
       const before = await settledBrightness(page);
