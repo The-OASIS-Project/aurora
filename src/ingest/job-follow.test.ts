@@ -25,7 +25,12 @@ function setup() {
    spies.clear();
    const ing = new DawnIngest() as unknown as Record<string, any>;
    ing.sinks = sinks;
-   ing.ws = { readyState: WebSocket.OPEN, send: () => {}, close: () => {} };
+   const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+   ing.ws = {
+      readyState: WebSocket.OPEN,
+      send: (m: string) => sent.push(JSON.parse(m)),
+      close: () => {}
+   };
    const frame = (type: string, payload: object) => ing.onFrame(JSON.stringify({ type, payload }));
    frame("jobs_snapshot", {
       success: true,
@@ -38,7 +43,7 @@ function setup() {
       (spies.get("conversation.jobEvent")?.mock.calls ?? []).map(
          (c) => (c[0] as { seq: number }).seq
       );
-   return { ing, frame, drawn };
+   return { ing, frame, drawn, sent };
 }
 const step = (seq: number) => ({
    seq,
@@ -77,5 +82,15 @@ describe("following a job", () => {
       ing.showConversation(12);
       frame("stream_resume", { conversation_id: 12, stream_id: 2, partial: "Other tab" });
       expect(spies.get("conversation.resumeReply")?.mock.calls).toHaveLength(1);
+   });
+
+   it("a reconnect with a job on screen reloads it whole: it may have finished meanwhile", () => {
+      const { frame, sent } = setup();
+      sent.length = 0;
+      frame("session", { token: "t", reconnected: true });
+      expect(sent.find((m) => m.type === "attach_conversation")?.payload).toMatchObject({
+         conversation_id: 9001,
+         last_seq: 0
+      });
    });
 });

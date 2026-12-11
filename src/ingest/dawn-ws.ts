@@ -1463,8 +1463,13 @@ export class DawnIngest implements Ingest {
             if (this.convId > 0) {
                /* A conversation opened but not yet drawn when the link dropped (the active id ran
                   ahead of the transcript) loads in full too: a re-anchor would point the session
-                  at it while another conversation stays on screen. */
-               if (this.reclaiming || this.convId !== this.drawnConvId) {
+                  at it while another conversation stays on screen. So does a followed job's: it
+                  may have finished meanwhile, and its answer is only in the saved rows. */
+               if (
+                  this.reclaiming ||
+                  this.convId !== this.drawnConvId ||
+                  this.jobsFeed.isJob(this.convId)
+               ) {
                   /* Refused (the conversation gone meanwhile), the replay of an interrupted open
                      goes back to the one on screen, as the open itself would have. */
                   if (!this.reclaiming && this.convId !== this.drawnConvId) {

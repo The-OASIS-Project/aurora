@@ -1442,12 +1442,17 @@ export function mountConversation(
       const node = trailElement(ev);
       if (!node) return;
       win.classList.remove("empty");
-      /* A replayed step goes in before the first row saved after it, as DAWN's own page places it;
-         a live one, and one later than every row, at the end. */
+      /* A replayed step goes in before the first row saved after it, as DAWN's own page places it,
+         and before a later step already drawn (a live one that raced the replay); a live one, and
+         one later than everything, at the end. */
       const after = ev.live
          ? null
-         : [...scroll.querySelectorAll<HTMLElement>(":scope > .convo-at")].find(
-              (a) => Number(a.dataset.at) > ev.createdAt
+         : [
+              ...scroll.querySelectorAll<HTMLElement>(":scope > [data-at], :scope > .convo-trail")
+           ].find((a) =>
+              a.dataset.at !== undefined
+                 ? Number(a.dataset.at) > ev.createdAt
+                 : Number(a.dataset.seq) > ev.seq
            );
       scroll.insertBefore(node, after ?? null);
       scrollToEnd();
@@ -1566,15 +1571,7 @@ export function mountConversation(
       try {
          for (const it of items) {
             closeToolGroup();
-            /* When the row was saved: a followed job's replayed trail goes in before what came
-               after it (jobEvent). */
-            if (it.at) {
-               const at = document.createElement("span");
-               at.className = "convo-at";
-               at.hidden = true;
-               at.dataset.at = String(it.at);
-               scroll.appendChild(at);
-            }
+            const before = scroll.lastElementChild;
             if (it.reasoning) thoughts.saved(it.reasoning); // before the row's text and tools
             if (it.text) {
                const msg = appendMsg(it.role, it.text, it.email);
@@ -1582,6 +1579,10 @@ export function mountConversation(
                if (it.stopped) setStoppedMark(msg, "saved");
             }
             if (it.tools?.length) for (const call of it.tools) toolCall(call);
+            /* When the row was saved, on the first thing drawn for it: a followed job's replayed
+               trail goes in before what came after it (jobEvent). */
+            const first = before ? before.nextElementSibling : scroll.firstElementChild;
+            if (it.at && first instanceof HTMLElement) first.dataset.at = String(it.at);
          }
       } finally {
          bulkLoadingTools = false;
