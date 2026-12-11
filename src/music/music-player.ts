@@ -17,6 +17,7 @@ import { makeMovable } from "../render/movable.ts";
 import { addCorners } from "../render/corners.ts";
 import { makeVisibility } from "../render/visibility.ts";
 import { PALETTE } from "../design/tokens.ts";
+import { mountMediaKeys } from "../audio/media-keys.ts";
 
 export interface MusicPlayerOptions {
    audio: MusicAudio;
@@ -404,11 +405,13 @@ export function mountMusicPlayer(
       posAt = performance.now();
       render();
       lib.setState(s);
+      keys.sync(s);
    };
    const setPosition = (positionSec: number, durationSec: number): void => {
       posBase = positionSec;
       posAt = performance.now();
       if (durationSec > 0) dur = durationSec;
+      keys.position(positionSec, durationSec);
    };
    const setError = (message: string, tone: "error" | "info" = "error"): void => {
       notice = message;
@@ -424,6 +427,26 @@ export function mountMusicPlayer(
    };
 
    /* --- transport --------------------------------------------------------- */
+   /* Play, from the button or a media key. Three cases. Current DAWN starts a stopped-with-queue
+      session on a bare `play` (signal-map §9.1f), but we still start it explicitly with
+      play_index: that works on every server, whereas a bare `play` no-ops on older DAWN (streams
+      audio only to the session that actively STARTS a track, so a dashboard that merely
+      subscribed sees a dead play button). Bare `play` is used only to resume an actual pause. */
+   const play = (): void => {
+      /* A stopped player whose track isn't in the shared queue (queue_index -1): a bare play
+         starts the queue's top. Never a play_index of -1. */
+      if (state?.paused) opts.control("play");
+      else if ((state?.queueIndex ?? 0) >= 0)
+         opts.control("play_index", { index: state?.queueIndex ?? 0 });
+      else opts.control("play");
+   };
+   const playing = (): boolean => Boolean(state?.playing && !state.paused);
+   const seekToSec = (target: number): void => {
+      posBase = target; // optimistic; music_position will confirm
+      posAt = performance.now();
+      opts.control("seek", { position_sec: target });
+   };
+
    controls.addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>(".music-btn");
       if (!btn) return;
@@ -435,19 +458,8 @@ export function mountMusicPlayer(
             opts.control("previous");
             break;
          case "playpause":
-            /* Three cases. Current DAWN starts a stopped-with-queue session on a bare
-               `play` (signal-map §9.1f), but we still start it explicitly with
-               play_index: that works on every server, whereas a bare `play` no-ops on
-               older DAWN (streams audio only to the session that actively STARTS a
-               track, so a dashboard that merely subscribed sees a dead play button).
-               Bare `play` is used only to resume an actual pause. */
-            if (state?.playing && !state.paused) opts.control("pause");
-            else if (state?.paused) opts.control("play");
-            /* A stopped player whose track isn't in the shared queue (queue_index -1): a bare play
-               starts the queue's top. Never a play_index of -1. */
-            else if ((state?.queueIndex ?? 0) >= 0)
-               opts.control("play_index", { index: state?.queueIndex ?? 0 });
-            else opts.control("play");
+            if (playing()) opts.control("pause");
+            else play();
             break;
          case "next":
             opts.control("next");
@@ -462,11 +474,8 @@ export function mountMusicPlayer(
       if (!dur) return;
       const r = seek.getBoundingClientRect();
       const frac = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
-      const target = frac * dur;
-      posBase = target; // optimistic; music_position will confirm
-      posAt = performance.now();
       seekFill.style.transform = `scaleX(${frac.toFixed(3)})`;
-      opts.control("seek", { position_sec: target });
+      seekToSec(frac * dur);
    };
    seek.addEventListener("pointerdown", (e) => seekTo(e.clientX));
 
@@ -519,6 +528,21 @@ export function mountMusicPlayer(
       if (ctx) drawSpectrum(ctx, canvas, opts.audio.getSpectrum(), vizColor, barColors);
    };
 
+   /* The keyboard's media keys, a headset's buttons and the system's media controls (media-keys.ts):
+      each press does what the player's own button would. */
+   const keys = mountMediaKeys({
+      play: () => {
+         if (!playing()) play();
+      },
+      pause: () => {
+         if (playing()) opts.control("pause");
+      },
+      next: () => opts.control("next"),
+      previous: () => opts.control("previous"),
+      stop: () => opts.control("stop"),
+      seekTo: seekToSec
+   });
+
    const controller: MusicPlayerController = {
       setState,
       setPosition,
@@ -533,6 +557,7 @@ export function mountMusicPlayer(
       destroy: () => {
          window.clearTimeout(volTimer);
          window.clearTimeout(errorTimer);
+         keys.dispose();
          disposeMovable();
          libCard?.destroy();
          lib.destroy();
