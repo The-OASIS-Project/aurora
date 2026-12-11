@@ -1048,10 +1048,10 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
                  !lock?.locked() && // a locked one's spot is stored at once: no glide to read mid-way
                  !document.body.classList.contains("boot-anim") &&
                  !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-              if (
+              const moved =
                  Math.round(left) !== parseFloat(el.style.left) ||
-                 Math.round(top) !== parseFloat(el.style.top)
-              ) {
+                 Math.round(top) !== parseFloat(el.style.top);
+              if (moved) {
                  if (glide) {
                     el.style.transition = `left ${GLIDE_MS}ms ease, top ${GLIDE_MS}ms ease`;
                     window.clearTimeout(glideTimer);
@@ -1060,6 +1060,11 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
                  place(left, top);
               }
               flowShown = true;
+              /* Waiting in the middle, in a new slot: in front. The flow places the waiting ones
+                 top slot first, so each sits over the one above it, lower by a header, and every
+                 header can be grabbed; a pass that moves none leaves click-to-front alone. */
+              if (homeless && raises && (moved || !el.classList.contains("movable-homeless")))
+                 raiseMovable(el);
               el.classList.toggle("movable-homeless", homeless);
               if (lock?.locked()) keepFlowSpot(); // locked before it had a spot: this is it
            }
