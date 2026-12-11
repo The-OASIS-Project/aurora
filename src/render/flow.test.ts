@@ -173,6 +173,24 @@ describe("laying out the panels the user hasn't placed", () => {
       expect(p.cap()).toBe(150);
    });
 
+   it("counts a hovered, squeezed panel at the height it was given", () => {
+      boxed(RIGHT, 120, 300, 572);
+      boxed(INNER_LEFT, 120, 300, 572);
+      boxed(INNER_RIGHT, 120, 300, 572);
+      boxed(LEFT, 450, 300, 70); // the user's, mid-column: 450..520
+      let hovered = false;
+      panel(10, 180); // 120..300
+      const b = panel(20, 400, { min: 100 }); // squeezed into 312..438
+      setHeld(b.el, () => hovered);
+      const c = panel(30, 100); // under the user's: 532..632
+      flowPass();
+      expect(b.cap()).toBe(450 - 12 - 312);
+      expect(c.spot()).toEqual({ left: LEFT, top: 532, homeless: false });
+      hovered = true; // the user points at the squeezed one
+      flowPass();
+      expect(c.spot()).toEqual({ left: LEFT, top: 532, homeless: false });
+   });
+
    it("gives a panel its full height back once the user has placed it", () => {
       const placed = panel(10, 200, { min: 100, placed: true });
       panel(20, 90); // something to lay out, so the pass runs

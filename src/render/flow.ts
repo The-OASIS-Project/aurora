@@ -47,6 +47,8 @@ const GAP = 12; // px between two panels in a column (movable.ts SNAP_GAP)
 const HOMELESS_STEP = 34; // px between panels waiting for a home (a header's height)
 
 const members = new Map<HTMLElement, FlowMember>();
+/* The height the flow last gave each panel (shortened, if it was squeezed). */
+const given = new Map<HTMLElement, number>();
 let env: FlowEnv | null = null;
 let frame = 0;
 
@@ -59,6 +61,7 @@ export function registerFlow(m: FlowMember): () => void {
    flowChanged();
    return () => {
       members.delete(m.el);
+      given.delete(m.el);
       m.fit?.cap(null);
       flowChanged();
    };
@@ -101,12 +104,15 @@ export function flowPass(): void {
       /* One waiting in the middle (hovered: held) isn't in any column's way; it only waits. */
       if (v.classList.contains("movable-homeless")) continue;
       const r = v.getBoundingClientRect();
-      const fit = members.get(v)?.fit;
+      const m = members.get(v);
+      /* A list card counts at the height it rests at: the one the flow gave it while it's the
+         flow's (a hovered, squeezed one stays squeezed), else its own. */
+      const rest = m?.fit && (m.placed() ? m.fit.resting() : (given.get(v) ?? m.fit.resting()));
       fixed.push({
          left: r.left,
          top: r.top,
          right: r.right,
-         bottom: fit ? r.top + fit.resting() : r.bottom
+         bottom: rest ? r.top + rest : r.bottom
       });
    }
    const taken: Box[] = []; // placed this pass
@@ -142,6 +148,7 @@ export function flowPass(): void {
    const place = (m: FlowMember, x: number, y: number, h: number, cap: number | null): void => {
       m.moveTo(x, y, false);
       m.fit?.cap(cap);
+      given.set(m.el, h);
       taken.push({ left: x, top: y, right: x + width(m), bottom: y + h });
    };
    /* A column's spot for this panel, if it is on screen and doesn't reach past the screen's edge. */
@@ -202,5 +209,6 @@ export function flowPass(): void {
       while (held.has(Math.round(top + slot * HOMELESS_STEP))) slot++;
       m.moveTo(x, top + slot++ * HOMELESS_STEP, true);
       m.fit?.cap(m.fit.min()); // compact while it waits (hovering it shows the rest)
+      if (m.fit) given.set(m.el, m.fit.min());
    });
 }
