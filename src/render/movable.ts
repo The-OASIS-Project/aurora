@@ -1096,7 +1096,9 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
               : free(lo, V);
       const cur: StoredPos = stored ?? {
          x: fromCss(r.left, r.right, W),
-         y: fromCss(r.top, r.bottom, H)
+         /* A spot the flow gave it is kept by its top: one squeezed against the screen's foot would
+            otherwise read as a bottom dock and grow upward once its full height is back. */
+         y: flowing() ? free(r.top, H) : fromCss(r.top, r.bottom, H)
       };
       const axis = (
          anc: Anchor,

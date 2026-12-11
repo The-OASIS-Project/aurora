@@ -167,22 +167,15 @@ export function flowPass(): void {
       }
       return false;
    };
-   /* 2. The first column with a gap that holds it at its smallest: the tallest such gap there,
-      its list capped to fit. */
+   /* 2. The first gap, in reading order, that holds it at its smallest: its list capped to fit. */
    const squeezed = (m: FlowMember): boolean => {
       const min = m.fit?.min() ?? m.el.offsetHeight;
       for (const column of columns) {
          const c = inColumn(m, column);
-         if (!c) continue;
-         let best: { y: number; room: number } | null = null;
-         for (const y of starts(c.bs)) {
-            if (!clearAt(c.bs, y, min)) continue;
-            const room = roomAt(c.bs, y);
-            if (!best || room > best.room) best = { y, room };
-         }
-         if (best) {
-            const h = Math.min(height(m), best.room);
-            place(m, c.x, best.y, h, h);
+         const y = c && starts(c.bs).find((t) => clearAt(c.bs, t, min));
+         if (c && y !== undefined && y !== null) {
+            const h = Math.min(height(m), roomAt(c.bs, y));
+            place(m, c.x, y, h, h);
             return true;
          }
       }

@@ -160,6 +160,19 @@ describe("laying out the panels the user hasn't placed", () => {
       expect([a, b, c, d, w2].map((p) => p.spot())).toEqual(before);
    });
 
+   it("squeezes into the first gap that holds it, in reading order, not the tallest", () => {
+      /* Every column but the left edge is full; the left edge has a 150 px gap above the user's
+         panel and a taller one below it. */
+      boxed(RIGHT, 120, 300, 572);
+      boxed(INNER_LEFT, 120, 300, 572);
+      boxed(INNER_RIGHT, 120, 300, 572);
+      boxed(LEFT, 120 + 150 + 12, 300, 100); // the user's, leaving 120..270 free above it
+      const p = panel(10, 400, { min: 120 });
+      flowPass();
+      expect(p.spot()).toEqual({ left: LEFT, top: 120, homeless: false });
+      expect(p.cap()).toBe(150);
+   });
+
    it("gives a panel its full height back once the user has placed it", () => {
       const placed = panel(10, 200, { min: 100, placed: true });
       panel(20, 90); // something to lay out, so the pass runs
