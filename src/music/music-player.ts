@@ -547,6 +547,9 @@ export function mountMusicPlayer(
       setState,
       setPosition,
       setError,
+      /* The stream closed with the link: the system's media controls let go (media-keys.ts) until
+         the reconnect's music_state, which setState passes on. */
+      linkDown: () => keys.sync(null),
       setQueue: (q) => lib.setQueue(q),
       setSearchResults: (query, tracks) => lib.setSearchResults(query, tracks),
       setLibrary: (page) => lib.setLibrary(page),

@@ -325,6 +325,15 @@ describe("after a reconnect", () => {
       t.ing.musicFeed.prevMusicIndex = null; // what the main socket's close does
    };
 
+   it("tells the player the link dropped, so the system's media controls let go", () => {
+      const t = setup();
+      t.state(1);
+      let told = 0;
+      t.ing.sinks.music.linkDown = () => told++;
+      t.ing.musicFeed.linkDown();
+      expect(told).toBe(1);
+   });
+
    it("drops the old buffered audio when DAWN comes back stopped", () => {
       const t = setup();
       t.state(1);

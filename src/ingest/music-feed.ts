@@ -124,6 +124,7 @@ export class MusicFeed {
       this.musicHold.drop(); // the reconnect's music_state says where playback is
       this.pendingMusicSeek = null;
       this.musicWatch.setPlaying(false); // the reconnect's music_state says again
+      this.sinks.music.linkDown?.(); // the system's media controls let go until then
    }
 
    /* A deliberate disconnect: nothing is left to show a held state on. */
