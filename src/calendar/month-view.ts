@@ -259,6 +259,7 @@ export class MonthView {
                        tz,
                        colour: this.hooks.colourOf(item.calendarId),
                        key: `${g.day.key}:${item.id}`,
+                       day: g.day,
                        onOpen: (ev, row) => this.hooks.openEvent(ev, row)
                     })
             );

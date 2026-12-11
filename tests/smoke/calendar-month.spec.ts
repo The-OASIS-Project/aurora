@@ -39,7 +39,7 @@ test("the Month tab: today's marks, a day's agenda, an event's details, the next
    await page.locator("#calendar-tab-month").click();
    await expect.poll(asked).toBe(before + 1); // the month's window, read as the tab opens
    await expect(panel.locator(".cal-day")).toHaveCount(42);
-   const today = panel.locator(".cal-day.today");
+   const today = panel.locator(".cal-day.today:not(.out)"); // near a month's end, also the next's
    await expect(today.locator(".cal-marks i")).toHaveCount(2);
    await expect(panel.locator(".cal-day-head").first()).toHaveText("Today");
 
@@ -60,8 +60,8 @@ test("the Month tab: today's marks, a day's agenda, an event's details, the next
    await panel.getByRole("button", { name: "Next month" }).click();
    await expect(name).not.toHaveText(thisMonth!);
    await expect.poll(asked).toBe(before + 2);
-   await expect(panel.locator(".cal-day.today")).toHaveCount(0);
+   await expect(today).toHaveCount(0);
    await name.click();
    await expect(name).toHaveText(thisMonth!);
-   await expect(panel.locator(".cal-day.today")).toHaveCount(1);
+   await expect(today).toHaveCount(1);
 });

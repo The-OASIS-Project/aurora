@@ -36,14 +36,19 @@ const span = (cls: string, text: string): HTMLSpanElement => {
    return s;
 };
 
+/* The event each row draws, as of its last redraw (its details follow it). */
+export const rowEvent = new WeakMap<HTMLElement, CalendarEvent>();
+
 /* A calendar event. `key` identifies the row across redraws (a day's key with the event's id: a
-   multi-day event is listed under each of its days). */
+   multi-day event is listed under each of its days). Listed under a day after the one it starts
+   on (`day`), a timed event shows when it ends there, or "All day" if it runs through it. */
 export function eventRow(
    ev: CalendarEvent,
    o: {
       tz: string;
       colour?: string;
       key: string;
+      day?: { start: number; end: number };
       onOpen: (ev: CalendarEvent, row: HTMLElement) => void;
    }
 ): HTMLButtonElement {
@@ -54,7 +59,7 @@ export function eventRow(
    if (colour) dot.style.setProperty("--dot", colour);
    row.append(
       dot,
-      span("calendar-when", ev.allDay ? "All day" : fmtTime(ev.start, o.tz)),
+      span("calendar-when", when(ev, o.tz, o.day)),
       span("calendar-summary", ev.summary || "(untitled)")
    );
    if (ev.location) {
@@ -73,8 +78,15 @@ export function eventRow(
       row.appendChild(loc);
    }
    row.setAttribute("aria-haspopup", "dialog");
+   rowEvent.set(row, ev);
    row.addEventListener("click", () => o.onOpen(ev, row));
    return row;
+}
+
+function when(ev: CalendarEvent, tz: string, day?: { start: number; end: number }): string {
+   if (ev.allDay) return "All day";
+   if (!day || ev.start >= day.start) return fmtTime(ev.start, tz);
+   return ev.end < day.end ? `→ ${fmtTime(ev.end, tz)}` : "All day"; // carried over from the day before
 }
 
 /* One of DAWN's own items: its mark where a calendar event has its dot. */

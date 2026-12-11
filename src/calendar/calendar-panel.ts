@@ -21,7 +21,7 @@ import type {
 } from "../ingest/ingest.ts";
 import { groupSchedule, todayItems } from "./schedule-model.ts";
 import { keepFocus, ScheduleView, type ScheduleControls } from "./schedule-view.ts";
-import { dawnRow, eventRow } from "./calendar-rows.ts";
+import { dawnRow, eventRow, rowEvent } from "./calendar-rows.ts";
 import { eventDetails } from "./event-details.ts";
 import { MonthView } from "./month-view.ts";
 import { weekStart } from "./month-model.ts";
@@ -159,7 +159,11 @@ export function mountCalendarPanel(
    const view = new ScheduleView(controls, () => render());
 
    /* An event's details, beside the panel; it follows its row across redraws, and goes with it. */
-   let details: { key: string; pop: Popover } | null = null;
+   let details: { key: string; pop: Popover; body: HTMLElement } | null = null;
+   const fillDetails = (body: HTMLElement, ev: CalendarEvent): void => {
+      const cal = calendars.get(ev.calendarId);
+      body.replaceChildren(...eventDetails(ev, cal && { name: cal.name, colour: cal.color }, tz));
+   };
    const openDetails = (ev: CalendarEvent, row: HTMLElement): void => {
       const key = row.dataset.key ?? "";
       const again = details?.key === key;
@@ -167,8 +171,7 @@ export function mountCalendarPanel(
       if (again) return;
       const body = document.createElement("div");
       body.className = "sched-pop-body";
-      const cal = calendars.get(ev.calendarId);
-      body.append(...eventDetails(ev, cal && { name: cal.name, colour: cal.color }, tz));
+      fillDetails(body, ev);
       const pop = openPopover({
          anchor: row,
          place: "beside",
@@ -181,13 +184,16 @@ export function mountCalendarPanel(
                list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
          }
       });
-      details = { key, pop };
+      details = { key, pop, body };
    };
    const followDetails = (): void => {
       if (!details) return;
       const row = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(details.key)}"]`);
-      if (row) details.pop.follow(row);
-      else details.pop.close();
+      if (!row) return details.pop.close();
+      /* The latest of it: a sync may have moved it or changed where it is. */
+      const ev = rowEvent.get(row);
+      if (ev) fillDetails(details.body, ev);
+      details.pop.follow(row);
    };
 
    const month = new MonthView(
