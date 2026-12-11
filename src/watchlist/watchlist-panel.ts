@@ -138,7 +138,8 @@ export function mountWatchlistPanel(
    const disposeMovable = makeMovable(el, {
       storageKey: POS_KEY,
       handle: ".watchlist-head",
-      ignore: ".watchlist-refresh, .watchlist-ext"
+      ignore: ".watchlist-refresh, .watchlist-ext",
+      flow: { order: 90, fit: card.fit }
    });
    /* Opt-in like the portfolio panel (finance-adjacent; no surprise on a shared screen). */
    const vis = makeVisibility(el, {

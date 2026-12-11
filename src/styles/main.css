@@ -1139,6 +1139,11 @@ body.engaged #docks {
 .movable-locked.rs-enabled > .rs-grip {
    display: none;
 }
+/* A panel the flow found no room for (src/render/flow.ts): it waits in the middle, in the "needs
+   you" colour, until the user drags it somewhere. */
+.movable-lockable.movable-homeless {
+   box-shadow: inset 0 0 0 1px var(--alert);
+}
 .movable-locked .lcard-grip {
    cursor: default;
    pointer-events: none;

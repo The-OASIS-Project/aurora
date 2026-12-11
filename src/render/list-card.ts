@@ -21,6 +21,7 @@
  */
 
 import { beginResizeSnap, type ResizeSnap } from "./movable.ts";
+import type { FlowFit } from "./flow.ts";
 
 const GRIP_RESERVE = 22; // px kept clear below the list (grip + a little breathing room)
 const DEFAULT_CAP_VH = 40; // resting cap when not resized; MUST match the CSS --list-cap fallback
@@ -30,6 +31,8 @@ const MIN_PX = 72; // resize floor
 export interface ListCard {
    /* Recompute the overflow cue after the list's content changes. */
    refresh(): void;
+   /* Its heights for the flow (flow.ts), and the room the flow gives it. */
+   fit: FlowFit;
    destroy(): void;
 }
 
@@ -49,6 +52,8 @@ export function makeListCard(host: HTMLElement, list: HTMLElement, opts: ListCar
 
    /* User-set resting height (grip), or null for default content sizing. */
    let restingH: number | null = null;
+   /* The list's share of a crowded column (flow.ts), or null. Never squeezes a grip-set height. */
+   let flowCap: number | null = null;
 
    /* The ceiling in px: how tall the list may get before its bottom would pass the
       viewport bottom. Measured from the list's own top (the header sits above it), so it
@@ -81,7 +86,7 @@ export function makeListCard(host: HTMLElement, list: HTMLElement, opts: ListCar
          host.classList.add("lcard-resized");
       } else {
          list.style.removeProperty("--list-h");
-         const def = window.innerHeight * (DEFAULT_CAP_VH / 100);
+         const def = Math.min(window.innerHeight * (DEFAULT_CAP_VH / 100), flowCap ?? Infinity);
          list.style.setProperty("--list-cap", `${Math.round(Math.min(def, ceil))}px`);
          host.classList.remove("lcard-resized");
       }
@@ -181,7 +186,22 @@ export function makeListCard(host: HTMLElement, list: HTMLElement, opts: ListCar
    if (Number.isFinite(saved) && saved > 0) restingH = saved;
    applySizing();
 
+   /* The card around the list (header, padding, grip): the same hovered or not. */
+   const chrome = (): number => host.offsetHeight - list.offsetHeight;
+   const fit: FlowFit = {
+      resting: () =>
+         chrome() +
+         (restingH ?? Math.min(list.scrollHeight, window.innerHeight * (DEFAULT_CAP_VH / 100))),
+      min: () =>
+         restingH != null ? fit.resting() : chrome() + Math.min(list.scrollHeight, MIN_PX),
+      cap: (cardPx) => {
+         flowCap = cardPx == null ? null : Math.max(MIN_PX, cardPx - chrome());
+         applySizing(); // also after a move: the ceiling follows the card's new top
+      }
+   };
+
    return {
+      fit,
       /* Full re-size, not just the overflow cue: the panel calls this from render(),
          which runs AFTER makeMovable has positioned the card, so this is where the
          ceiling first sees the card's real on-screen top. */

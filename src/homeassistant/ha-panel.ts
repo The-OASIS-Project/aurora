@@ -164,7 +164,8 @@ export function mountHAPanel(root: HTMLElement, opts: HAPanelOpts): HAPanelContr
    const disposeMovable = makeMovable(el, {
       storageKey: "dawn.hero.haPos",
       handle: ".ha-head",
-      ignore: ".ha-refresh"
+      ignore: ".ha-refresh",
+      flow: { order: 30, fit: card.fit }
    });
 
    const vis = makeVisibility(el, { storageKey: VISIBLE_KEY, offClass: "ha-off" });

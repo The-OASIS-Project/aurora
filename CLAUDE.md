@@ -153,7 +153,8 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
 - **Views are user-arrangeable, not glued to a corner.** The standalone interactive views
   (music player, calendar, HA board) and the notification cards (`src/notify/`) are
   grab-to-move with a persisted position via `makeMovable` (`src/render/movable.ts`), all
-  sharing one snap set with a central dead zone around the reactor. Every movable view gets a
+  sharing one snap set with a central dead zone around the reactor. Until the user places a panel,
+  it finds a free spot on its own (`src/render/flow.ts`; a new panel opts in with `flow`). Every movable view gets a
   position padlock in its top-left corner (`src/render/panel-lock.ts`; locked = no drag, no
   resize; the Panels menu's "Lock all panels" locks them all); notification cards opt out. **The clock and the
   telemetry readout are now movable + toggleable too** (grab-to-move + a Panels-menu

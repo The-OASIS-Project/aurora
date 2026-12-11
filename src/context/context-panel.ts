@@ -131,7 +131,8 @@ export function mountContextPanel(
    const disposeMovable = makeMovable(el, {
       storageKey: POS_KEY,
       handle: ".context-head",
-      ignore: ".context-help-btn"
+      ignore: ".context-help-btn",
+      flow: { order: 40, fit: card.fit }
    });
 
    const vis = makeVisibility(el, { storageKey: VISIBLE_KEY, offClass: "context-off" });

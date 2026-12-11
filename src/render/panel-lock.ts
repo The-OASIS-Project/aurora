@@ -65,7 +65,9 @@ export interface PanelLock {
 export function mountPanelLock(
    el: HTMLElement,
    storageKey: string,
-   slot?: (btn: HTMLButtonElement) => void
+   slot?: (btn: HTMLButtonElement) => void,
+   /* Called each time it becomes locked (here, from "Lock all", or from another tab). */
+   onLock?: () => void
 ): PanelLock {
    const ownKey = `${storageKey}.locked`;
    let own = read(ownKey);
@@ -87,8 +89,11 @@ export function mountPanelLock(
    svg.append(body, shackle);
    btn.appendChild(svg);
 
+   let was = locked();
    const sync = (): void => {
       const on = locked();
+      if (on && !was) onLock?.();
+      was = on;
       el.classList.toggle("movable-locked", on);
       shackle.setAttribute("d", on ? SHACKLE_CLOSED : SHACKLE_OPEN);
       btn.setAttribute("aria-pressed", on ? "true" : "false");

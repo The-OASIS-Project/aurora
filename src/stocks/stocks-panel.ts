@@ -201,7 +201,8 @@ export function mountStocksPanel(
    const disposeMovable = makeMovable(el, {
       storageKey: POS_KEY,
       handle: ".stocks-head",
-      ignore: ".stocks-refresh, .stocks-eye, .stocks-ext"
+      ignore: ".stocks-refresh, .stocks-eye, .stocks-ext",
+      flow: { order: 80, fit: card.fit }
    });
    /* Opt-in: financial data should not auto-appear (a garage TV, a screen-share). The user
       turns it on from the Panels menu; the choice then persists like any other panel. */

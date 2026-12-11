@@ -4,9 +4,19 @@
 
 import { SCENARIOS } from "../fake-dawn/scenarios.ts";
 import { expect, expectSignedInShell, test } from "./fixture.ts";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
+
+/* Point at a row and press one of its buttons. A row's buttons show while it's pointed at; a new
+   list redraws the rows, and the browser only notices the pointer over the new row when it moves,
+   so this points again until the press lands. */
+async function press(row: Locator, name: string): Promise<void> {
+   await expect(async () => {
+      await row.hover();
+      await row.getByRole("button", { name, exact: true }).click({ timeout: 1000 });
+   }).toPass();
+}
 
 /* The left column's other panels share the calendar's default spot, and the no-WebGL notice
    overlaps it: out of the way, so the clicks land on the calendar panel. */
@@ -72,16 +82,14 @@ test("the clock's line and the Schedule tab: act on what needs you, cancel, skip
 
    /* A repeating one: skip tomorrow's, and the next one is there instead. */
    const wake = page.locator(".sched-row", { hasText: "Wake up" });
-   await wake.hover();
-   await wake.getByRole("button", { name: "Cancel", exact: true }).click();
+   await press(wake, "Cancel");
    await page.getByRole("menuitem", { name: "Skip tomorrow's only" }).click(); // in a pop-over
    await expect(page.locator(".sched-row", { hasText: "Wake up" })).toHaveCount(1);
    await expect(page.locator(".sched-group", { hasText: "Later" })).toBeVisible();
 
    /* A briefing's details: what it runs, and its instructions, saved. */
    const brief = page.locator(".sched-row", { hasText: "Morning briefing" });
-   await brief.hover();
-   await brief.getByRole("button", { name: "Details" }).click();
+   await press(brief, "Details");
    const pop = page.getByRole("dialog", { name: "Morning briefing: details" });
    await expect(pop.locator(".sched-step")).toHaveCount(3);
    await expect(pop.locator(".sched-step").first()).toContainText("Atlanta");
