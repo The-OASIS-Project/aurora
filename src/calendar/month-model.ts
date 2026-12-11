@@ -147,7 +147,8 @@ export function dayLabel(day: GridDay, now: number, tz: string): string {
       weekday: "short",
       month: "short",
       day: "numeric",
-      timeZone: "UTC" // the date is already the user's; UTC only reads it back as it is
+      timeZone: "UTC", // the date is already the user's; UTC only reads it back as it is
+      calendar: "gregory" // the grid's calendar, whatever the locale's own
    });
 }
 

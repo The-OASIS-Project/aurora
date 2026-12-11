@@ -127,7 +127,8 @@ export class MonthView {
       const title = new Date(Date.UTC(this.y, this.m - 1, 1)).toLocaleDateString([], {
          month: "long",
          year: "numeric",
-         timeZone: "UTC"
+         timeZone: "UTC",
+         calendar: "gregory" // the grid's calendar, whatever the locale's own
       });
       const name = button("cal-mname", title, "m:name");
       name.setAttribute("aria-label", `${title}, back to today`);
@@ -190,7 +191,8 @@ export class MonthView {
             weekday: "long",
             month: "long",
             day: "numeric",
-            timeZone: "UTC"
+            timeZone: "UTC",
+            calendar: "gregory"
          });
          const cal = items.filter((x) => !isDawn(x)).length;
          b.setAttribute(
@@ -239,6 +241,8 @@ export class MonthView {
          back.addEventListener("click", () => {
             this.picked = null;
             this.hooks.redraw();
+            /* The button is gone: the keyboard goes back to the grid's day. */
+            document.querySelector<HTMLElement>(`.cal-day[data-key="${this.focusKey}"]`)?.focus();
          });
          head.appendChild(back);
          box.appendChild(head);

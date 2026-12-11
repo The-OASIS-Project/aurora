@@ -15,7 +15,8 @@ function longDate(key: string): string {
       weekday: "long",
       month: "long",
       day: "numeric",
-      timeZone: "UTC" // the date is already the user's; UTC only reads it back as it is
+      timeZone: "UTC", // the date is already the user's; UTC only reads it back as it is
+      calendar: "gregory" // the grid's calendar, whatever the locale's own
    });
 }
 
