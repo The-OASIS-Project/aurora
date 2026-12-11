@@ -69,7 +69,11 @@ export function makeListCard(host: HTMLElement, list: HTMLElement, opts: ListCar
    const configuredCapPx = (): number => restingH ?? window.innerHeight * (DEFAULT_CAP_VH / 100);
 
    const updateOverflow = (): void => {
-      const cap = Math.min(configuredCapPx(), ceilingPx());
+      const cap = Math.min(
+         configuredCapPx(),
+         restingH == null ? (flowCap ?? Infinity) : Infinity, // squeezed by the flow: more below
+         ceilingPx()
+      );
       list.classList.toggle("overflowing", list.scrollHeight > cap + 1);
    };
 
@@ -157,6 +161,7 @@ export function makeListCard(host: HTMLElement, list: HTMLElement, opts: ListCar
       window.removeEventListener("pointerup", onGripUp);
       window.removeEventListener("pointercancel", onGripUp);
       if (restingH != null) localStorage.setItem(opts.storageKey, String(Math.round(restingH)));
+      onResized?.();
    };
    const onGripDown = (e: PointerEvent): void => {
       if (e.button !== 0) return;
@@ -188,16 +193,23 @@ export function makeListCard(host: HTMLElement, list: HTMLElement, opts: ListCar
 
    /* The card around the list (header, padding, grip): the same hovered or not. */
    const chrome = (): number => host.offsetHeight - list.offsetHeight;
+   /* The list's content height, as it is at rest: hovered, a card can lay its rows out taller (the
+      calendar wraps long locations), which mustn't count. Read again once the pointer leaves. */
+   let restContent: number | null = null;
+   const content = (): number => {
+      if (restContent === null || !host.matches(":hover")) restContent = list.scrollHeight;
+      return restContent;
+   };
+   let onResized: (() => void) | null = null;
    const fit: FlowFit = {
       resting: () =>
-         chrome() +
-         (restingH ?? Math.min(list.scrollHeight, window.innerHeight * (DEFAULT_CAP_VH / 100))),
-      min: () =>
-         restingH != null ? fit.resting() : chrome() + Math.min(list.scrollHeight, MIN_PX),
+         chrome() + (restingH ?? Math.min(content(), window.innerHeight * (DEFAULT_CAP_VH / 100))),
+      min: () => (restingH != null ? fit.resting() : chrome() + Math.min(content(), MIN_PX)),
       cap: (cardPx) => {
          flowCap = cardPx == null ? null : Math.max(MIN_PX, cardPx - chrome());
          applySizing(); // also after a move: the ceiling follows the card's new top
-      }
+      },
+      onResized: (cb) => void (onResized = cb)
    };
 
    return {

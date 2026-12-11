@@ -18,6 +18,8 @@ export interface FlowFit {
    min(): number;
    /* Cap the card at this height (its list gives up the room), or lift the cap. */
    cap(cardPx: number | null): void;
+   /* Tell `cb` when the user resizes it (its own grip): the user has made it theirs. */
+   onResized?(cb: () => void): void;
 }
 
 export interface FlowMember {

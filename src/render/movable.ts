@@ -970,7 +970,7 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       that only size-sensitive hi/center anchors re-dock ("dockOnly"), leaving lo/free put.
       A transition back to 0x0 (the view hidden) re-arms the "all" recompute for next show. */
    const onSelfResize = (): void => {
-      if (opts.raise !== false) flowChanged(); // shown, hidden or resized: the flow looks again
+      if (!el.classList.contains("notice-card")) flowChanged(); // shown, hidden or resized: the flow looks again
       if (dragging) return;
       if (flowing()) {
          if (el.offsetWidth === 0 && el.offsetHeight === 0) flowShown = false;
@@ -1027,6 +1027,10 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       opts.lockable === false
          ? null
          : mountPanelLock(el, opts.storageKey, opts.lockSlot, keepFlowSpot);
+   /* Resized by its own grip: the user has made it theirs, where it is now. */
+   opts.flow?.fit?.onResized?.(() => {
+      if (flowing() && el.getClientRects().length > 0) commitResize({});
+   });
    const unflow = opts.flow
       ? registerFlow({
            el,
