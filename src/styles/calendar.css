@@ -47,7 +47,7 @@
    justify-content: space-between;
    gap: 0.6rem;
 }
-/* Today / Schedule tabs, in the header. The selected tab carries the accent underline; the
+/* Today / Month / Schedule tabs, in the header. The selected tab carries the accent underline; the
    Schedule tab's count is the one warm mark, for what needs the user. */
 .calendar-tabs {
    display: flex;
@@ -166,11 +166,6 @@ body:has(#hud-clock:not(.hud-clock-off)) .calendar-date {
 .calendar-loc-seg {
    white-space: nowrap;
 }
-/* A cancelled occurrence: struck through and dimmed, still listed for context. */
-.calendar-event.cancelled .calendar-summary {
-   text-decoration: line-through;
-   color: var(--text-faint);
-}
 .calendar-more {
    font-family: var(--font-mono);
    font-size: var(--fs-label);
@@ -178,9 +173,9 @@ body:has(#hud-clock:not(.hud-clock-off)) .calendar-date {
    color: var(--text-faint);
 }
 
-/* DAWN's own items on the Today timeline: its mark where a calendar event has its dot; a click
-   opens the Schedule tab. */
-.calendar-dawn {
+/* Every row is a button: an event opens its details, one of DAWN's own items (its mark where a
+   calendar event has its dot) the Schedule tab. */
+.calendar-press {
    width: 100%;
    padding: 0;
    font: inherit;
@@ -190,11 +185,11 @@ body:has(#hud-clock:not(.hud-clock-off)) .calendar-date {
    border: none;
    cursor: pointer;
 }
-.calendar-dawn:hover .calendar-summary,
-.calendar-dawn:focus-visible .calendar-summary {
+.calendar-press:hover .calendar-summary,
+.calendar-press:focus-visible .calendar-summary {
    color: var(--accent-glow);
 }
-.calendar-dawn:focus-visible {
+.calendar-press:focus-visible {
    outline: 1px solid var(--accent);
    outline-offset: 2px;
 }
@@ -468,6 +463,156 @@ body:has(#hud-clock:not(.hud-clock-off)) .calendar-date {
 }
 .sched-empty-hint,
 .sched-stale {
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text-dim);
+}
+
+/* The Month tab (src/calendar/month-view.ts): the month's name between its arrows, the grid of
+   days in faint boxes (each with its marks: calendar colours, DAWN's own mark, then +N), and the
+   agenda below. */
+.cal-mhead {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+}
+.cal-mnav,
+.cal-mname,
+.cal-rest {
+   font: inherit;
+   background: none;
+   border: none;
+   cursor: pointer;
+}
+.cal-mnav {
+   width: 2rem;
+   height: 2rem;
+   font-size: 1.2rem;
+   color: var(--text-dim);
+}
+.cal-mname {
+   font-size: var(--fs-data);
+   color: var(--text);
+}
+.cal-mnav:hover,
+.cal-mname:hover {
+   color: var(--accent-glow);
+}
+.cal-wk,
+.cal-grid {
+   display: grid;
+   grid-template-columns: repeat(7, minmax(0, 1fr));
+   gap: 2px;
+}
+.cal-wk {
+   padding-bottom: 0.2rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+   text-align: center;
+}
+.cal-day {
+   height: 2.5rem;
+   padding: 0.25rem 0 0;
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   gap: 0.25rem;
+   font: inherit;
+   background: none;
+   border: 1px solid color-mix(in srgb, var(--accent) 10%, transparent);
+   cursor: pointer;
+}
+.cal-day.out {
+   border-color: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+.cal-day:hover {
+   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.cal-day.picked {
+   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+   background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.cal-n {
+   padding: 0 0.3em;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text);
+}
+.cal-day.past .cal-n {
+   color: var(--text-dim);
+}
+.cal-day.out .cal-n {
+   color: var(--text-faint);
+}
+.cal-day.today .cal-n {
+   color: var(--ground);
+   background: var(--accent);
+}
+.cal-marks {
+   display: flex;
+   align-items: center;
+   gap: 3px;
+   height: 9px;
+}
+.cal-marks i {
+   width: 5px;
+   height: 5px;
+   border-radius: 50%;
+   background: var(--dot, var(--accent));
+}
+.cal-marks b {
+   font-family: var(--font-mono);
+   font-size: 9px;
+   font-weight: 400;
+   color: var(--text-dim);
+}
+.cal-dawn {
+   width: 9px;
+   height: 9px;
+   color: var(--accent);
+}
+.cal-day.past .cal-marks {
+   opacity: 0.45;
+}
+.cal-agenda {
+   margin-top: 0.5rem;
+   padding-top: 0.2rem;
+   display: flex;
+   flex-direction: column;
+   gap: 0.45rem;
+   border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.cal-day-head {
+   display: flex;
+   align-items: baseline;
+   margin-top: 0.4rem;
+   font-size: var(--fs-label);
+   letter-spacing: 0.04em;
+   color: var(--text-dim);
+}
+.cal-rest {
+   margin-left: auto;
+   font-size: var(--fs-label);
+   color: var(--accent);
+}
+.cal-mnav:focus-visible,
+.cal-mname:focus-visible,
+.cal-day:focus-visible,
+.cal-rest:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}
+
+/* An event's details, in the pop-over beside the panel. */
+.cal-pop-cal {
+   display: flex;
+   align-items: center;
+   gap: 0.5rem;
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+}
+.cal-pop-val {
    font-size: var(--fs-label);
    line-height: 1.5;
    color: var(--text-dim);

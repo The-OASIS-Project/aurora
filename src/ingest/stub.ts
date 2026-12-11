@@ -94,6 +94,7 @@ export class StubIngest implements Ingest {
    dismiss(_id: string): void {}
    noticeAction(_id: string, _action: string, _value?: string): void {}
    deleteMemory(_itemId: string): void {}
+   calendarRange(_range: { start: number; end: number } | null): void {}
    scheduleCancel(_eventId: number, _occurrence: boolean): boolean {
       return false;
    }

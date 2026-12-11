@@ -89,21 +89,33 @@ export function isoDate(epochSec: number, tz?: string | null): string {
    return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/* One wall-clock formatter per zone: building one is costly, and a month's grid needs hundreds of
+   readings. */
+const wallFormats = new Map<string, Intl.DateTimeFormat>();
+function wallFormat(zone: string | undefined): Intl.DateTimeFormat {
+   let f = wallFormats.get(zone ?? "");
+   if (!f) {
+      f = new Intl.DateTimeFormat("en-US", {
+         timeZone: zone,
+         hourCycle: "h23",
+         year: "numeric",
+         month: "numeric",
+         day: "numeric",
+         hour: "numeric",
+         minute: "numeric",
+         second: "numeric"
+      });
+      wallFormats.set(zone ?? "", f);
+   }
+   return f;
+}
+
 /* The zone's wall clock at an instant (epoch ms): calendar date + time of day. */
 function wallParts(
    ms: number,
    zone: string | undefined
 ): { y: number; mo: number; d: number; h: number; mi: number; s: number } {
-   const parts = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric"
-   }).formatToParts(new Date(ms));
+   const parts = wallFormat(zone).formatToParts(new Date(ms));
    const val = (t: string): number => Number(parts.find((p) => p.type === t)?.value ?? "0");
    return {
       y: val("year"),
