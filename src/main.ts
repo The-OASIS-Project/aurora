@@ -333,16 +333,21 @@ const musicPlayer = mountMusicPlayer(stage, {
    library: (type, params) => ingest.musicLibrary(type, params)
 });
 
-/* The calendar panel: a standalone movable view (like the music player) with two tabs. Today is
-   the day's calendar events and DAWN's own items in one timeline (read-only); Schedule is DAWN's
+/* The calendar panel: a standalone movable view (like the music player) with three tabs. Today is
+   the day's calendar events and DAWN's own items in one timeline, Month the month ahead (both
+   read-only, the Month tab's window read while it shows); Schedule is DAWN's
    whole schedule, with the writes DAWN allows on each event, each from a button. The clock's line
    under the time reads the same schedule and opens the Schedule tab. */
-const calendarPanel = mountCalendarPanel(stage, {
-   cancel: (id, occurrence) => ingest.scheduleCancel(id, occurrence),
-   clearMissed: (id) => ingest.scheduleClearMissed(id),
-   respond: (id, action, minutes) => ingest.scheduleRespond(id, action, minutes),
-   setInstructions: (id, text) => ingest.scheduleSetInstructions(id, text)
-});
+const calendarPanel = mountCalendarPanel(
+   stage,
+   {
+      cancel: (id, occurrence) => ingest.scheduleCancel(id, occurrence),
+      clearMissed: (id) => ingest.scheduleClearMissed(id),
+      respond: (id, action, minutes) => ingest.scheduleRespond(id, action, minutes),
+      setInstructions: (id, text) => ingest.scheduleSetInstructions(id, text)
+   },
+   (range) => ingest.calendarRange(range)
+);
 hud.setSchedule({
    events: () => calendarPanel.scheduleEvents(),
    open: () => calendarPanel.showSchedule()
