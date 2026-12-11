@@ -332,6 +332,8 @@ export interface MusicSink {
    /* A short message in place of the artist line; "info" for one that isn't a failure (a declined
       previous), shown plainly rather than as an error. */
    setError(message: string, tone?: "error" | "info"): void;
+   /* The link to DAWN dropped: no music plays here until its next music_state says so. */
+   linkDown?(): void;
    /* The queue and library section (answers to musicQueueList / musicSearch / musicLibrary). */
    setQueue?(queue: MusicQueue): void;
    setSearchResults?(query: string, tracks: MusicTrack[]): void;
