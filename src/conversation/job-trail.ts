@@ -186,26 +186,26 @@ function report(p: Record<string, unknown>): HTMLElement {
 
 /* The element for one event, or null when it has nothing to show. */
 export function trailElement(ev: JobEvent): HTMLElement | null {
-   if (ev.payload === null) {
-      /* The step was kept, its body aged out. Only the kinds drawn at all say so. */
-      return ev.kind.startsWith("agent_") || ev.kind.startsWith("research_")
-         ? el("div", "trail-line muted", "(a step whose details have expired)")
-         : null;
-   }
+   const p = ev.payload;
    const node =
-      ev.kind === "agent_end"
-         ? report(ev.payload)
-         : ((): HTMLElement | null => {
-              const line = trailLine(ev.kind, ev.payload);
-              return line ? el("div", `trail-line ${line.tone}`, line.text) : null;
-           })();
+      p === null
+         ? /* The step was kept, its body aged out. Only the kinds drawn at all say so. */
+           ev.kind.startsWith("agent_") || ev.kind.startsWith("research_")
+            ? el("div", "trail-line muted", "(a step whose details have expired)")
+            : null
+         : ev.kind === "agent_end"
+           ? report(p)
+           : ((): HTMLElement | null => {
+                const line = trailLine(ev.kind, p);
+                return line ? el("div", `trail-line ${line.tone}`, line.text) : null;
+             })();
    if (!node) return null;
    node.classList.add("convo-trail");
    node.dataset.seq = String(ev.seq);
    /* Milestones are announced as they happen; a long run of steps isn't. */
    if (ev.live && ["agent_end", "complete", "resume", "research_stop"].includes(ev.kind))
       node.setAttribute("role", "status");
-   if (ev.live && ev.kind === "agent_request" && ev.payload.gw === "input_required")
+   if (ev.live && ev.kind === "agent_request" && p?.gw === "input_required")
       node.setAttribute("role", "status");
    return node;
 }

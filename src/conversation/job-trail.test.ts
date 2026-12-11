@@ -50,7 +50,10 @@ describe("job trail", () => {
       expect(end.querySelector("b")).toBeNull();
       expect(end.textContent).toContain("Files to check before publishing: a.ts (new)");
       expect(end.getAttribute("role")).toBe("status");
-      expect(trailElement(ev("agent_step", null))?.textContent).toContain("expired");
+      const expired = trailElement(ev("agent_step", null))!;
+      expect(expired.textContent).toContain("expired");
+      expect(expired.classList.contains("convo-trail")).toBe(true);
+      expect(expired.dataset.seq).toBe("1");
       expect(trailElement(ev("status", null))).toBeNull();
    });
 });

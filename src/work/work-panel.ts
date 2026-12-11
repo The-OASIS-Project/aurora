@@ -210,7 +210,11 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          if (job.startedAt && job.finishedAt) parts.push(duration(job.finishedAt - job.startedAt));
          if (job.finishedAt)
             parts.push(
-               new Date(job.finishedAt * 1000).toLocaleTimeString([], {
+               new Date(job.finishedAt * 1000).toLocaleString([], {
+                  /* A day other than today says which. */
+                  ...(new Date(job.finishedAt * 1000).toDateString() === new Date().toDateString()
+                     ? {}
+                     : { month: "short", day: "numeric" }),
                   hour: "numeric",
                   minute: "2-digit"
                })
