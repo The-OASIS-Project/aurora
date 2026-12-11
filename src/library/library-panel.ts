@@ -171,7 +171,8 @@ export function mountLibraryPanel(
    const disposeMovable = makeMovable(el, {
       storageKey: POS_KEY,
       handle: ".library-head",
-      ignore: ".library-refresh"
+      ignore: ".library-refresh",
+      flow: { order: 50, fit: card.fit }
    });
 
    const vis = makeVisibility(el, { storageKey: VISIBLE_KEY, offClass: "library-off" });

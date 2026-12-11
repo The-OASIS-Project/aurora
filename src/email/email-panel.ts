@@ -426,7 +426,8 @@ export function mountEmailPanel(root: HTMLElement, opts: EmailPanelOptions): Ema
       storageKey: POS_KEY,
       handle: ".mail-head",
       ignore: ".mail-head-tools, .rs-grip",
-      lockSlot: (btn) => headTools.prepend(btn) // the corner holds the collapse caret
+      lockSlot: (btn) => headTools.prepend(btn), // the corner holds the collapse caret
+      flow: { order: 70 }
    });
    resizable.setEnabled(expanded && vis.isVisible()); // re-clamp now that the dock limits are known
 

@@ -170,7 +170,8 @@ export function mountWatchesPanel(
    const disposeMovable = makeMovable(el, {
       storageKey: POS_KEY,
       handle: ".watches-head",
-      ignore: ".watches-refresh, .watches-add"
+      ignore: ".watches-refresh, .watches-add",
+      flow: { order: 20, fit: card.fit }
    });
    const vis = makeVisibility(el, { storageKey: VISIBLE_KEY, offClass: "watches-off" });
    /* Show/hide (from the Panels menu) also opts the 1 Hz readings stream in/out - it is only

@@ -21,6 +21,7 @@
  */
 
 import { mountPanelLock } from "./panel-lock.ts";
+import { configureFlow, flowChanged, registerFlow, type FlowFit } from "./flow.ts";
 import { ANCHOR_SIZE_FRAC } from "../design/tokens.ts";
 
 /* Whether an X snap stop may be used, given the card's width, where it is now, and the dead
@@ -98,9 +99,19 @@ export function keepOutFloor(left: number, width: number, self?: HTMLElement): n
 export function isKeepOut(view: HTMLElement): boolean {
    return keepOuts.has(view);
 }
+/* The keep-outs in a view's way right now (shown, active, keeping it out). */
+function keepOutRects(view: HTMLElement): DOMRect[] {
+   const out: DOMRect[] = [];
+   for (const [k, { active, keeps }] of keepOuts) {
+      if (k === view || !active() || !keeps(view) || k.getClientRects().length === 0) continue;
+      out.push(k.getBoundingClientRect());
+   }
+   return out;
+}
 /* Re-place every movable view against the keep-outs as they are now. */
 export function keepOutsChanged(): void {
    for (const reclamp of reclamps) reclamp();
+   flowChanged();
 }
 /* Registers chrome as a keep-out, active while `active()` says so. Every movable view is
    re-placed now (they restore their saved positions as they mount, which may be before this
@@ -150,6 +161,9 @@ export interface MovableOptions {
    /* Give the view a position padlock (default true; src/render/panel-lock.ts). Notification
       cards opt out: they come and go on their own. */
    lockable?: boolean;
+   /* Until the user places it, the view finds a free spot (flow.ts), at this place in the order
+      the panels fill the screen; `fit` lets its list give up room when space is short. */
+   flow?: { order: number; fit?: FlowFit };
    /* Place the padlock inline (e.g. in a header) instead of the top-left corner. */
    lockSlot?: (btn: HTMLButtonElement) => void;
    /* Released with its center over the reactor, the view floats free (no snapping): the undock
@@ -213,6 +227,17 @@ const MIN_ONSCREEN = 130; // px of a card that must stay on screen (roughly a he
 
 /* Every live movable view, so a drag can snap to the others' edges. */
 const movables = new Set<HTMLElement>();
+configureFlow({
+   views: () => movables,
+   keepOuts: keepOutRects,
+   edge: () => cssMovableEdge(),
+   columnWidth: () => {
+      const v = parseFloat(
+         getComputedStyle(document.documentElement).getPropertyValue("--movable-width")
+      );
+      return Number.isFinite(v) ? v : 300;
+   }
+});
 
 /* Click-to-front: the views that take part, back to front. Each gets an inline z-index in the
    panel band (RAISE_BASE.. RAISE_BASE + RAISE_SPAN), so the one last touched draws on top. Mount
@@ -463,6 +488,10 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
    let otherRects: DOMRect[] = []; // sibling views, captured at drag start (they don't move)
    let stored: StoredPos | null = null; // per-axis anchor intent, once the user has placed it
    let defaultLifted = false; // at its CSS default, with an inline top lifting it below a keep-out
+   /* Laid out by the flow (flow.ts) until the user places it; whether it has had a spot since it
+      was last shown (a move from there glides; a first spot doesn't). */
+   const flowing = (): boolean => opts.flow !== undefined && stored === null;
+   let flowShown = false;
 
    /* Two preview bars (one per edge the view is about to dock to). */
    const vbar = document.createElement("div");
@@ -830,7 +859,10 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       if (moved || snap.xPrev || snap.yPrev) {
          el.style.transition = `left ${GLIDE_MS}ms ease, top ${GLIDE_MS}ms ease`;
          window.clearTimeout(glideTimer);
-         glideTimer = window.setTimeout(() => (el.style.transition = ""), GLIDE_MS + 20);
+         glideTimer = window.setTimeout(() => {
+            el.style.transition = "";
+            flowChanged(); // landed: the untouched panels make way for where it is now
+         }, GLIDE_MS + 20);
       }
       place(snap.left, snap.top);
 
@@ -873,10 +905,13 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
               )
       };
       localStorage.setItem(opts.storageKey, JSON.stringify(stored));
+      el.classList.remove("movable-homeless"); // given a home
+      flowChanged(); // the untouched panels make way
       opts.onSnap?.(snap.xSnapped || snap.ySnapped);
    };
 
    const onResize = (): void => {
+      if (flowing()) return flowChanged();
       /* A user-placed view re-derives from its anchors (re-docks flush, re-centers,
          re-proportions free). A view positioned by the caller with no stored anchor (e.g.
          a notice placed by placeDefault) keeps the old px re-clamp so it stays on screen. */
@@ -896,6 +931,7 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       default (left or right) stands. */
    const reclamp = (): void => {
       if (dragging || el.classList.contains("resizing")) return; // the gesture places it
+      if (flowing()) return; // the flow keeps it clear of keep-outs
       const l = parseFloat(el.style.left);
       if (Number.isFinite(l)) {
          const t = parseFloat(el.style.top);
@@ -934,7 +970,12 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       that only size-sensitive hi/center anchors re-dock ("dockOnly"), leaving lo/free put.
       A transition back to 0x0 (the view hidden) re-arms the "all" recompute for next show. */
    const onSelfResize = (): void => {
+      if (!el.classList.contains("notice-card")) flowChanged(); // shown, hidden or resized: the flow looks again
       if (dragging) return;
+      if (flowing()) {
+         if (el.offsetWidth === 0 && el.offsetHeight === 0) flowShown = false;
+         return;
+      }
       /* A view placed by its caller, not the user (a notice's default spot: inline left/top, no
          stored anchor), only needs the keep-out: a card widened by its actions mustn't grow
          under the menubar. */
@@ -971,7 +1012,59 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
    reclamps.add(reclamp);
    restore();
    movables.add(el); // visible to other movable views as a snap target
-   const lock = opts.lockable === false ? null : mountPanelLock(el, opts.storageKey, opts.lockSlot);
+   /* Locking a panel the flow placed keeps it there: its spot is stored (a spot waiting for a
+      home isn't one). */
+   const keepFlowSpot = (): void => {
+      if (
+         flowing() &&
+         el.style.left !== "" &&
+         el.getClientRects().length > 0 && // hidden: kept when it's next shown and placed
+         !el.classList.contains("movable-homeless")
+      )
+         commitResize({});
+   };
+   const lock =
+      opts.lockable === false
+         ? null
+         : mountPanelLock(el, opts.storageKey, opts.lockSlot, keepFlowSpot);
+   /* Resized by its own grip: the user has made it theirs, where it is now. */
+   opts.flow?.fit?.onResized?.(() => {
+      if (flowing() && el.getClientRects().length > 0) commitResize({});
+   });
+   const unflow = opts.flow
+      ? registerFlow({
+           el,
+           order: opts.flow.order,
+           fit: opts.flow.fit,
+           placed: () => stored !== null,
+           held: () =>
+              dragging ||
+              el.classList.contains("resizing") ||
+              el.classList.contains("lcard-resizing") ||
+              el.matches(":hover"),
+           moveTo: (left, top, homeless) => {
+              const glide =
+                 flowShown &&
+                 !lock?.locked() && // a locked one's spot is stored at once: no glide to read mid-way
+                 !document.body.classList.contains("boot-anim") &&
+                 !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              if (
+                 Math.round(left) !== parseFloat(el.style.left) ||
+                 Math.round(top) !== parseFloat(el.style.top)
+              ) {
+                 if (glide) {
+                    el.style.transition = `left ${GLIDE_MS}ms ease, top ${GLIDE_MS}ms ease`;
+                    window.clearTimeout(glideTimer);
+                    glideTimer = window.setTimeout(() => (el.style.transition = ""), GLIDE_MS + 20);
+                 }
+                 place(left, top);
+              }
+              flowShown = true;
+              el.classList.toggle("movable-homeless", homeless);
+              if (lock?.locked()) keepFlowSpot(); // locked before it had a spot: this is it
+           }
+        })
+      : null;
    const raises = opts.raise !== false;
    const onRaise = (): void => raiseMovable(el);
    if (raises) {
@@ -1003,7 +1096,9 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
               : free(lo, V);
       const cur: StoredPos = stored ?? {
          x: fromCss(r.left, r.right, W),
-         y: fromCss(r.top, r.bottom, H)
+         /* A spot the flow gave it is kept by its top: one squeezed against the screen's foot would
+            otherwise read as a bottom dock and grow upward once its full height is back. */
+         y: flowing() ? free(r.top, H) : fromCss(r.top, r.bottom, H)
       };
       const axis = (
          anc: Anchor,
@@ -1035,6 +1130,8 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       }
       applyStored("all");
       appliedRealSize = true;
+      el.classList.remove("movable-homeless");
+      flowChanged();
    };
 
    const maxWidth = (): number => {
@@ -1060,6 +1157,7 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
       maxWidth,
       isLocked: () => lock?.locked() ?? false,
       dispose: (): void => {
+         unflow?.();
          lock?.dispose();
          movables.delete(el);
          reclamps.delete(reclamp);

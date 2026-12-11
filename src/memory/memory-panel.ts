@@ -147,7 +147,11 @@ export function mountMemoryPanel(
    root.appendChild(el);
 
    const card = makeListCard(el, list, { storageKey: LIST_H_KEY });
-   const disposeMovable = makeMovable(el, { storageKey: POS_KEY, handle: ".memory-head" });
+   const disposeMovable = makeMovable(el, {
+      storageKey: POS_KEY,
+      handle: ".memory-head",
+      flow: { order: 60, fit: card.fit }
+   });
    const vis = makeVisibility(el, {
       storageKey: VISIBLE_KEY,
       offClass: "memory-off",

@@ -122,7 +122,8 @@ export function mountCalendarPanel(
       handle EXCEPT the resize grip; position is persisted. */
    const disposeMovable = makeMovable(el, {
       storageKey: "dawn.hero.calendarPos",
-      ignore: "button, .lcard-grip" // a shaky press on a tab or a row's button presses it
+      ignore: "button, .lcard-grip", // a shaky press on a tab or a row's button presses it
+      flow: { order: 10, fit: card.fit }
    });
 
    /* User visibility (Panels menu), persisted. Always shown by default; when shown
