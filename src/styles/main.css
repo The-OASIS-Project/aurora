@@ -1153,3 +1153,12 @@ body.engaged #docks {
       transition: none;
    }
 }
+
+/* A coding run's conversation on screen takes nothing typed (conversation.ts setLocked): the note
+   reads in the input, the controls rest. */
+.composer-locked .composer-input::placeholder {
+   color: var(--text-dim);
+}
+.composer-locked button {
+   opacity: 0.35;
+}

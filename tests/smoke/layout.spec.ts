@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--disable-webgl"] }, viewport: { width: 1280, height: 720 } });
 
-const PANELS = [".calendar", ".watches", ".ha", ".library", ".music"];
+const PANELS = [".calendar", ".watches", ".work", ".ha", ".library", ".music"];
 
 const boxes = (page: Page) =>
    page.evaluate(
@@ -37,8 +37,9 @@ test("the panels on a first screen don't sit on each other, and a dragged one st
    await expectSignedInShell(page, false);
    await expect.poll(async () => overlapping(await boxes(page))).toEqual([]);
 
-   /* Drag Watches out to the middle-ish: it stays there, and HA moves up into its old spot. */
-   const ha = (await boxes(page)).find((b) => b.s === ".ha")!;
+   /* Drag Watches out to the middle-ish: it stays there, and the next panel moves up into its old
+      spot. */
+   const was = (await boxes(page)).find((b) => b.s === ".watches")!;
    const head = (await page.locator(".watches-head").boundingBox())!;
    await page.mouse.move(head.x + 20, head.y + head.height / 2);
    await page.mouse.down();
@@ -48,7 +49,10 @@ test("the panels on a first screen don't sit on each other, and a dragged one st
    const after = await boxes(page);
    const watches = (await page.locator(".watches").boundingBox())!;
    expect(watches.x).toBeGreaterThan(300); // where it was put
-   expect(after.find((b) => b.s === ".ha")!.top).toBeLessThan(ha.top); // made way
+   expect(after.some((b) => b.s !== ".watches" && b.left === was.left && b.top === was.top)).toBe(
+      true
+   ); // made way
+   expect(overlapping(after)).toEqual([]);
    await page.reload();
    await expectSignedInShell(page, false);
    await expect

@@ -40,6 +40,7 @@ import {
 import { MemoryBatchStore } from "./memory-batches.ts";
 import { CHANGED, ScheduleStore } from "./schedule.ts";
 import { CalendarStore } from "./calendar.ts";
+import { JobStore } from "./jobs.ts";
 import { memoryGraphReply, memoryItemsReply } from "./memory-graph.ts";
 
 /* Requests DAWN answers that the fake models (the client's core boot verbs, plus the heartbeat). */
@@ -52,7 +53,6 @@ export const ANSWERED = new Set([
    "list_conversations",
    "load_conversation",
    "set_active_conversation",
-   "jobs_request",
    "music_subscribe",
    "get_metrics",
    "ping",
@@ -81,7 +81,12 @@ export const INTERACTIVE = new Set([
    "keep_memory_op",
    "delete_memory_fact",
    /* The user's schedule (schedule.ts). */
-   "scheduler_action"
+   "scheduler_action",
+   /* The user's background jobs (jobs.ts). */
+   "jobs_request",
+   "list_jobs",
+   "job_action",
+   "attach_conversation"
 ]);
 
 /* Who a pushed frame goes to: one connection, or every connection but one. */
@@ -250,6 +255,7 @@ export class FakeDawn {
    private readonly memories = new Map<string, MemoryBatchStore>();
    private readonly schedules = new Map<string, ScheduleStore>();
    private calendarStore: CalendarStore | null = null;
+   private jobStore: JobStore | null = null;
    private readonly storeLimit: StoreLimit | undefined;
    private readonly sessions = new Map<string, Session>();
    private readonly conns = new Map<string, Connection>();
@@ -375,6 +381,11 @@ export class FakeDawn {
          remember(this.schedules, MAX_USERS);
       }
       return s;
+   }
+
+   /* The signed-in user's background jobs (one store per fake: the scenario's user). */
+   get jobs(): JobStore {
+      return (this.jobStore ??= new JobStore(this.scenario.jobs === true));
    }
 
    /* The calendar of a DAWN built with it (one per fake: the calendar is the install's). */
@@ -941,6 +952,25 @@ export class FakeDawn {
          }
          case "list_memory_batches":
             return [this.memory.list(payload)];
+         case "attach_conversation": {
+            /* Only a job's conversation is attached to in these scenarios. */
+            const id = Number(payload.conversation_id);
+            const out = this.jobs.attach(id, Number(payload.last_seq) || 0);
+            if (!out) {
+               this.violate(`attach_conversation on a conversation that isn't a job: ${id}`);
+               return [];
+            }
+            c.conversation = id;
+            return out;
+         }
+         case "jobs_request":
+         case "list_jobs":
+         case "job_action": {
+            const { reply, push } = this.jobs.handle(type, payload);
+            /* Every tab of the user hears a change, the asker among them. */
+            for (const f of push) this.push(f, { except: "" });
+            return reply;
+         }
          case "scheduler_action": {
             const { reply, changed } = this.schedule.handle(payload);
             /* Every connection of the user hears of a change, the sender among them. */

@@ -36,7 +36,7 @@ ingest  ->  state  ->  choreography  ->  render
 - **ingest** (`src/ingest/`) is the single boundary to DAWN. An `Ingest` implementation
   feeds a set of sinks: the four that drive the seam below (store, reactor, conversation,
   HUD telemetry) plus the self-owned interactive views it feeds directly (music, calendar, watches,
-  stocks, Home Assistant, library, context, notifications, conversation list, memory batches, and the memory-forget
+  stocks, Home Assistant, library, context, notifications, conversation list, memory batches, work, and the memory-forget
   offer). `DawnIngest` is the real WebSocket client. `StubIngest` (fake data) was its
   stand-in, but no longer matches what `main.ts` needs; it is being replaced by a fake DAWN
   the real client talks to (`tests/fake-dawn/`, see docs/FAKE_DAWN_PLAN.md).
@@ -57,8 +57,7 @@ music player, calendar, Home Assistant board, library, context panel, conversati
 and the **notification
 layer** - are self-owned: ingest feeds each its own sink, and the view owns its DOM and
 position directly (see the notification-layer and conventions sections). In the live DAWN
-path today nothing drives the store - notices and the jobs card moved to the notification
-layer - so the seam is exercised only by `StubIngest`. It remains the spine and the
+path today nothing drives the store - notices moved to the notification layer - so the seam is exercised only by `StubIngest`. It remains the spine and the
 extension point for any future store-backed panel.
 
 ### The render seam
@@ -126,8 +125,8 @@ all three.
 
 ## The notification layer (`src/notify/`)
 
-Notices (proactive alerts, ringing alarms, job/observation toasts, and the sticky jobs
-card) are NOT store-backed ambient panels. They are self-owned movable cards, fed by the
+Notices (proactive alerts, ringing alarms, job/observation toasts, and the sticky call
+bar) are NOT store-backed ambient panels. They are self-owned movable cards, fed by the
 `notifications` ingest sink and owning their own DOM, position, and lifecycle - so they
 snap exactly like the instruments (music/calendar/HA) via `makeMovable`, including the
 central dead zone around the reactor (a drop over the atom un-snaps a notice).
@@ -192,7 +191,8 @@ src/
   conversation/      the front window, the 3D-lean recede, generated visuals, attachment
                      display + the composer's attach/upload (attachments.ts), and the
                      ordered/expandable tool-use pills (live tool_step + reload rehydration),
-                     and the model's reasoning as a pill before each step (thoughts.ts)
+                     and the model's reasoning as a pill before each step (thoughts.ts), and a
+                     followed background job's trail (job-trail.ts)
   conversation-picker/  the top-band history panel
   memory/            the movable Memory panel (what memory learned per batch: undo / keep /
                      forget, memory_batches; default-off) + the "forget what a conversation
@@ -207,6 +207,8 @@ src/
                      to act on), whose line under the clock (hud/) reads the same schedule
   homeassistant/     the movable Home Assistant board
   watches/           the movable Watches board (SAGE proactive-alert rules + live readings)
+  work/              the movable Work panel: DAWN's background jobs and coding runs, running and
+                     finished, with cancel / resume / delete (it replaced the running-jobs card)
   stocks/            the movable Stocks panel (read-only Schwab portfolio; default-off, opt-in)
   email/             the movable, resizable Mail panel (docs/EMAIL_PANEL_DESIGN.md; fed by the
                      EmailSource boundary in ingest/email.ts, not IngestSinks; default-off) + its

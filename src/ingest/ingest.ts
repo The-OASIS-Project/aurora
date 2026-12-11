@@ -94,6 +94,7 @@ export interface ConversationItem {
    email?: EmailRef; // a user turn that asked about an email (DAWN's row `email_ref`, P1.4)
    stopped?: boolean; // a reply the user stopped, saved as far as it got (stopped_replies_saved)
    reasoning?: Reasoning; // drawn before the row's text and tools
+   at?: number; // when it was saved (unix seconds): a followed job's replayed trail sits by it
 }
 
 /* This session's turn waiting for another turn on the same conversation (DAWN's turn_wait):
@@ -111,6 +112,11 @@ export interface TurnWait {
    replies arrive as startReply -> appendDelta* -> endReply; a complete message
    (non-streamed or replayed history) arrives as showReply. */
 export interface ConversationSink {
+   /* A step of the background job on screen (a followed job's trail). */
+   jobEvent?(event: JobEvent): void;
+   /* The conversation on screen is a coding run's: what's typed or said there would reach DAWN, not
+      the agent, so the composer says so and takes nothing (null: not one). */
+   setLocked?(note: string | null): void;
    setThinking(thinking: boolean): void;
    /* A sent turn was accepted (DAWN echoed it): release what the composer held for it. Matched by
       the turn reference when DAWN echoes one (turn_refs), else by the echoed text. */
@@ -132,6 +138,8 @@ export interface ConversationSink {
    setSpeaking(speaking: boolean): void;
    startReply(): void;
    appendDelta(delta: string): void;
+   /* The reply being written, whole so far (stream_resume): the open bubble's text, or a new one. */
+   resumeReply(text: string): void;
    endReply(): void;
    showReply(text: string, messageId?: number): void;
    /* What memory learned from the conversation on screen (memory_batches), each after the message
@@ -414,6 +422,55 @@ export interface CalendarSink {
    setTimezone(tz: string): void;
    /* This DAWN doesn't have the calendar (it answered UNKNOWN_TYPE); false again on a new connection. */
    setUnsupported?(on: boolean): void;
+}
+
+/* One background job (DAWN's job object): a conversation DAWN works in on its own. Times are epoch
+   seconds (0: not yet). */
+export interface Job {
+   id: number; // its conversation's id
+   parentId: number; // the conversation that started it (0: none)
+   title: string;
+   status: string; // queued | running | done | failed | interrupted | cancelled
+   coding: boolean; // a coding agent's run
+   createdAt: number;
+   startedAt: number;
+   finishedAt: number;
+   deliverTo: string; // a messaging channel its answer goes to ("" = back to its conversation)
+   error: string;
+   /* It was to wake its parent with its answer, and didn't (interrupted or failed first). */
+   noFollowUp: boolean;
+}
+
+/* What ingest pushes to the Work panel: the running set, each job's change, pages of finished
+   jobs, and the outcome of the user's actions. */
+export interface WorkSink {
+   setActive(jobs: Job[], truncated: boolean): void;
+   /* DAWN couldn't read the running set: what's shown stays. */
+   activeFailed(message: string): void;
+   jobChanged(job: Job): void;
+   /* A job was deleted somewhere: the finished list is read again. */
+   invalidated(): void;
+   setHistory(jobs: Job[], next: JobCursor | null, append: boolean): void;
+   historyFailed(message: string): void;
+   actionDone(id: number, action: JobAction, ok: boolean, message: string): void;
+   /* The link dropped: anything waiting on DAWN is let go. */
+   linkDown(): void;
+}
+export type JobAction = "cancel" | "resume" | "delete";
+
+/* One step of a background job's trail (DAWN's conversation_event, or one of a conversation_events
+   replay): a coding agent's step, question or report, a research round, the job's end. `payload` is
+   the event's JSON, parsed (null when DAWN aged its body out). */
+export interface JobEvent {
+   seq: number;
+   kind: string;
+   payload: Record<string, unknown> | null;
+   createdAt: number;
+   live: boolean;
+}
+export interface JobCursor {
+   createdAt: number;
+   id: number;
 }
 
 /* What ingest pushes to the schedule (the calendar panel's Schedule and Today tabs, and the clock's
@@ -715,7 +772,10 @@ export interface NoticeAction {
 /* What tapping a click-to-open notice opens. The notify layer only reports it; main.ts routes
    each kind to its view. */
 export type NoticeOpen =
-   { kind: "conversation"; id: number } | { kind: "email"; accountId: number; messageId: string };
+   | { kind: "conversation"; id: number }
+   | { kind: "email"; accountId: number; messageId: string }
+   /* A background job, shown in the Work panel (by its conversation id). */
+   | { kind: "job"; id: number };
 
 /* The ingest's own notice helper, as its feed modules see it (DawnIngest.spikeNotice). */
 export type SpikeNotice = (
@@ -993,6 +1053,7 @@ export interface IngestSinks {
    library: LibrarySink;
    context: ContextSink;
    notifications: NotificationsSink;
+   work: WorkSink;
    conversationList: ConversationListSink;
    memoryForget: MemoryForgetSink;
    memoryBatches: MemoryBatchesSink;
@@ -1087,6 +1148,10 @@ export interface Ingest {
       is the context row's `item_id` ("fact:8502" / "entity:7" / "summary:2496"); the source
       maps the prefix to the matching delete_memory_* verb. Non-memory prefixes are ignored. */
    deleteMemory(itemId: string): void;
+   /* The Work panel: a page of finished jobs (older than `before`), and an action on one job.
+      Each says whether it was sent. */
+   jobsHistory(before?: JobCursor): boolean;
+   jobAction(action: JobAction, jobId: number): boolean;
    /* The window the calendar's Month tab shows (epoch seconds), read now and kept current until
       it's closed (null). */
    calendarRange(range: { start: number; end: number } | null): void;

@@ -57,6 +57,8 @@ export interface Scenario {
    expiresAt?: number;
    /* Built with the calendar (calendar.ts); without it, its verbs answer UNKNOWN_TYPE. */
    calendar?: boolean;
+   /* The user has background jobs (jobs.ts); without, none. */
+   jobs?: boolean;
 }
 
 export const USERNAME = "operator";
@@ -115,6 +117,16 @@ export const SCENARIOS = {
       protocol: 1,
       features: CURRENT_FEATURES,
       storage: RETURNING
+   },
+   /* Signed in with background jobs: two running (a coding run), three finished (jobs.ts). */
+   withJobs: {
+      name: "withJobs",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: CURRENT_FEATURES,
+      storage: RETURNING,
+      jobs: true
    },
    /* Signed in with a calendar: three calendars and events around today (calendar.ts). */
    withCalendar: {
@@ -484,9 +496,6 @@ export function answerFrame(
             }
          ];
       }
-      /* Protocol doc, jobs_snapshot: no active jobs. */
-      case "jobs_request":
-         return [{ type: "jobs_snapshot", payload: { jobs: [], truncated: false } }];
       /* webui_music.c (music_state); protocol doc, music_state: nothing queued. */
       case "music_subscribe":
          return [

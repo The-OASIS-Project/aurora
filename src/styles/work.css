@@ -1,0 +1,191 @@
+/*
+ * Work panel (src/work/work-panel.ts): DAWN's background jobs and coding runs. The same machined,
+ * frosted card as the other list panels. Gold marks what's running (active work), the alert hue
+ * only a failure or a destructive button. Phosphor tokens only, no color literals.
+ */
+
+.work {
+   position: absolute;
+   left: var(--movable-edge);
+   top: 120px;
+   z-index: 5;
+   width: var(--movable-width);
+   display: flex;
+   flex-direction: column;
+   gap: 0.6rem;
+   padding: 0.95rem 1.05rem 1.05rem;
+   background: color-mix(in srgb, var(--ground-raise) 34%, transparent);
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+   backdrop-filter: blur(7px);
+}
+.work.work-off {
+   display: none;
+}
+.work .panel-corner {
+   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.work-head {
+   display: flex;
+   align-items: baseline;
+   gap: 0.6rem;
+   cursor: var(--move-cursor, grab);
+}
+.work-title {
+   font-size: var(--fs-data);
+   letter-spacing: 0.04em;
+   color: var(--text);
+}
+.work-count {
+   margin-left: auto;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+}
+.work-list {
+   display: flex;
+   flex-direction: column;
+   gap: 0.15rem;
+}
+.work-group {
+   margin-top: 0.5rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.2em;
+   text-transform: uppercase;
+   color: var(--text-dim);
+}
+.work-group:first-child {
+   margin-top: 0;
+}
+.work-from {
+   margin-top: 0.3rem;
+   font-size: var(--fs-label);
+   color: var(--text-faint);
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.work-row {
+   display: flex;
+   gap: 0.6rem;
+   align-items: flex-start;
+   padding: 0.45rem 0;
+   border-bottom: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.work-row.marked {
+   background: color-mix(in srgb, var(--accent) 8%, transparent);
+   box-shadow: inset 2px 0 0 var(--accent);
+}
+.work-dot {
+   flex: none;
+   margin-top: 0.45em;
+   width: 7px;
+   height: 7px;
+   border-radius: 50%;
+   background: var(--accent);
+}
+.work-dot.running {
+   background: var(--warn);
+}
+.work-dot.queued {
+   background: none;
+   box-shadow: inset 0 0 0 1px var(--warn);
+}
+.work-dot.failed {
+   background: var(--alert);
+}
+.work-dot.interrupted,
+.work-dot.cancelled {
+   background: var(--text-faint);
+}
+.work-body {
+   flex: 1;
+   min-width: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 0.15rem;
+}
+.work-name {
+   font-size: var(--fs-data);
+   color: var(--text);
+   overflow-wrap: anywhere;
+}
+.work-meta {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+}
+.work-error {
+   font-size: var(--fs-label);
+   line-height: 1.45;
+   color: var(--alert-glow);
+   overflow-wrap: anywhere;
+}
+.work-note,
+.work-empty {
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text-dim);
+}
+/* A row's buttons sit over the right of its first line while it's pointed at or focused (or busy,
+   or pointed out), so a row never changes height and takes no room for them at rest; on a touch
+   screen they're always there, below. */
+.work-row {
+   position: relative;
+}
+.work-actions {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 0.4rem;
+}
+@media (hover: hover) {
+   .work-actions {
+      position: absolute;
+      right: 0;
+      top: 0.35rem;
+      padding-left: 1.2rem;
+      background: linear-gradient(to right, transparent, var(--ground) 1.2rem);
+      opacity: 0;
+      pointer-events: none;
+   }
+   .work-row:hover .work-actions,
+   .work-row:focus-within .work-actions,
+   .work-row.marked .work-actions,
+   .work-actions:has(button:disabled) {
+      opacity: 1;
+      pointer-events: auto;
+   }
+}
+@media (hover: none) {
+   .work-actions {
+      margin-top: 0.25rem;
+   }
+}
+.work-btn {
+   padding: 0.2rem 0.55rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   color: var(--accent);
+   background: none;
+   border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+   cursor: pointer;
+}
+.work-btn:disabled {
+   color: var(--text-dim);
+   border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+   cursor: default;
+}
+.work-btn.work-danger {
+   color: var(--alert-glow);
+   border-color: color-mix(in srgb, var(--alert) 45%, transparent);
+}
+.work-btn.work-link {
+   align-self: flex-start;
+   margin-top: 0.4rem;
+   padding: 0;
+   border: 0;
+}
+.work-btn:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}

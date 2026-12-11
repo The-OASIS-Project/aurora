@@ -1284,3 +1284,63 @@
    font-style: italic;
    color: var(--text-faint);
 }
+
+/* A followed background job's trail (job-trail.ts): quiet lines between its messages, a coding
+   run's report as a framed block. Amber marks what asked for the user, the alert hue a failure. */
+.convo-trail.trail-line {
+   margin: 0.15rem 0 0.15rem 0.9rem;
+   padding-left: 0.6rem;
+   border-left: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+   font-size: var(--fs-data);
+   line-height: 1.45;
+   color: var(--text-dim);
+   overflow-wrap: anywhere;
+}
+.convo-trail.trail-line.step {
+   font-family: var(--font-mono);
+}
+.convo-trail.trail-line.mark {
+   color: var(--warn-glow);
+   border-left-color: color-mix(in srgb, var(--warn) 55%, transparent);
+}
+.convo-trail.trail-line.ok {
+   color: color-mix(in srgb, var(--accent-glow) 75%, var(--text-dim));
+}
+.convo-trail.trail-line.bad {
+   color: var(--alert-glow);
+   border-left-color: color-mix(in srgb, var(--alert) 55%, transparent);
+}
+.convo-trail.trail-report {
+   margin: 0.5rem 0 0.5rem 0.9rem;
+   padding: 0.6rem 0.8rem;
+   display: flex;
+   flex-direction: column;
+   gap: 0.35rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+   font-size: var(--fs-data);
+   color: var(--text);
+   overflow-wrap: anywhere;
+}
+.trail-report-head {
+   letter-spacing: 0.04em;
+}
+.trail-report-head.ok {
+   color: var(--accent-glow);
+}
+.trail-report-head.muted {
+   color: var(--text-dim);
+}
+.trail-report-head.bad {
+   color: var(--alert-glow);
+}
+.trail-report-text {
+   white-space: pre-wrap;
+}
+.trail-report-mono {
+   font-family: var(--font-mono);
+   white-space: pre-wrap;
+   color: var(--text-dim);
+}
+.trail-report-dim {
+   color: var(--text-dim);
+}

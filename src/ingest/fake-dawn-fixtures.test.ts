@@ -227,17 +227,6 @@ describe("the answers", () => {
       expect(c.called("conversation", "loadHistory")).toEqual([]);
    });
 
-   it("jobs_request: no active jobs, so no jobs card", () => {
-      const c = client();
-      const frames = answer("jobs_request", {});
-      carries(frames[0], ["jobs", "truncated"]);
-      /* A stale job, which the snapshot must replace. */
-      c.ing.jobsFeed.jobs.set(99, { conversation_id: 99, status: "running" });
-      for (const f of frames) c.frame(f);
-      expect(c.ing.jobsFeed.jobs.size).toBe(0);
-      expect(c.called("notifications", "remove")).toEqual([["jobs"]]);
-   });
-
    it("music_subscribe: stopped, nothing queued", () => {
       const c = client();
       const frames = answer("music_subscribe", {});
@@ -625,6 +614,63 @@ describe("the fake's interactive requests", () => {
    const mine = { conn: "default" };
    const others = { except: "default" };
    afterEach(() => vi.useRealTimers());
+
+   it("background jobs: running and finished, paged; cancel, resume and delete, every tab told", () => {
+      const { send, to } = interactive(SCENARIOS.withJobs);
+      const c = client();
+      const snap = send("jobs_request");
+      expect(snap[0].payload.jobs.map((j: { title: string }) => j.title)).toEqual([
+         "Fix the login redirect",
+         "Research solar installers near me"
+      ]);
+      c.frame(snap[0]);
+      const [[running]] = c.called("work", "setActive") as Array<[Array<{ coding: boolean }>]>;
+      expect(running.map((j) => j.coding)).toEqual([true, false]);
+      /* Finished, newest first, two at a time, then the rest by the cursor. */
+      const first = send("list_jobs", { limit: 2 })[0].payload;
+      expect(first.jobs.map((j: { conversation_id: number }) => j.conversation_id)).toEqual([
+         9003, 9004
+      ]);
+      expect(first.has_more).toBe(true);
+      const rest = send("list_jobs", {
+         limit: 2,
+         before_created_at: first.next_before_created_at,
+         before_id: first.next_before_id
+      })[0].payload;
+      expect(rest.jobs.map((j: { conversation_id: number }) => j.conversation_id)).toEqual([9005]);
+      /* Cancel: "Cancelling." to the asker, the job's update to every tab. */
+      expect(
+         send("job_action", { action: "cancel", conversation_id: 9002 })[0].payload
+      ).toMatchObject({
+         ok: true,
+         message: "Cancelling."
+      });
+      expect(to({ except: "" }).map((f) => f.type)).toEqual(["job_update"]);
+      /* A coding run can't be resumed; a cancelled job can, and its update says so. */
+      expect(send("job_action", { action: "resume", conversation_id: 9001 })[0].payload.ok).toBe(
+         false
+      );
+      send("job_action", { action: "resume", conversation_id: 9005 });
+      expect(to({ except: "" }).at(-1)!.payload.job).toMatchObject({
+         status: "running",
+         resumed: true
+      });
+      /* Delete: a running job is refused; a finished one goes, and every tab re-reads. */
+      expect(send("job_action", { action: "delete", conversation_id: 9001 })[0].payload.ok).toBe(
+         false
+      );
+      send("job_action", { action: "delete", conversation_id: 9004 });
+      expect(to({ except: "" }).at(-1)!.type).toBe("jobs_invalidate");
+      expect(
+         send("job_action", { action: "delete", conversation_id: 9004 })[0].payload.message
+      ).toBe("No such background job.");
+      /* Attach: the job's history, then its trail from last_seq. */
+      const [loaded, events] = send("attach_conversation", { conversation_id: 9001, last_seq: 1 });
+      expect(loaded.type).toBe("load_conversation_response");
+      expect(loaded.payload.messages[0].content).toBe("Fix the login redirect");
+      expect(events.type).toBe("conversation_events");
+      expect(events.payload.events.map((e: { seq: number }) => e.seq)).toEqual([2, 3]);
+   });
 
    it("the schedule: listed, skipped and cleared, every tab told, a refusal named", () => {
       const { send, to } = interactive(SCENARIOS.withSchedule);

@@ -4,6 +4,11 @@
  * into the text "[object Object]" and show it; these say what a field is or fall back.
  */
 
+/* A number field: a finite number as-is, anything else the fallback. */
+export function num(value: unknown, fallback = 0): number {
+   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
 /* A text field: a string as-is, a number or boolean as its text, anything else the fallback. */
 export function str(value: unknown, fallback = ""): string {
    if (typeof value === "string") return value;

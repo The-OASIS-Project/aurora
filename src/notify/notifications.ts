@@ -1,6 +1,6 @@
 /*
  * The notification layer. Notices (proactive alerts, ringing alarms, job/observation
- * toasts, and the sticky jobs card) are self-owned MOVABLE cards, positioned exactly
+ * toasts, the sticky call bar) are self-owned MOVABLE cards, positioned exactly
  * like the music/calendar/HA instruments: each is wrapped in makeMovable and joins the
  * shared snap set, so it docks to the viewport edges and flush to the instruments (and
  * they snap to it), with the same preview bars, the central dead zone, and a persisted
@@ -13,7 +13,7 @@
  *     recedes and blurs - you can see what is fading away. A toast recedes to nothing and
  *     is removed; a `persist` notice settles to a quiet receded float and stays.
  *   - Snapped / sticky: persistent, full presence, no recede, until closed (× ) or, for
- *     the sticky jobs card, removed by its source.
+ *     a sticky card (the call bar), removed by its source.
  *
  * Contention: among unsnapped notices only the strongest-and-newest holds the front; the
  * others are clamped one depth tier back, and a challenger only takes over after a dwell,

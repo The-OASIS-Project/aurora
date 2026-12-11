@@ -1,26 +1,75 @@
-/* Background jobs: the active set (queued or running), shown as one sticky card, kept from DAWN's
-   snapshot and per-job updates, with a brief notice when one starts or finishes. */
+/* Background jobs, for the Work panel: the running set (DAWN's snapshot and each job's update), pages
+   of finished jobs (list_jobs), and the user's actions on one (job_action: cancel, resume, delete),
+   with a brief notice when one starts or finishes that opens it in the panel. */
 
-import type { IngestSinks, SpikeNotice } from "./ingest.ts";
-import { str } from "./wire.ts";
-
-interface JobRow {
-   conversation_id?: number;
-   title?: string;
-   status?: string;
-}
+import type { IngestSinks, Job, JobAction, JobCursor, SpikeNotice } from "./ingest.ts";
+import { num, str } from "./wire.ts";
 
 /* The view it drives. */
-type Sinks = Pick<IngestSinks, "notifications">;
+type Sinks = Pick<IngestSinks, "work">;
+
+const ACTIVE = new Set(["queued", "running"]);
+const HISTORY_PAGE = 25;
+const HISTORY_TIMEOUT_MS = 15_000; // as in DAWN's own page: an unanswered read is let go
+
+/* A job object from DAWN (webui_jobs.c job_to_json). */
+export function toJob(j: Record<string, unknown>): Job | null {
+   const id = num(j.conversation_id);
+   if (!id) return null;
+   const status = str(j.status);
+   return {
+      id,
+      parentId: num(j.parent_id),
+      title: str(j.title),
+      status,
+      coding: j.kind === "coding",
+      createdAt: num(j.created_at),
+      startedAt: num(j.started_at),
+      finishedAt: num(j.finished_at),
+      deliverTo: str(j.deliver_to),
+      error: str(j.error),
+      noFollowUp:
+         (status === "interrupted" || status === "failed") &&
+         j.on_complete === "reinvoke_parent" &&
+         j.on_complete_fired !== true
+   };
+}
+export const isActive = (j: Job): boolean => ACTIVE.has(j.status);
 
 export class JobsFeed {
-   private readonly jobs = new Map<number, { title: string; running: boolean }>();
+   private readonly active = new Set<number>(); // the running set, for the Started notice
+   /* Every job and coding run seen this session (by conversation id): a job's conversation is
+      opened by attaching (its trail replays), and a coding run's takes nothing typed. */
+   private readonly jobs = new Set<number>();
+   private readonly coding = new Set<number>();
+   private historyBusy = false;
+   private historyAgain = false; // the list changed while a page was on its way: read the first again
+   private historyTimer = 0;
 
    constructor(
       private readonly send: (msg: object) => boolean,
       private readonly getSinks: () => Sinks,
-      private readonly spikeNotice: SpikeNotice
+      private readonly spikeNotice: SpikeNotice,
+      /* A job or coding run seen for the first time. */
+      private readonly onKnown: () => void = () => {}
    ) {}
+
+   isJob(id: number): boolean {
+      return this.jobs.has(id);
+   }
+   isCoding(id: number): boolean {
+      return this.coding.has(id);
+   }
+   /* Note jobs seen; tells onKnown when one is new. */
+   private know(list: Job[]): void {
+      let fresh = false;
+      for (const j of list) {
+         if (!this.jobs.has(j.id)) fresh = true;
+         this.jobs.add(j.id);
+         if (j.coding) this.coding.add(j.id);
+      }
+      if (fresh) this.onKnown();
+   }
 
    private get sinks(): Sinks {
       return this.getSinks();
@@ -30,76 +79,131 @@ export class JobsFeed {
    onFrame(type: string, p: Record<string, unknown>): void {
       switch (type) {
          case "jobs_snapshot": {
-            /* The complete active set - replace ours wholesale. */
-            this.jobs.clear();
-            for (const j of (p.jobs ?? []) as JobRow[]) this.trackJob(j);
-            this.renderJobs();
+            /* The complete running set. A failed read keeps what's shown. */
+            if (p.success === false) {
+               this.sinks.work.activeFailed(str(p.error, "DAWN couldn't read your jobs."));
+               break;
+            }
+            const jobs = ((p.jobs ?? []) as Array<Record<string, unknown>>)
+               .map(toJob)
+               .filter((j): j is Job => j !== null);
+            this.active.clear();
+            for (const j of jobs) if (isActive(j)) this.active.add(j.id);
+            this.know(jobs);
+            this.sinks.work.setActive(jobs.filter(isActive), p.truncated === true);
             break;
          }
 
          case "job_update": {
-            /* One job's transition. Track by id, drop on any terminal status. A
-               newly-appearing active job also fires a brief toast notice, separate from
-               the sticky jobs card (which just reflects the active set). */
-            const job = (p.job ?? {}) as JobRow;
-            const wasActive = job.conversation_id != null && this.jobs.has(job.conversation_id);
-            this.trackJob(job);
-            const nowActive = job.conversation_id != null && this.jobs.has(job.conversation_id);
-            if (!wasActive && nowActive) {
-               this.spikeNotice(
-                  "job-notice",
-                  "jobs",
-                  `Started: ${job.title || "background job"}`,
-                  {}
-               );
-            }
-            this.renderJobs();
+            const job = toJob((p.job ?? {}) as Record<string, unknown>);
+            if (!job) break;
+            this.know([job]);
+            const was = this.active.has(job.id);
+            if (isActive(job)) this.active.add(job.id);
+            else this.active.delete(job.id);
+            if (!was && isActive(job))
+               this.spikeNotice("job-notice", "jobs", `Started: ${job.title || "Untitled job"}`, {
+                  open: { kind: "job", id: job.id }
+               });
+            this.sinks.work.jobChanged(job);
             break;
          }
 
          case "jobs_invalidate":
+            /* A job was deleted (here or in another tab): read the running set and the history again. */
             this.send({ type: "jobs_request" });
+            this.sinks.work.invalidated();
             break;
 
-         case "job_notification":
-            /* A job finished: spike a transient notice that recedes on its own. */
-            this.spikeNotice("job-notice", "jobs", str(p.text, "Background job complete"), {});
+         case "job_notification": {
+            /* A job finished: a notice that recedes on its own, and opens the job. */
+            const id = num(p.conv_id);
+            this.spikeNotice("job-notice", "jobs", str(p.text, "Background job complete"), {
+               ...(id ? { open: { kind: "job" as const, id } } : {})
+            });
             break;
+         }
+
+         case "list_jobs_response": {
+            this.endHistory();
+            if (p.success === false) {
+               this.sinks.work.historyFailed(
+                  str(p.error, "DAWN couldn't read your finished jobs.")
+               );
+               break;
+            }
+            const jobs = ((p.jobs ?? []) as Array<Record<string, unknown>>)
+               .map(toJob)
+               .filter((j): j is Job => j !== null);
+            const next =
+               p.has_more === true
+                  ? { createdAt: num(p.next_before_created_at), id: num(p.next_before_id) }
+                  : null;
+            this.know(jobs);
+            const append = this.pendingAppend;
+            if (this.historyAgain) {
+               /* The list changed while this page was on its way: read the first page again. */
+               this.historyAgain = false;
+               this.jobsHistory();
+               break;
+            }
+            this.sinks.work.setHistory(jobs, next, append);
+            break;
+         }
+
+         case "job_action_response": {
+            const action = str(p.action) as JobAction;
+            this.sinks.work.actionDone(
+               num(p.conversation_id),
+               action,
+               p.ok === true,
+               str(p.message)
+            );
+            break;
+         }
       }
    }
 
-   /* Track a job in the active set. `queued`/`running` are active; everything else
-      is terminal, so drop it (set membership, never +/-1, so dup/out-of-order
-      frames converge). */
-   private trackJob(j: JobRow): void {
-      if (j.conversation_id == null) return;
-      const running = j.status === "queued" || j.status === "running";
-      if (running)
-         this.jobs.set(j.conversation_id, {
-            title: j.title || "background job",
-            running: j.status === "running"
-         });
-      else this.jobs.delete(j.conversation_id);
-   }
+   private pendingAppend = false;
 
-   /* Reflect the active set into the jobs card: a sticky, movable status widget listing
-      running jobs. It snaps like the instruments (central dead zone, side columns) and,
-      being sticky, is always full-presence - never a fading toast. When none are active
-      the card leaves the dashboard entirely. */
-   private renderJobs(): void {
-      const count = this.jobs.size;
-      if (count === 0) {
-         this.sinks.notifications.remove("jobs");
-         return;
+   /* A page of finished jobs: the first, or the one older than `before`. One at a time; while one
+      is out, a later ask for the first page is kept for when it lands. */
+   jobsHistory(before?: JobCursor): boolean {
+      if (this.historyBusy) {
+         if (!before) this.historyAgain = true;
+         return true;
       }
-      const items = [...this.jobs.values()].map((j) => `${j.running ? "▹" : "·"} ${j.title}`);
-      this.sinks.notifications.notify({
-         id: "jobs",
-         kind: "jobs",
-         summary: `${count} active job${count > 1 ? "s" : ""}`,
-         items,
-         sticky: true
-         // defaults to the right region (its old rail side); persists once moved
+      const sent = this.send({
+         type: "list_jobs",
+         payload: {
+            limit: HISTORY_PAGE,
+            ...(before ? { before_created_at: before.createdAt, before_id: before.id } : {})
+         }
       });
+      if (!sent) return false;
+      this.historyBusy = true;
+      this.pendingAppend = before !== undefined;
+      window.clearTimeout(this.historyTimer);
+      this.historyTimer = window.setTimeout(() => {
+         this.endHistory();
+         this.sinks.work.historyFailed("No answer from DAWN.");
+      }, HISTORY_TIMEOUT_MS);
+      return true;
+   }
+
+   jobAction(action: JobAction, jobId: number): boolean {
+      return this.send({ type: "job_action", payload: { action, conversation_id: jobId } });
+   }
+
+   private endHistory(): void {
+      this.historyBusy = false;
+      window.clearTimeout(this.historyTimer);
+   }
+
+   /* The link dropped: nothing in flight will be answered. */
+   linkDown(): void {
+      this.endHistory();
+      this.historyAgain = false;
+      this.sinks.work.linkDown();
    }
 }
