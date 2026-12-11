@@ -229,6 +229,12 @@ async function coreBrightness(page: Page, size = 120): Promise<number> {
 /* The core's brightness once the scene has settled (the first frames still change as it comes
    up): two looks in a row that agree. */
 async function settledBrightness(page: Page, size?: number): Promise<number> {
+   /* The conversation window comes forward over the reactor as a conversation loads, and leans back
+      a few seconds later (sooner or later as the machine is quick or slow). Measure once it has:
+      the same either side of a change, rather than one reading with it forward and one without. */
+   await expect(page.locator(".convo-window.receded, .convo-window.empty")).toHaveCount(1, {
+      timeout: 20_000
+   });
    let last = -1;
    let value = 0;
    await expect
