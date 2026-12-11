@@ -250,7 +250,8 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
       const label = busy.get(job.id);
       if (label) {
          const b = button(label, `${job.id}:busy`, () => {});
-         b.disabled = true;
+         /* Not disabled: a disabled button can't hold the keyboard focus moved to it. */
+         b.setAttribute("aria-disabled", "true");
          actions.appendChild(b);
       } else {
          if (isActive(job) && !stopping.has(job.id))

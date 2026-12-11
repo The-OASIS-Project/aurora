@@ -316,6 +316,8 @@ export class Turn {
             this.liveStreamId = Number(p.stream_id ?? 0);
             this.replyEnded = false;
             this.sinks.conversation.resumeReply(p.partial);
+            this.replyChars = p.partial.length; // the context gauge counts what's written so far
+            this.sinks.reactor.setReplyTokens(this.replyChars / 4);
             break;
 
          case "stream_delta": {

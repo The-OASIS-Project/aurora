@@ -135,7 +135,9 @@ describe("the Work panel", () => {
       await t.confirm("Stop job");
       expect(t.action).toHaveBeenCalledWith("cancel", 2);
       t.panel.actionDone(2, "cancel", true, "Cancelling.");
-      expect(t.button(2, "Stopping…")!.disabled).toBe(true);
+      const stopping = t.button(2, "Stopping…")!;
+      expect(stopping.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(stopping); // the keyboard stays on the row
       t.panel.jobChanged(job(2, { status: "cancelled", finishedAt: NOW }));
       expect(document.querySelector(".work-count")!.textContent).toBe("Nothing running");
       expect(t.button(2, "Delete")).toBeDefined(); // now among the finished
