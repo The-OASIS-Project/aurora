@@ -1060,6 +1060,10 @@ export function makeMovableHandle(el: HTMLElement, opts: MovableOptions): Movabl
                  place(left, top);
               }
               flowShown = true;
+              /* Starting to wait in the middle: in front, so that each one waiting after another
+                 sits over it, lower by a header, and every header can be grabbed. */
+              if (homeless && !el.classList.contains("movable-homeless") && raises)
+                 raiseMovable(el);
               el.classList.toggle("movable-homeless", homeless);
               if (lock?.locked()) keepFlowSpot(); // locked before it had a spot: this is it
            }
