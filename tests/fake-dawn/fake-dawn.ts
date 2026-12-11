@@ -39,6 +39,7 @@ import {
 } from "./turns.ts";
 import { MemoryBatchStore } from "./memory-batches.ts";
 import { CHANGED, ScheduleStore } from "./schedule.ts";
+import { CalendarStore } from "./calendar.ts";
 import { memoryGraphReply, memoryItemsReply } from "./memory-graph.ts";
 
 /* Requests DAWN answers that the fake models (the client's core boot verbs, plus the heartbeat). */
@@ -248,6 +249,7 @@ export class FakeDawn {
    private readonly stores = new Map<string, ConversationStore>();
    private readonly memories = new Map<string, MemoryBatchStore>();
    private readonly schedules = new Map<string, ScheduleStore>();
+   private calendarStore: CalendarStore | null = null;
    private readonly storeLimit: StoreLimit | undefined;
    private readonly sessions = new Map<string, Session>();
    private readonly conns = new Map<string, Connection>();
@@ -373,6 +375,11 @@ export class FakeDawn {
          remember(this.schedules, MAX_USERS);
       }
       return s;
+   }
+
+   /* The calendar of a DAWN built with it (one per fake: the calendar is the install's). */
+   get calendar(): CalendarStore {
+      return (this.calendarStore ??= new CalendarStore());
    }
 
    get memory(): MemoryBatchStore {
@@ -742,6 +749,8 @@ export class FakeDawn {
          }
       } else if (INTERACTIVE.has(type)) out = this.interact(type, payload, conn, c);
       else if (SILENT.has(type)) out = [];
+      else if (this.scenario.calendar && type.startsWith("calendar_") && OPTIONAL.includes(type))
+         out = [this.calendar.handle(type, payload)];
       /* DAWN reads `req` from the payload (webui_protocol.c webui_protocol_payload_req). */
       else if (OPTIONAL.includes(type))
          out = [unknownType(type, typeof payload.req === "string" ? payload.req : undefined)];

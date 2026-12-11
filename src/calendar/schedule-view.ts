@@ -414,7 +414,7 @@ export class ScheduleView {
 
 /* Redraw `root`, keeping the keyboard where it was (the same control, by its data-key, and a
    textarea's caret): a list can land mid-typing. */
-function keepFocus(root: HTMLElement, redraw: () => void): void {
+export function keepFocus(root: HTMLElement, redraw: () => void): void {
    const active = document.activeElement as HTMLElement | null;
    const key = active && root.contains(active) ? active.dataset.key : undefined;
    const caret =

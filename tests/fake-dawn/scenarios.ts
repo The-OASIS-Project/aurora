@@ -55,6 +55,8 @@ export interface Scenario {
    storage: Record<string, string>;
    /* With login_expiry, when this login ends (epoch seconds); unset = a week from now. */
    expiresAt?: number;
+   /* Built with the calendar (calendar.ts); without it, its verbs answer UNKNOWN_TYPE. */
+   calendar?: boolean;
 }
 
 export const USERNAME = "operator";
@@ -113,6 +115,16 @@ export const SCENARIOS = {
       protocol: 1,
       features: CURRENT_FEATURES,
       storage: RETURNING
+   },
+   /* Signed in with a calendar: three calendars and events around today (calendar.ts). */
+   withCalendar: {
+      name: "withCalendar",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: CURRENT_FEATURES,
+      storage: RETURNING,
+      calendar: true
    },
    legacyDawn: {
       name: "legacyDawn",

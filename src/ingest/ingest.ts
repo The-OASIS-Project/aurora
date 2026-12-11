@@ -405,6 +405,8 @@ export interface ScheduleStep {
 export interface CalendarSink {
    setCalendars(calendars: CalendarInfo[]): void;
    setEvents(events: CalendarEvent[], truncated: boolean): void;
+   /* The events of the window the Month tab asked for (Ingest.calendarRange). */
+   setRange(events: CalendarEvent[], truncated: boolean): void;
    /* The user's IANA timezone (from DAWN), so event times render in the user's local
       time to match the clock, not the browser box's timezone (which may be UTC). */
    setTimezone(tz: string): void;
@@ -1083,6 +1085,9 @@ export interface Ingest {
       is the context row's `item_id` ("fact:8502" / "entity:7" / "summary:2496"); the source
       maps the prefix to the matching delete_memory_* verb. Non-memory prefixes are ignored. */
    deleteMemory(itemId: string): void;
+   /* The window the calendar's Month tab shows (epoch seconds), read now and kept current until
+      it's closed (null). */
+   calendarRange(range: { start: number; end: number } | null): void;
    /* The schedule's writes, each from a button in the Schedule tab (scheduler_action): cancel an
       event (`occurrence`: skip this one only; otherwise a repeating one ends), clear a missed one,
       dismiss or snooze a ringing one, set a briefing's instructions. Whether it was sent. */

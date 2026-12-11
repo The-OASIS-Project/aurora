@@ -2972,6 +2972,11 @@ export class DawnIngest implements Ingest {
       this.turn.submit(text, attachments);
    }
 
+   /* The calendar's Month tab window (calendar-feed.ts). */
+   calendarRange(range: { start: number; end: number } | null): void {
+      this.calendarFeed.setRange(range);
+   }
+
    /* The schedule's writes (scheduler-feed.ts, which tracks each for a refusal). */
    scheduleCancel(eventId: number, occurrence: boolean): boolean {
       return this.schedulerFeed.cancel(eventId, occurrence);

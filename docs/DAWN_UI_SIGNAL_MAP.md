@@ -468,6 +468,13 @@ case behaves. An empty queue still just echoes state. **You can drop the
 - **Empty-vs-error (on record, per your note):** a transient CalDAV read failure returns an empty window,
   not an error. Rendering "Nothing scheduled" and letting the next `calendar_events_changed` self-heal is
   the intended contract.
+- **Aurora's two windows.** The panel's Today tab reads today (`start`/`end` = the user's midnights);
+  its Month tab reads the 42 days its grid shows, only while the tab is open, with every refetch (connect,
+  15-minute timer, `calendar_events_changed`, a time-zone change). Every successful reply echoes its
+  `start`/`end`, so each is routed to the window that asked; one for a window no longer open (a month the
+  user left, an earlier today) is dropped. In the grid, a timed event marks every day it overlaps, unlike
+  DAWN's WebUI, which marks only its start day; an all-day event marks `[start_date, end_date)` (DTEND is
+  exclusive). Cancelled occurrences are left out, as in the WebUI.
 
 ### 9.2 Behaviour your reasoning controls must handle
 
