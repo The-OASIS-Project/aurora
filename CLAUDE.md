@@ -144,11 +144,15 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
     notice applied from any tab; "Discuss" sends a chat turn with `email_refs` (one email, words
     required, `email_refs` flag; DAWN's model reads the email through its tool, and a row's `email_ref`
     redraws the chip, which opens the message in the Mail panel; account setup is still
-    WebUI-only, a parity gap).
+    WebUI-only, a parity gap), plus the **Work panel** (`src/work/`: the reads `jobs_request` /
+    `list_jobs`, and `job_action` cancel / resume / delete on the user's own background jobs, as in
+    DAWN's WebUI; its Follow / Open opens a job's conversation with `attach_conversation`, a
+    `load_conversation` that also replays the job's trail, as DAWN's WebUI does: a switch like any
+    picked conversation; a coding run's conversation locks the composer and rests always-on).
   - **Confirm-gated today:** `delete_conversation` (cascade-deletes the conversation's images +
     child background jobs and refuses on a running job), `watch_remove`, `delete_memory_*`,
-    `forget_conversation_memories`, and the Learned list's Undo all and Forget (a single Undo or
-    Keep is not, as in DAWN's WebUI). Rename/pin/enable flips are benign metadata, no gate.
+    `forget_conversation_memories`, the Learned list's Undo all and Forget (a single Undo or
+    Keep is not, as in DAWN's WebUI), and a job's Cancel and Delete (Resume is not). Rename/pin/enable flips are benign metadata, no gate.
 - **Three-space indentation. No em dashes in prose.**
 - **Views are user-arrangeable, not glued to a corner.** The standalone interactive views
   (music player, calendar, HA board) and the notification cards (`src/notify/`) are
@@ -252,12 +256,12 @@ below). The CSS-3D renderer is the only pixel code; Three.js lives only in the a
 (the center reactor) and never crosses the seam.
 
 **Notifications are NOT store-backed** (as of 2026-08-13). Notices - proactive alerts,
-alarms, job/observation toasts, and the sticky jobs card - are self-owned movable cards in
+alarms, job/observation toasts - are self-owned movable cards in
 `src/notify/`, fed by the `notifications` ingest sink, snapping like the instruments
 (`makeMovable` + central dead zone). Their spike/recede/contention/engagement-dim/60s-toast
 lifecycle is a per-frame importance model inside that layer (ticked from the frame loop,
 orthogonal to `makeMovable`: X/Y is placement, Z/blur/opacity is the model), NOT the
-store/choreographer. `spikeNotice` / `renderJobs` route to that sink. In the live DAWN path
+store/choreographer. `spikeNotice` routes to that sink (running jobs are the Work panel's now). In the live DAWN path
 nothing writes the store, so the whole store/choreography/rail/`PanelDrag` pipeline is
 stub-only - kept as the render seam and the extension point for future store-backed panels.
 

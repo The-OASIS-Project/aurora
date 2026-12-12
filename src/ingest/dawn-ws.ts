@@ -42,7 +42,9 @@ import type {
    ConversationItem,
    UploadedDoc,
    UploadedImage,
-   WatchFields
+   WatchFields,
+   JobAction,
+   JobCursor
 } from "./ingest.ts";
 import { TtsPlayback } from "../audio/tts.ts";
 import type { MusicAudio } from "../audio/music.ts";
@@ -154,6 +156,7 @@ const FOREIGN_GATED_FRAMES = new Set([
    "state",
    "metrics_update",
    "stream_start",
+   "stream_resume",
    "stream_delta",
    "stream_end",
    "thinking_start",
@@ -272,8 +275,13 @@ export class DawnIngest implements Ingest {
    private readonly jobsFeed = new JobsFeed(
       (msg) => this.send(msg),
       () => this.sinks,
-      (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts)
+      (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts),
+      () => this.applyCodingLock() // the conversation on screen may turn out to be a coding run's
    );
+   /* The trail steps drawn for the conversation on screen (a followed job's), by seq: a live step
+      can race the replay that comes with an attach, and a reconnect's re-anchor replays them all
+      again. Cleared when another conversation is shown or the history is drawn anew. */
+   private readonly trailSeen = new Set<number>();
    private readonly attentionFeed = new AttentionFeed((id, kind, summary, opts) =>
       this.spikeNotice(id, kind, summary, opts)
    );
@@ -883,12 +891,14 @@ export class DawnIngest implements Ingest {
             most recent conversation into the session, so continuing the chat continues
             it). Jobs are hidden from this list server-side. limit matches the picker's
             page size so pagination math starts on a full page. */
+         /* The caller's active background jobs, for the Work panel. Before the picker's list, whose
+            answer reopens the last conversation: DAWN answers in order, so a job followed before a
+            reload is known by then and reopened with its trail. */
+         ws.send(JSON.stringify({ type: "jobs_request" }));
          this.conversationListFeed.markBootList();
          ws.send(
             JSON.stringify({ type: "list_conversations", payload: { limit: CONV_PAGE, offset: 0 } })
          );
-         /* The caller's active background jobs, for the jobs panel. */
-         ws.send(JSON.stringify({ type: "jobs_request" }));
          /* Subscribe to music: replies with the current music_state and, once a
             track is playing, streams Opus audio as 0x20 binary frames. Subscribe
             alone starts no audio. */
@@ -948,6 +958,7 @@ export class DawnIngest implements Ingest {
             outage that terminal frame is lost (DAWN won't re-broadcast it on reconnect), so it
             would otherwise beep forever. The persistent card carries the state across. */
          this.alarmsFeed.linkDown();
+         this.jobsFeed.linkDown();
          this.schedulerFeed.linkDown();
          this.phone.reset(); // a call's frames can't arrive on a dead link; a reconnect re-asks
          /* No turn survives the link for this view: Stop goes away until one runs again, and a
@@ -1452,8 +1463,13 @@ export class DawnIngest implements Ingest {
             if (this.convId > 0) {
                /* A conversation opened but not yet drawn when the link dropped (the active id ran
                   ahead of the transcript) loads in full too: a re-anchor would point the session
-                  at it while another conversation stays on screen. */
-               if (this.reclaiming || this.convId !== this.drawnConvId) {
+                  at it while another conversation stays on screen. So does a followed job's: it
+                  may have finished meanwhile, and its answer is only in the saved rows. */
+               if (
+                  this.reclaiming ||
+                  this.convId !== this.drawnConvId ||
+                  this.jobsFeed.isJob(this.convId)
+               ) {
                   /* Refused (the conversation gone meanwhile), the replay of an interrupted open
                      goes back to the one on screen, as the open itself would have. */
                   if (!this.reclaiming && this.convId !== this.drawnConvId) {
@@ -1546,6 +1562,12 @@ export class DawnIngest implements Ingest {
             /* Handshake acknowledgement. Nothing to render, but pick up the daemon
                version if this server advertises it (feature-detected; older ones omit). */
             if (typeof p.version === "string") this.dawnVersion = p.version;
+            break;
+
+         case "stream_resume":
+            /* Only a job's stream reaches a viewer (webui_fanout_job_stream_response); another
+               session's partial would never be finished here (its row arrives as message_appended). */
+            if (this.jobsFeed.isJob(Number(p.conversation_id))) this.turn.onFrame(type, p);
             break;
 
          case "turn_waiting":
@@ -1792,17 +1814,8 @@ export class DawnIngest implements Ingest {
             }
             /* Deleted the open conversation: DAWN cleared the session server-side, so
                reset our surface + id to a fresh chat so the transcript doesn't strand. */
-            if (this.pendingDeleteId > 0 && this.pendingDeleteId === this.convId) {
-               this.turn.settleTurnOnSwitch(); // its live turn (if any) is now foreign; don't strand the visuals
-               this.convId = 0;
-               this.showConversation(0);
-               localStorage.removeItem(CONV_KEY); // the resumed conversation is gone
-               this.sinks.conversation.clear();
-               this.turn.setTurnWait(null); // the held bubble it showed on is gone
-               this.sinks.context.clear();
-               this.setActiveTitle(""); // fresh chat
-               this.sinks.conversationList.setActive(0);
-            }
+            if (this.pendingDeleteId > 0 && this.pendingDeleteId === this.convId)
+               this.openConversationDeleted();
             this.pendingDeleteId = 0;
             /* Delete emits no conversation_list_changed; a debounced refresh reconciles the
                list (and closes the same optimistic-revert window as rename/pin). */
@@ -2120,7 +2133,49 @@ export class DawnIngest implements Ingest {
          case "job_update":
          case "jobs_invalidate":
          case "job_notification":
+         case "list_jobs_response":
             this.jobsFeed.onFrame(type, p);
+            break;
+         case "conversation_events":
+         case "conversation_event": {
+            /* A followed job's trail: the replay that follows an attach, then each step live. */
+            if (Number(p.conversation_id) !== this.drawnConvId || !this.drawnConvId) break;
+            const list =
+               type === "conversation_event"
+                  ? [p]
+                  : ((p.events ?? []) as Array<Record<string, unknown>>);
+            for (const e of [...list].sort((a, b) => Number(a.seq) - Number(b.seq))) {
+               const seq = Number(e.seq);
+               if (!(seq > 0) || this.trailSeen.has(seq)) continue;
+               this.trailSeen.add(seq);
+               let payload: Record<string, unknown> | null = null;
+               try {
+                  const v: unknown = typeof e.payload === "string" ? JSON.parse(e.payload) : null;
+                  payload = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+               } catch {
+                  /* not JSON: shown as expired */
+               }
+               this.sinks.conversation.jobEvent?.({
+                  seq,
+                  kind: typeof e.kind === "string" ? e.kind : "",
+                  payload,
+                  createdAt: Number(e.created_at) || 0,
+                  live: type === "conversation_event"
+               });
+            }
+            break;
+         }
+         case "job_action_response":
+            this.jobsFeed.onFrame(type, p);
+            /* Deleted the job open on screen: DAWN cleared the session's conversation, as a
+               conversation's own delete does. */
+            if (
+               p.action === "delete" &&
+               p.ok === true &&
+               Number(p.conversation_id) === this.convId &&
+               this.convId > 0
+            )
+               this.openConversationDeleted();
             break;
 
          case "attention_alert":
@@ -2371,7 +2426,9 @@ export class DawnIngest implements Ingest {
          }
          this.recallFrom = id;
       }
+      if (id !== this.drawnConvId) this.trailSeen.clear();
       this.drawnConvId = id;
+      this.applyCodingLock();
       this.memoryFeed.show(id);
    }
 
@@ -2700,6 +2757,7 @@ export class DawnIngest implements Ingest {
          tool_calls?: unknown; // OpenAI-format array on assistant rows (webui_history.c)
          tool_call_id?: string; // on role:"tool" rows, correlates a result to its call
          is_error?: boolean; // on role:"tool" rows, the persisted confirmed-failure verdict (v81)
+         created_at?: number; // unix seconds
       }>;
       /* First pass: map each tool_call_id -> its result text + failure verdict from the
          `role:"tool"` rows, so a reloaded pill can carry its result (for the expand panel) AND
@@ -2731,7 +2789,8 @@ export class DawnIngest implements Ingest {
                role: "assistant",
                text: notes.prose.trim() ? notes.prose : undefined,
                tools: notes.tools,
-               id
+               id,
+               at: Number(m.created_at) || undefined
             });
             for (let k = 1; k <= notes.consumed; k++) consumedIds.push(Number(rows[i + k].id ?? 0));
             /* A prose-less item isn't stamped by loadHistory (it stamps only text items). */
@@ -2756,6 +2815,7 @@ export class DawnIngest implements Ingest {
             email:
                m.role === "user" ? toEmailRef((m as { email_ref?: unknown }).email_ref) : undefined,
             stopped: (m as { stopped?: unknown }).stopped === true,
+            at: Number(m.created_at) || undefined,
             reasoning:
                m.role === "assistant"
                   ? parseReasoning((m as { reasoning?: unknown }).reasoning)
@@ -2768,6 +2828,7 @@ export class DawnIngest implements Ingest {
          this.turn.keptWait && this.turn.keptWait.conversationId === cid
             ? this.turn.keptWait
             : null;
+      this.trailSeen.clear(); // drawn anew: a job's trail replays after it
       this.sinks.conversation.loadHistory(items, kept?.ref);
       if (kept) {
          this.turn.setTurnWait(null);
@@ -2972,6 +3033,40 @@ export class DawnIngest implements Ingest {
       this.turn.submit(text, attachments);
    }
 
+   /* The conversation on screen was deleted (it, or its background job): DAWN cleared the session
+      server-side, so the surface and id go to a fresh chat and the transcript doesn't strand. */
+   private openConversationDeleted(): void {
+      this.turn.settleTurnOnSwitch(); // its live turn (if any) is now foreign; don't strand the visuals
+      this.convId = 0;
+      this.showConversation(0);
+      localStorage.removeItem(CONV_KEY); // the resumed conversation is gone
+      this.sinks.conversation.clear();
+      this.turn.setTurnWait(null); // the held bubble it showed on is gone
+      this.sinks.context.clear();
+      this.setActiveTitle(""); // fresh chat
+      this.sinks.conversationList.setActive(0);
+   }
+
+   /* A coding run's conversation on screen takes nothing typed or said: what's sent there goes to
+      DAWN, not the agent (DAWN's own page locks it too), and always-on listening rests meanwhile. */
+   private applyCodingLock(): void {
+      const coding = this.drawnConvId > 0 && this.jobsFeed.isCoding(this.drawnConvId);
+      this.sinks?.conversation.setLocked?.(
+         coding
+            ? "A coding run works on its own. Ask DAWN in another conversation to change it."
+            : null
+      );
+      this.voiceInput.hold(coding);
+   }
+
+   /* The Work panel's reads and actions (jobs-feed.ts). */
+   jobsHistory(before?: JobCursor): boolean {
+      return this.jobsFeed.jobsHistory(before);
+   }
+   jobAction(action: JobAction, jobId: number): boolean {
+      return this.jobsFeed.jobAction(action, jobId);
+   }
+
    /* The calendar's Month tab window (calendar-feed.ts). */
    calendarRange(range: { start: number; end: number } | null): void {
       this.calendarFeed.setRange(range);
@@ -3084,6 +3179,7 @@ export class DawnIngest implements Ingest {
       this.stopHeartbeat();
       this.musicFeed.closeMusicStream();
       this.alarmsFeed.linkDown();
+      this.jobsFeed.linkDown();
       this.schedulerFeed.linkDown();
       this.phone.reset();
       this.tts?.stop();
@@ -3234,6 +3330,14 @@ export class DawnIngest implements Ingest {
       Never `text`: a chat message is always attempted, and a refusal says so. */
       const type = (msg as { type?: unknown }).type;
       if (typeof type === "string" && this.unsupportedTypes.has(type)) return false;
+      /* A background job's conversation is opened by attaching, as DAWN's own page does: its
+         history, then its trail replayed from the start (the history is drawn anew), then live.
+         The reply is the same load_conversation_response, matched as a load. */
+      if (type === "load_conversation") {
+         const payload = (msg as { payload: Record<string, unknown> }).payload;
+         if (this.jobsFeed.isJob(Number(payload.conversation_id)))
+            msg = { type: "attach_conversation", payload: { ...payload, last_seq: 0 } };
+      }
       if (type === "set_session_llm") this.llmRev++; // see llmRev
       if (this.ws?.readyState !== WebSocket.OPEN) return false;
       const owed =

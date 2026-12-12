@@ -38,6 +38,8 @@ export interface ConversationPickerOptions {
 }
 
 export interface ConversationPickerController extends ConversationListSink {
+   /* A loaded conversation's title ("" when it isn't on a page read so far, or has none). */
+   titleOf(id: number): string;
    destroy(): void;
 }
 
@@ -496,6 +498,8 @@ export function mountConversationPicker(
 
    /* --- sink -------------------------------------------------------------- */
    const controller: ConversationPickerController = {
+      titleOf: (id) =>
+         (listItems.find((c) => c.id === id) ?? searchItems.find((c) => c.id === id))?.title ?? "",
       setList: (items, o) => {
          if (o.searching) {
             if (!isSearching()) return; // stale search response after the query was cleared (M7)

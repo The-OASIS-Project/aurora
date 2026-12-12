@@ -15,6 +15,8 @@
  * presentation timing (the front/recede state machine). It never decides replies.
  */
 
+import type { JobEvent } from "../ingest/ingest.ts";
+import { trailElement } from "./job-trail.ts";
 import type {
    ActivityStatus,
    ConversationItem,
@@ -73,6 +75,7 @@ export interface ConversationController {
    setSpeaking(speaking: boolean): void;
    startReply(): void;
    appendDelta(delta: string): void;
+   resumeReply(text: string): void;
    endReply(): void;
    showReply(text: string, messageId?: number): void;
    setMemoryMarks(marks: MemoryMark[]): void;
@@ -81,6 +84,8 @@ export interface ConversationController {
    noteMessageId(messageId: number): void;
    hasMessage(messageId: number): boolean;
    showError(text: string): void;
+   jobEvent(event: JobEvent): void;
+   setLocked(note: string | null): void;
    toolCall(call: ToolCall): void;
    toolResult(id: string, result: string, error?: boolean): void;
    thoughtStart(): void;
@@ -1130,10 +1135,16 @@ export function mountConversation(
       canSubmit, which keeps the draft). */
    const sendHint = form.querySelector<HTMLButtonElement>(".composer-hint");
    const onlinePlaceholder = input.placeholder;
+   let linkedNow = true;
+   let lockNote: string | null = null; // see setLocked
+   const showPlaceholder = (): void => {
+      input.placeholder = lockNote ?? (linkedNow ? onlinePlaceholder : "Not connected to DAWN");
+   };
    const setLinked = (linked: boolean): void => {
+      linkedNow = linked;
       form.classList.toggle("composer-offline", !linked);
       if (sendHint) sendHint.disabled = !linked;
-      input.placeholder = linked ? onlinePlaceholder : "Not connected to DAWN";
+      showPlaceholder();
    };
 
    /* While this session's turn runs the send control reads STOP (Enter still sends: DAWN queues
@@ -1254,6 +1265,13 @@ export function mountConversation(
    const appendDelta = (delta: string): void => {
       if (!streaming) startReply();
       streaming!.text += delta;
+      scheduleRender();
+      summon();
+   };
+
+   const resumeReply = (text: string): void => {
+      if (!streaming) startReply();
+      streaming!.text = text;
       scheduleRender();
       summon();
    };
@@ -1419,6 +1437,38 @@ export function mountConversation(
       in-context like the old WebUI (its DawnTranscript system 'Error: ...' entry) rather
       than only a fleeting toast. Plain text (untrusted -> textContent), not a real turn, so
       it is not pushed to messages[]. */
+   /* A step of the followed job's trail (job-trail.ts), at the end of the conversation. */
+   const jobEvent = (ev: JobEvent): void => {
+      const node = trailElement(ev);
+      if (!node) return;
+      win.classList.remove("empty");
+      /* A replayed step goes in before the first row saved after it, as DAWN's own page places it,
+         and before a later step already drawn (a live one that raced the replay); a live one, and
+         one later than everything, at the end. */
+      const after = ev.live
+         ? null
+         : [
+              ...scroll.querySelectorAll<HTMLElement>(":scope > [data-at], :scope > .convo-trail")
+           ].find((a) =>
+              a.dataset.at !== undefined
+                 ? Number(a.dataset.at) > ev.createdAt
+                 : Number(a.dataset.seq) > ev.seq
+           );
+      scroll.insertBefore(node, after ?? null);
+      scrollToEnd();
+   };
+
+   /* A coding run's conversation takes nothing typed or said: the note shows in the composer, and
+      its controls rest until another conversation is on screen. */
+   /* Inert, not disabled: each control's own state (offline, vision, STOP) is left as it is. */
+   const setLocked = (note: string | null): void => {
+      lockNote = note;
+      form.classList.toggle("composer-locked", note !== null);
+      input.disabled = note !== null;
+      showPlaceholder();
+      for (const b of form.querySelectorAll<HTMLButtonElement>("button")) b.inert = note !== null;
+   };
+
    const showError = (text: string): void => {
       win.classList.remove("empty");
       const el = document.createElement("div");
@@ -1521,6 +1571,7 @@ export function mountConversation(
       try {
          for (const it of items) {
             closeToolGroup();
+            const before = scroll.lastElementChild;
             if (it.reasoning) thoughts.saved(it.reasoning); // before the row's text and tools
             if (it.text) {
                const msg = appendMsg(it.role, it.text, it.email);
@@ -1528,6 +1579,10 @@ export function mountConversation(
                if (it.stopped) setStoppedMark(msg, "saved");
             }
             if (it.tools?.length) for (const call of it.tools) toolCall(call);
+            /* When the row was saved, on the first thing drawn for it: a followed job's replayed
+               trail goes in before what came after it (jobEvent). */
+            const first = before ? before.nextElementSibling : scroll.firstElementChild;
+            if (it.at && first instanceof HTMLElement) first.dataset.at = String(it.at);
          }
       } finally {
          bulkLoadingTools = false;
@@ -1961,6 +2016,7 @@ export function mountConversation(
 
    const onSubmit = (e: SubmitEvent): void => {
       e.preventDefault();
+      if (form.classList.contains("composer-locked")) return; // a coding run's conversation
       /* Expand any typed-but-not-picked `:shortcode:` so the user's bubble and the
          text DAWN receives both carry the real glyph. */
       const typed = emojify(input.value.trim());
@@ -2264,12 +2320,15 @@ export function mountConversation(
       setSpeaking,
       startReply,
       appendDelta,
+      resumeReply,
       endReply,
       showReply,
       setMemoryMarks,
       showUser,
       addVisual,
       showError,
+      jobEvent,
+      setLocked,
       toolCall,
       toolResult,
       thoughtStart,

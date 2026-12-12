@@ -199,7 +199,9 @@ export class VoiceInput {
    getMicControl(): MicControl {
       return {
          available: () => this.mic.available,
-         pttStart: () => this.mic.pttStart(),
+         pttStart: () => {
+            if (!this.held) void this.mic.pttStart(); // a coding run on screen takes no speech
+         },
          pttCommit: () => this.mic.pttCommit(),
          pttEnd: () => this.mic.pttEnd(),
          pttCancel: () => this.mic.pttCancel(),
@@ -240,7 +242,19 @@ export class VoiceInput {
       else this.startContinuous();
    }
 
+   /* A coding run's conversation is on screen (what's said there would reach DAWN, not the agent):
+      always-on listening rests, and comes back with another conversation if it was on. */
+   private held = false;
+   hold(on: boolean): void {
+      if (on === this.held) return;
+      this.held = on;
+      if (on && this.continuousOn)
+         this.stopContinuous(false); // keeps resumeContinuous
+      else if (!on) this.resumeIfWanted();
+   }
+
    private startContinuous(): void {
+      if (this.held) return; // resumed when the hold ends (resumeContinuous is kept)
       if (this.continuousOn || !this.mic.available || this.ws?.readyState !== WebSocket.OPEN)
          return;
       this.continuousOn = true;

@@ -39,6 +39,7 @@ import "./styles/docview.css";
 import "./styles/syntax.css";
 import "./styles/context.css";
 import "./styles/memory.css";
+import "./styles/work.css";
 import "./styles/notifications.css";
 import "./styles/dialog.css";
 import "./styles/conversations.css";
@@ -100,6 +101,7 @@ import { mountLibraryPanel } from "./library/library-panel.ts";
 import { mountContextPanel } from "./context/context-panel.ts";
 import { mountMemoryPanel } from "./memory/memory-panel.ts";
 import { mountConversationPicker } from "./conversation-picker/conversation-picker.ts";
+import { mountWorkPanel } from "./work/work-panel.ts";
 import { mountForgetLearned } from "./memory/forget-memories.ts";
 import { Notifications } from "./notify/notifications.ts";
 
@@ -261,6 +263,7 @@ const notifications = new Notifications(
    (target) => {
       inspect.leave(); // what it opens is in the dashboard
       if (target.kind === "conversation") ingest.loadConversation(target.id);
+      else if (target.kind === "job") workPanel.showJob(target.id);
       else emailPanel.openMessage(target.accountId, target.messageId);
    }
 );
@@ -492,6 +495,19 @@ const conversationPicker = mountConversationPicker(stage, {
    onLoadMore: (offset) => ingest.listConversations({ limit: 50, offset })
 });
 
+/* The Work panel: DAWN's background jobs and coding runs, running and finished, with what DAWN
+   allows on each (Cancel, Resume, Delete; the destructive two behind a named confirm). It replaces
+   the old running-jobs card; the Started and Finished notices open it on their job. */
+const workPanel = mountWorkPanel(stage, {
+   history: (before) => ingest.jobsHistory(before),
+   action: (action, id) => ingest.jobAction(action, id),
+   open: (id) => {
+      inspect.leave();
+      ingest.loadConversation(id);
+   },
+   titleOf: (id) => conversationPicker.titleOf(id)
+});
+
 /* The offer to forget what a conversation taught once it goes private (DAWN counts it after
    set_private). A named confirm; only its Forget button reaches the destructive write. */
 const forgetLearned = mountForgetLearned({
@@ -630,6 +646,7 @@ const menu = mountMenu(stage, {
          { id: "watchlist", label: "Watchlist", enabled: watchlistPanel.isVisible() },
          { id: "library", label: "Library", enabled: libraryPanel.isVisible() },
          { id: "context", label: "Context", enabled: contextPanel.isVisible() },
+         { id: "work", label: "Work", enabled: workPanel.isVisible() },
          /* Only on a DAWN that records what memory learned. */
          ...(memoryPanel.isAvailable()
             ? [{ id: "memory", label: "Memory", enabled: memoryPanel.isVisible() }]
@@ -656,6 +673,7 @@ const menu = mountMenu(stage, {
       else if (id === "library") libraryPanel.setVisible(!libraryPanel.isVisible());
       else if (id === "context") contextPanel.setVisible(!contextPanel.isVisible());
       else if (id === "memory") memoryPanel.setVisible(!memoryPanel.isVisible());
+      else if (id === "work") workPanel.setVisible(!workPanel.isVisible());
       else if (id === "clock") hud.clock.setVisible(!hud.clock.isVisible());
       else if (id === "telemetry") hud.status.setVisible(!hud.status.isVisible());
       else store.toggleEnabled(id);
@@ -1063,7 +1081,8 @@ ingest.start({
    notifications,
    conversationList: conversationPicker,
    memoryForget: forgetLearned,
-   memoryBatches: memoryPanel
+   memoryBatches: memoryPanel,
+   work: workPanel
 });
 
 /* 5. Resize: the render layer and anchor own pixels, so they resize; nothing
@@ -1179,6 +1198,7 @@ function dispose(): void {
    libraryPanel.destroy();
    contextPanel.destroy();
    memoryPanel.destroy();
+   workPanel.destroy();
    conversationPicker.destroy();
    notifications.dispose();
    standby.destroy(); // remove the global activity listeners + overlay (or HMR stacks them)

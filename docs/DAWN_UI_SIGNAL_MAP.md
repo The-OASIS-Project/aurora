@@ -290,8 +290,31 @@ and what can't be taken back gets a named confirm, at least wherever the WebUI h
   `_entity`, from the Context panel). The destructive ones (`delete_conversation`,
   `watch_remove`, `delete_memory_*`) are confirm-gated.
 - **Not wired yet (parity gaps):** `set_config` / `set_secrets` / `restart`, user management
-  (`create_user`, `delete_user`, ...), the SAGE **global** attention flag, and `job_action`.
-  (`cancel` and `stop_other_reply` are wired: §9.18.)
+  (`create_user`, `delete_user`, ...) and the SAGE **global** attention flag.
+  (`cancel` and `stop_other_reply` are wired: §9.18. `job_action` is wired: the Work panel, below.)
+- **The Work panel** (`src/work/`, `src/ingest/jobs-feed.ts`) reads `jobs_request` (the running set)
+  and pages `list_jobs` (finished, newest first by `created_at` then id, 25 a page, keyset cursor),
+  follows `job_update` / `jobs_invalidate`, and sends `job_action` cancel / resume / delete on the
+  user's own jobs (Cancel and Delete behind DAWN's WebUI confirms). Where the code differs from
+  WEBSOCKET_PROTOCOL.md: Resume is allowed for `cancelled` too; `jobs_snapshot` and
+  `list_jobs_response` carry `success`; a cancel's `ok` answer is "Cancelling." (the job ends with
+  its own `job_update`); `job_notification.conv_id` is the job's own conversation. Follow (Open, once
+  finished) opens a job's conversation with `attach_conversation {conversation_id, last_seq: 0}`, as
+  DAWN's WebUI View does; Aurora also attaches when the picker opens a job it knows. It is
+  `load_conversation` plus the trail (one handler, `webui_history.c`): the load reply, then
+  `conversation_events`, then `stream_resume` for a reply still being written, then live
+  `conversation_event` and the fanned stream, so it switches the session like any opened
+  conversation. Each event is placed by `created_at` among the rows (which carry `created_at`), a
+  live one at the end, deduped on `seq`. Drawn: `agent_step` / `agent_request` / `agent_end`,
+  `complete`, `resume`, `research_*`, in DAWN's WebUI wording; `tool_call` / `tool_result` /
+  `status` are left to the tool pills. `has_more` replay pages aren't asked for (DAWN's WebUI
+  doesn't either: 200 events). A coding run's conversation locks the composer and rests always-on,
+  since what is said there reaches DAWN's model, not the agent. `stream_resume {conversation_id,
+  stream_id, partial}` comes on any load of a conversation with a reply in flight; Aurora uses it
+  only for a job, whose stream fans out to viewers (another session's goes only to that session, so
+  its reply arrives as `message_appended`), and it replaces an open bubble's text. Trail steps are
+  deduped on a set of seen `seq`s (a live step can race the replay; a reconnect replays them all). Following a job beside the user's own conversation would need a read-only observe verb
+  (not in DAWN).
 
 **`set_tts_enabled`** is a per-connection preference - "don't synthesize voice for MY
 socket" - that touches no global state. It matters beyond a local audio drop: while `tts_enabled` is true DAWN
