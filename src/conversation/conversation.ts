@@ -1570,7 +1570,7 @@ export function mountConversation(
    };
    const bringDraftBack = (conversationId: number): void => {
       const d = asideDrafts.get(conversationId);
-      if (!d) return;
+      if (!d || uploading > 0) return; // an upload on its way would join these words
       if (input.value.trim() || pendingDocs.length || pendingImages.length || pendingEmail) return;
       asideDrafts.delete(conversationId);
       input.value = d.text;
