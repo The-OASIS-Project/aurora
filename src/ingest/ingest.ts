@@ -455,8 +455,28 @@ export interface WorkSink {
    actionDone(id: number, action: JobAction, ok: boolean, message: string): void;
    /* The link dropped: anything waiting on DAWN is let go. */
    linkDown(): void;
+   /* What a coding run waits on from the user, as it stands (none: an empty list). */
+   setRequests(jobId: number, requests: CodingRequest[]): void;
+   /* The user chose to answer a question (its card's Answer): the panel shows it, ready to type. */
+   askAnswer(jobId: number, requestId: number): void;
 }
 export type JobAction = "cancel" | "resume" | "delete";
+
+/* One thing a coding run waits on (DAWN's coding_pending_response): a permission (`line` is DAWN's
+   checked wording, "" when it can't show what is asked, so only Deny is offered; `repo` when allowing
+   on the repo can be offered) or a question (`question` is the agent's own words). `sending` is the
+   decision on its way, `note` a refusal's message. */
+export interface CodingRequest {
+   requestId: number;
+   kind: "permission" | "question";
+   agent: string;
+   line: string;
+   repo: string;
+   question: string;
+   sending: CodingDecision | null;
+   note: string;
+}
+export type CodingDecision = "allow" | "allow_repo" | "deny" | "answer";
 
 /* One step of a background job's trail (DAWN's conversation_event, or one of a conversation_events
    replay): a coding agent's step, question or report, a research round, the job's end. `payload` is
@@ -1152,6 +1172,15 @@ export interface Ingest {
       Each says whether it was sent. */
    jobsHistory(before?: JobCursor): boolean;
    jobAction(action: JobAction, jobId: number): boolean;
+   /* The user's answer to what a coding run waits on (coding_reply). False: not sent. */
+   codingReply(
+      jobId: number,
+      requestId: number,
+      decision: CodingDecision,
+      answer?: string
+   ): boolean;
+   /* What the coding runs wait on, read again (the Work panel came up). */
+   codingRefresh(): void;
    /* The window the calendar's Month tab shows (epoch seconds), read now and kept current until
       it's closed (null). */
    calendarRange(range: { start: number; end: number } | null): void;

@@ -148,7 +148,10 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
     `list_jobs`, and `job_action` cancel / resume / delete on the user's own background jobs, as in
     DAWN's WebUI; its Follow / Open opens a job's conversation with `attach_conversation`, a
     `load_conversation` that also replays the job's trail, as DAWN's WebUI does: a switch like any
-    picked conversation; a coding run's conversation locks the composer and rests always-on).
+    picked conversation; a coding run's conversation locks the composer and rests always-on; and
+    what a coding run waits on: the read `coding_pending` and `coding_reply` allow / allow_repo /
+    deny / answer, one gesture on its "needs you" card or in the panel, as in DAWN's WebUI, no
+    confirm).
   - **Confirm-gated today:** `delete_conversation` (cascade-deletes the conversation's images +
     child background jobs and refuses on a running job), `watch_remove`, `delete_memory_*`,
     `forget_conversation_memories`, the Learned list's Undo all and Forget (a single Undo or

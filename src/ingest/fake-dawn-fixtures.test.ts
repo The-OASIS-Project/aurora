@@ -670,6 +670,15 @@ describe("the fake's interactive requests", () => {
       expect(loaded.payload.messages[0].content).toBe("Fix the login redirect");
       expect(events.type).toBe("conversation_events");
       expect(events.payload.events.map((e: { seq: number }) => e.seq)).toEqual([2, 3]);
+      /* What the coding run waits on, to every tab; a reply checked against the open request. */
+      expect(send("coding_pending", { jobs: [9001, 9002] })).toEqual([]);
+      const asked = to({ except: "" }).at(-1)!;
+      expect(asked.type).toBe("coding_pending_response");
+      expect(asked.payload.jobs.map((j: { job: number }) => j.job)).toEqual([9001]);
+      send("coding_reply", { job: 9001, request_id: 12, decision: "allow", line: "other" });
+      expect(to({ except: "" }).at(-1)!.payload.ok).toBe(false);
+      send("coding_reply", { job: 9001, request_id: 13, decision: "answer", answer: "Yes" });
+      expect(to({ except: "" }).at(-1)!.payload).toMatchObject({ request_id: 13, ok: true });
    });
 
    it("the schedule: listed, skipped and cleared, every tab told, a refusal named", () => {

@@ -11,8 +11,16 @@
  * is bound via textContent.
  */
 
-import type { Job, JobAction, JobCursor, WorkSink } from "../ingest/ingest.ts";
+import type {
+   CodingDecision,
+   CodingRequest,
+   Job,
+   JobAction,
+   JobCursor,
+   WorkSink
+} from "../ingest/ingest.ts";
 import { isActive } from "../ingest/jobs-feed.ts";
+import { ANSWER_MAX_BYTES, describe } from "../ingest/coding-feed.ts";
 import { makeMovable } from "../render/movable.ts";
 import { makeListCard } from "../render/list-card.ts";
 import { addCorners } from "../render/corners.ts";
@@ -27,6 +35,10 @@ export interface WorkPanelOptions {
    open(jobId: number): void;
    /* The title of a conversation the picker has loaded ("" if unknown). */
    titleOf(conversationId: number): string;
+   /* The user's answer to what a coding run waits on. False: not sent. */
+   reply(jobId: number, requestId: number, decision: CodingDecision, answer?: string): boolean;
+   /* What the coding runs wait on, read again (the panel came up). */
+   refreshRequests(): void;
 }
 
 export interface WorkPanelController extends WorkSink {
@@ -103,6 +115,9 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
    const rowNote = new Map<number, string>(); // an action DAWN refused: its message
    const timers = new Map<number, number>();
    let reread = false; // the link dropped: the finished list is read again when it's back
+   const requests = new Map<number, CodingRequest[]>(); // what each coding run waits on
+   const drafts = new Map<string, string>(); // an answer being typed, by job:request
+   const tooLong = new Set<string>(); // an answer over DAWN's limit, said on its request
    let marked = 0;
    let markTimer = 0;
    const now = (): number => Math.floor(Date.now() / 1000);
@@ -203,6 +218,7 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
       if (job.coding) parts.push("Coding");
       if (isActive(job)) {
          if (stopping.has(job.id)) parts.push("stopping");
+         else if (requests.get(job.id)?.length) parts.push("waiting for you");
          else if (job.status === "queued") parts.push("waiting to start");
          else parts.push(`running ${duration(now() - (job.startedAt || job.createdAt))}`);
       } else {
@@ -245,6 +261,7 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          );
       const note = rowNote.get(job.id);
       if (note) body.appendChild(text("div", "work-error", note));
+      for (const r of requests.get(job.id) ?? []) body.appendChild(ask(job.id, r));
       const actions = document.createElement("div");
       actions.className = "work-actions";
       const label = busy.get(job.id);
@@ -276,6 +293,76 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
       if (actions.childElementCount) body.appendChild(actions);
       r.append(dot, body);
       return r;
+   };
+
+   /* One thing a coding run waits on: what it asks, and the user's choices (a reply box for a
+      question). Its words are the agent's: set as text. */
+   const ask = (job: number, r: CodingRequest): HTMLElement => {
+      const key = `${job}:${r.requestId}`;
+      /* DAWN takes one reply per run at a time: its other requests wait for that one's answer. */
+      const busy = (requests.get(job) ?? []).some((o) => o.sending);
+      const box = document.createElement("div");
+      box.className = "work-ask";
+      box.appendChild(text("div", "work-ask-what", describe(r)));
+      box.dir = "auto";
+      if (r.note) box.appendChild(text("div", "work-error", r.note));
+      if (tooLong.has(key))
+         box.appendChild(
+            text("div", "work-error", "That answer is too long for DAWN; shorten it.")
+         );
+      const choice = (decision: CodingDecision, label: string, answer?: () => string | null) => {
+         const b = button(r.sending === decision ? "Sending…" : label, `${key}:${decision}`, () => {
+            if (busy) return;
+            if (!answer) return void opts.reply(job, r.requestId, decision);
+            const words = answer();
+            if (words) opts.reply(job, r.requestId, decision, words);
+         });
+         if (busy) b.setAttribute("aria-disabled", "true");
+         return b;
+      };
+      const actions = document.createElement("div");
+      actions.className = "work-ask-actions";
+      if (r.kind === "question") {
+         const input = document.createElement("textarea");
+         input.className = "work-answer";
+         input.rows = 2;
+         input.placeholder = "Your answer";
+         input.setAttribute("aria-label", "Your answer to the agent");
+         input.dataset.key = `${key}:text`;
+         input.value = drafts.get(key) ?? "";
+         input.readOnly = busy;
+         input.addEventListener("input", () => {
+            drafts.set(key, input.value);
+            if (tooLong.delete(key)) render();
+         });
+         const words = (): string | null => {
+            const t = input.value.trim();
+            if (!t) return null;
+            if (new TextEncoder().encode(t).length > ANSWER_MAX_BYTES) {
+               tooLong.add(key);
+               render();
+               return null;
+            }
+            return t;
+         };
+         const send = choice("answer", "Send", words);
+         input.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+               e.preventDefault();
+               send.click();
+            }
+         });
+         box.appendChild(input);
+         actions.append(send, choice("deny", "Decline"));
+      } else {
+         if (r.line) {
+            actions.appendChild(choice("allow", "Allow for this task"));
+            if (r.repo) actions.appendChild(choice("allow_repo", `Always in ${r.repo}`));
+         }
+         actions.appendChild(choice("deny", "Deny"));
+      }
+      box.appendChild(actions);
+      return box;
    };
 
    const render = (): void => {
@@ -343,11 +430,14 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
    /* --- show and hide ----------------------------------------------------- */
    const showing = (): void => {
       if (!historyAsked) askHistory();
+      opts.refreshRequests();
    };
    if (vis.isVisible()) queueMicrotask(showing);
 
    let tick = window.setInterval(() => {
-      if (vis.isVisible() && active.length && !document.hidden) render();
+      /* Not while an answer is being typed: a redraw would break an input method's word. */
+      const typing = document.activeElement?.classList.contains("work-answer") === true;
+      if (vis.isVisible() && active.length && !document.hidden && !typing) render();
    }, TICK_MS);
 
    render();
@@ -436,6 +526,21 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          }
          render();
       },
+      setRequests: (job, reqs) => {
+         if (reqs.length) requests.set(job, reqs);
+         else requests.delete(job);
+         /* An answered request's draft and note go with it. */
+         for (const k of [...drafts.keys(), ...tooLong])
+            if (k.startsWith(`${job}:`) && !reqs.some((r) => k === `${job}:${r.requestId}`)) {
+               drafts.delete(k);
+               tooLong.delete(k);
+            }
+         render();
+      },
+      askAnswer: (job, requestId) => {
+         controller.showJob(job);
+         focusKey(`${job}:${requestId}:text`)?.focus();
+      },
       isVisible: vis.isVisible,
       setVisible: (on) => {
          vis.setVisible(on);
@@ -448,7 +553,8 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          window.clearTimeout(markTimer);
          markTimer = window.setTimeout(() => {
             marked = 0;
-            render();
+            /* In place, not a redraw: an answer may be being typed in that row. */
+            list.querySelector(".work-row.marked")?.classList.remove("marked");
          }, HIGHLIGHT_MS);
          render();
          list.querySelector(`[data-job="${jobId}"]`)?.scrollIntoView({ block: "nearest" });
