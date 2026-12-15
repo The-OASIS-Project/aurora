@@ -1553,11 +1553,13 @@ export function mountConversation(
       if (uploading > 0) return;
       const text = input.value;
       if (!text.trim() && !pendingDocs.length && !pendingImages.length && !pendingEmail) return;
+      /* One already aside for it (not brought back over other words): both are kept. */
+      const had = asideDrafts.get(conversationId);
       asideDrafts.set(conversationId, {
-         text,
-         docs: pendingDocs,
-         images: pendingImages,
-         email: pendingEmail
+         text: had ? [had.text, text].filter((t) => t.trim()).join("\n\n") : text,
+         docs: [...(had?.docs ?? []), ...pendingDocs],
+         images: [...(had?.images ?? []), ...pendingImages],
+         email: pendingEmail ?? had?.email ?? null
       });
       input.value = "";
       pendingDocs = [];

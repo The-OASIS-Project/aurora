@@ -92,6 +92,13 @@ describe("conversation links in the view", () => {
       input.value = "";
       view.bringDraftBack(42);
       expect(input.value).toBe("half a thought");
+      /* Set aside again before it came back: both are kept. */
+      input.value = "one";
+      view.setDraftAside(42);
+      input.value = "two";
+      view.setDraftAside(42);
+      view.bringDraftBack(42);
+      expect(input.value).toBe("one\n\ntwo");
       view.setBack("Garden plans");
       expect(document.querySelector(".convo-back")!.textContent).toBe("Back to Garden plans");
       view.setBack(null);

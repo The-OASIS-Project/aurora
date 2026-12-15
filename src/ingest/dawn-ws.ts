@@ -2733,7 +2733,6 @@ export class DawnIngest implements Ingest {
          /* One the user opened (a picker row, a batch's title) whose conversation is gone: back to
             the one still open, which DAWN's session never left, unless something else has moved
             the view since. Turns must not go to a conversation that doesn't exist. */
-         if (load) this.links.refused(load.id);
          if (load) this.returnFromOpen(load);
          else
             this.spikeNotice("conv-load", "conversation", "Could not open that conversation", {
@@ -2910,6 +2909,7 @@ export class DawnIngest implements Ingest {
       restore?: boolean;
       retry?: { id: number; purpose: LoadPurpose };
    }): void {
+      this.links.refused(load.id); // a link's open: its words come back, and it can be tried again
       if (load.back !== undefined && this.convId === load.id) {
          this.convId = load.back;
          this.sinks.conversationList.setActive(load.back);
