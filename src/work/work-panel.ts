@@ -551,7 +551,8 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          window.clearTimeout(markTimer);
          markTimer = window.setTimeout(() => {
             marked = 0;
-            render();
+            /* In place, not a redraw: an answer may be being typed in that row. */
+            list.querySelector(".work-row.marked")?.classList.remove("marked");
          }, HIGHLIGHT_MS);
          render();
          list.querySelector(`[data-job="${jobId}"]`)?.scrollIntoView({ block: "nearest" });

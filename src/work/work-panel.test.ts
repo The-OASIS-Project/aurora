@@ -268,6 +268,7 @@ describe("what a coding run waits on, in the Work panel", () => {
    });
 
    it("keeps an answer being typed across a redraw; Enter sends it; too long is said", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       const t = mount();
       t.panel.setActive([job(7, { coding: true })], false);
       t.panel.setRequests(7, [request({ requestId: 13, kind: "question", question: "Which?" })]);
@@ -280,6 +281,10 @@ describe("what a coding run waits on, in the Work panel", () => {
       box = document.querySelector<HTMLTextAreaElement>(".work-answer")!;
       expect(box.value).toBe("main");
       expect(document.activeElement).toBe(box);
+      /* The highlight ends without rebuilding the box being typed in. */
+      vi.advanceTimersByTime(5000);
+      expect(document.querySelector(".work-answer")).toBe(box);
+      expect(document.querySelector(".work-row.marked")).toBeNull();
       box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
       expect(t.reply).toHaveBeenCalledWith(7, 13, "answer", "main");
       box.value = "é".repeat(1001); // 2002 bytes

@@ -19,7 +19,9 @@ const OFFLINE = "Not connected; try again in a moment.";
 export class CodingFeed {
    private readonly pending = new Map<number, CodingRequest[]>();
    private readonly nonces = new Map<string, string>(); // job:request -> this tab's reply on its way
-   private tracked = ""; // the running coding runs last asked about (sorted ids)
+   /* The running coding runs last asked about (sorted ids); null: not asked since connecting, so the
+      first running set asks even when it's empty (the run on screen may have ended meanwhile). */
+   private tracked: string | null = null;
    private readonly shownCards = new Map<string, string>(); // card id -> what it shows (a re-ask doesn't re-spike it)
    private nonceSeq = 0;
 
@@ -69,7 +71,7 @@ export class CodingFeed {
       if (p.kind === "agent_end") this.set(id, []);
       else if (
          p.kind === "agent_request" &&
-         (this.tracked.split(",").includes(String(id)) || id === this.shown())
+         ((this.tracked ?? "").split(",").includes(String(id)) || id === this.shown())
       )
          this.ask([id]); // DAWN merges asks that come close together
    }
@@ -159,7 +161,7 @@ export class CodingFeed {
       read again once it's back (with the running set). */
    linkDown(): void {
       this.nonces.clear();
-      this.tracked = "";
+      this.tracked = null;
       for (const [job, reqs] of this.pending)
          if (reqs.some((r) => r.sending))
             this.set(

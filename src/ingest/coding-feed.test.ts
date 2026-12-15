@@ -143,6 +143,19 @@ describe("the coding feed", () => {
       expect(cards.size).toBe(0);
    });
 
+   it("after a reconnect, asks about the run on screen even with nothing running", () => {
+      const f = feed();
+      shown = 7;
+      f.track([7]);
+      f.onFrame("coding_pending_response", pending(7, [permission]));
+      f.linkDown();
+      sent = [];
+      f.track([]); // it ended while the link was down
+      expect(sent).toEqual([{ type: "coding_pending", payload: { jobs: [7] } }]);
+      f.onFrame("coding_pending_response", pending(7, []));
+      expect(cards.size).toBe(0);
+   });
+
    it("lets go of a finished run's requests, but keeps the one on screen's", () => {
       const f = feed();
       f.track([7, 8]);
