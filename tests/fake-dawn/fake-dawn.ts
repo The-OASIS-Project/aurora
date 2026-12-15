@@ -87,7 +87,9 @@ export const INTERACTIVE = new Set([
    "jobs_request",
    "list_jobs",
    "job_action",
-   "attach_conversation"
+   "attach_conversation",
+   "coding_pending",
+   "coding_reply"
 ]);
 
 /* Who a pushed frame goes to: one connection, or every connection but one. */
@@ -964,6 +966,12 @@ export class FakeDawn {
             }
             c.conversation = id;
             return out;
+         }
+         case "coding_pending":
+         case "coding_reply": {
+            /* To every tab of the user, the asker among them (webui_coding.c). */
+            for (const f of this.jobs.coding(type, payload).push) this.push(f, { except: "" });
+            return [];
          }
          case "jobs_request":
          case "list_jobs":

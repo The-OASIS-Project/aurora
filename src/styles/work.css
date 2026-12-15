@@ -189,3 +189,40 @@
    outline: 1px solid var(--accent);
    outline-offset: 2px;
 }
+
+/* What a coding run waits on from the user (a permission or a question): amber, as what needs
+   you is everywhere, its choices always shown (not only on hover). */
+.work-ask {
+   margin-top: 0.35rem;
+   padding: 0.45rem 0.55rem;
+   display: flex;
+   flex-direction: column;
+   gap: 0.35rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+   background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+.work-ask-what {
+   font-size: var(--fs-label);
+   color: var(--warn-glow);
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+}
+.work-ask-actions {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 0.35rem;
+}
+.work-answer {
+   box-sizing: border-box;
+   width: 100%;
+   resize: vertical;
+   padding: 0.3rem 0.4rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   color: var(--text);
+   background: color-mix(in srgb, var(--ground) 60%, transparent);
+   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.work-answer:focus-visible {
+   outline: 1px solid var(--accent);
+}

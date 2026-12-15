@@ -103,6 +103,10 @@ export class StubIngest implements Ingest {
    }
    openLinked(): void {}
    linkBack(): void {}
+   codingReply(): boolean {
+      return false;
+   }
+   codingRefresh(): void {}
    scheduleCancel(_eventId: number, _occurrence: boolean): boolean {
       return false;
    }

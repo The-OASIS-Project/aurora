@@ -45,6 +45,7 @@ import type {
    WatchFields,
    ConversationRef,
    JobAction,
+   CodingDecision,
    JobCursor
 } from "./ingest.ts";
 import { TtsPlayback } from "../audio/tts.ts";
@@ -81,6 +82,7 @@ import { LibraryFeed } from "./library-feed.ts";
 import { AlarmsFeed } from "./alarms-feed.ts";
 import { JobsFeed } from "./jobs-feed.ts";
 import { ConversationLinks, toRefs } from "./conversation-links.ts";
+import { CODING_NOTICE_PREFIX, CodingFeed } from "./coding-feed.ts";
 import { AttentionFeed } from "./attention-feed.ts";
 import { MusicFeed } from "./music-feed.ts";
 import { ModelFeed } from "./model-feed.ts";
@@ -287,6 +289,13 @@ export class DawnIngest implements Ingest {
       () => ({ id: this.drawnConvId, title: this.drawnTitle }),
       () => this.isLinkLive()
    );
+   private readonly codingFeed = new CodingFeed(
+      (msg) => this.send(msg),
+      () => this.sinks,
+      (id) => this.jobsFeed.titleOf(id),
+      () => (this.jobsFeed.isCoding(this.drawnConvId) ? this.drawnConvId : 0)
+   );
+   private askedCoding = 0; // the coding run on screen whose requests were last asked about
    /* The trail steps drawn for the conversation on screen (a followed job's), by seq: a live step
       can race the replay that comes with an attach, and a reconnect's re-anchor replays them all
       again. Cleared when another conversation is shown or the history is drawn anew. */
@@ -968,6 +977,7 @@ export class DawnIngest implements Ingest {
             would otherwise beep forever. The persistent card carries the state across. */
          this.alarmsFeed.linkDown();
          this.jobsFeed.linkDown();
+         this.codingFeed.linkDown();
          this.schedulerFeed.linkDown();
          this.phone.reset(); // a call's frames can't arrive on a dead link; a reconnect re-asks
          /* No turn survives the link for this view: Stop goes away until one runs again, and a
@@ -2144,9 +2154,17 @@ export class DawnIngest implements Ingest {
          case "job_notification":
          case "list_jobs_response":
             this.jobsFeed.onFrame(type, p);
+            /* What the running coding runs wait on follows the running set. */
+            if (type === "jobs_snapshot" || type === "job_update")
+               this.codingFeed.track(this.jobsFeed.activeCoding());
+            break;
+         case "coding_pending_response":
+         case "coding_reply_response":
+            this.codingFeed.onFrame(type, p);
             break;
          case "conversation_events":
          case "conversation_event": {
+            if (type === "conversation_event") this.codingFeed.noteEvent(p); // any job's, any tab's
             /* A followed job's trail: the replay that follows an attach, then each step live. */
             if (Number(p.conversation_id) !== this.drawnConvId || !this.drawnConvId) break;
             const list =
@@ -3081,6 +3099,10 @@ export class DawnIngest implements Ingest {
             : null
       );
       this.voiceInput.hold(coding);
+      /* A coding run opened: what it waits on, fresh (as DAWN's own page does). */
+      const shown = coding ? this.drawnConvId : 0;
+      if (shown && shown !== this.askedCoding) this.codingFeed.refresh();
+      this.askedCoding = shown;
    }
 
    /* The Work panel's reads and actions (jobs-feed.ts). */
@@ -3089,6 +3111,18 @@ export class DawnIngest implements Ingest {
    }
    jobAction(action: JobAction, jobId: number): boolean {
       return this.jobsFeed.jobAction(action, jobId);
+   }
+   /* What coding runs wait on (coding-feed.ts). */
+   codingReply(
+      jobId: number,
+      requestId: number,
+      decision: CodingDecision,
+      answer?: string
+   ): boolean {
+      return this.codingFeed.reply(jobId, requestId, decision, answer);
+   }
+   codingRefresh(): void {
+      this.codingFeed.refresh();
    }
 
    /* The calendar's Month tab window (calendar-feed.ts). */
@@ -3129,6 +3163,10 @@ export class DawnIngest implements Ingest {
       }
       if (id === PHONE_NOTICE_ID) {
          this.phone.action(action); // Answer / Reject / Hang Up / Minimize / Expand
+         return;
+      }
+      if (id.startsWith(CODING_NOTICE_PREFIX)) {
+         this.codingFeed.onNoticeAction(id, action); // a coding run's request: allow, deny, answer
          return;
       }
       if (id === MEMORY_NOTICE_ID) {
@@ -3204,6 +3242,7 @@ export class DawnIngest implements Ingest {
       this.musicFeed.closeMusicStream();
       this.alarmsFeed.linkDown();
       this.jobsFeed.linkDown();
+      this.codingFeed.linkDown();
       this.schedulerFeed.linkDown();
       this.phone.reset();
       this.tts?.stop();

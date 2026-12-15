@@ -315,6 +315,17 @@ and what can't be taken back gets a named confirm, at least wherever the WebUI h
   its reply arrives as `message_appended`), and it replaces an open bubble's text. Trail steps are
   deduped on a set of seen `seq`s (a live step can race the replay; a reconnect replays them all). Following a job beside the user's own conversation would need a read-only observe verb
   (not in DAWN).
+- **What a coding run waits on** (`src/ingest/coding-feed.ts`): `coding_pending {jobs}` (16 at
+  most) for the running coding runs and the one on screen, asked when that set changes, when one of
+  them sends a live `conversation_event` with `kind: "agent_request"` (DAWN sends job steps to every
+  tab of the user, attached or not), after a reconnect and when the Work panel comes up; an
+  `agent_end` clears what that run waited on. Each request of `coding_pending_response` (to every
+  tab) becomes a "needs you" card (persist, never evicted) and a block on the run's Work row:
+  a permission offers Allow for this task / Always in `repo` (only with `repo`) / Deny, or Deny
+  alone when `line` is empty; a question offers Answer (the panel's reply box, 2000 bytes at most)
+  and Decline (`deny`). `coding_reply {job, request_id, decision, line | answer, nonce}`; its
+  `coding_reply_response` goes to every tab: `ok` drops the request wherever it shows, and a
+  refusal of this tab's `nonce` is said on the request, which is asked about again.
 
 **`set_tts_enabled`** is a per-connection preference - "don't synthesize voice for MY
 socket" - that touches no global state. It matters beyond a local audio drop: while `tts_enabled` is true DAWN

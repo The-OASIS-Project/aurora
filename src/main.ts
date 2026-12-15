@@ -496,7 +496,8 @@ const conversationPicker = mountConversationPicker(stage, {
 });
 
 /* The Work panel: DAWN's background jobs and coding runs, running and finished, with what DAWN
-   allows on each (Cancel, Resume, Delete; the destructive two behind a named confirm). It replaces
+   allows on each (Cancel, Resume, Delete; the destructive two behind a named confirm), and what a
+   coding run waits on from the user (a permission or a question, also a card). It replaces
    the old running-jobs card; the Started and Finished notices open it on their job. */
 const workPanel = mountWorkPanel(stage, {
    history: (before) => ingest.jobsHistory(before),
@@ -505,7 +506,9 @@ const workPanel = mountWorkPanel(stage, {
       inspect.leave();
       ingest.loadConversation(id);
    },
-   titleOf: (id) => conversationPicker.titleOf(id)
+   titleOf: (id) => conversationPicker.titleOf(id),
+   reply: (job, request, decision, answer) => ingest.codingReply(job, request, decision, answer),
+   refreshRequests: () => ingest.codingRefresh()
 });
 
 /* The offer to forget what a conversation taught once it goes private (DAWN counts it after

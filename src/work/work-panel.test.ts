@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Job } from "../ingest/ingest.ts";
+import type { CodingRequest, Job } from "../ingest/ingest.ts";
 import { closeDialog } from "../menu/dialog.ts";
 import { duration, mountWorkPanel } from "./work-panel.ts";
 
@@ -51,11 +51,14 @@ function mount() {
    const history = vi.fn(() => true);
    const action = vi.fn(() => true);
    const open = vi.fn();
+   const reply = vi.fn(() => true);
    const panel = mountWorkPanel(document.body, {
       history,
       action,
       open,
-      titleOf: (id) => (id === 1 ? "Aurora's login bug" : "")
+      titleOf: (id) => (id === 1 ? "Aurora's login bug" : ""),
+      reply,
+      refreshRequests: () => {}
    });
    const rows = (): string[] =>
       [...document.querySelectorAll(".work-row .work-name")].map((e) => e.textContent ?? "");
@@ -69,7 +72,7 @@ function mount() {
          .click();
       await tick();
    };
-   return { panel, history, action, open, rows, button, confirm };
+   return { panel, history, action, open, reply, rows, button, confirm };
 }
 
 describe("the Work panel", () => {
@@ -230,5 +233,68 @@ describe("the Work panel", () => {
 describe("a job's time", () => {
    it("reads in seconds, minutes, then hours", () => {
       expect([duration(40), duration(360), duration(3840)]).toEqual(["40 s", "6 min", "1 h 4 min"]);
+   });
+});
+
+const request = (o: Partial<CodingRequest>): CodingRequest => ({
+   requestId: 12,
+   kind: "permission",
+   agent: "Claude Code",
+   line: "reach `pypi.org`",
+   repo: "aurora",
+   question: "",
+   sending: null,
+   note: "",
+   ...o
+});
+
+describe("what a coding run waits on, in the Work panel", () => {
+   it("shows the request on its row, and sends the choice", () => {
+      const t = mount();
+      t.panel.setActive([job(7, { coding: true })], false);
+      t.panel.setRequests(7, [request({})]);
+      const row = document.querySelector('[data-job="7"]')!;
+      expect(row.querySelector(".work-meta")!.textContent).toContain("waiting for you");
+      expect(row.querySelector(".work-ask-what")!.textContent).toBe(
+         "Claude Code wants to reach `pypi.org`."
+      );
+      t.button(7, "Always in aurora")!.click();
+      expect(t.reply).toHaveBeenCalledWith(7, 12, "allow_repo");
+      /* On its way: one choice at a time. */
+      t.panel.setRequests(7, [request({ sending: "allow_repo" })]);
+      expect(t.button(7, "Sending…")!.getAttribute("aria-disabled")).toBe("true");
+      t.button(7, "Deny")!.click();
+      expect(t.reply).toHaveBeenCalledTimes(1);
+   });
+
+   it("keeps an answer being typed across a redraw; Enter sends it; too long is said", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const t = mount();
+      t.panel.setActive([job(7, { coding: true })], false);
+      t.panel.setRequests(7, [request({ requestId: 13, kind: "question", question: "Which?" })]);
+      t.panel.askAnswer(7, 13);
+      let box = document.querySelector<HTMLTextAreaElement>(".work-answer")!;
+      expect(document.activeElement).toBe(box);
+      box.value = "main";
+      box.dispatchEvent(new Event("input"));
+      t.panel.setActive([job(7, { coding: true })], false); // a redraw
+      box = document.querySelector<HTMLTextAreaElement>(".work-answer")!;
+      expect(box.value).toBe("main");
+      expect(document.activeElement).toBe(box);
+      /* The highlight ends without rebuilding the box being typed in. */
+      vi.advanceTimersByTime(5000);
+      expect(document.querySelector(".work-answer")).toBe(box);
+      expect(document.querySelector(".work-row.marked")).toBeNull();
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(t.reply).toHaveBeenCalledWith(7, 13, "answer", "main");
+      box.value = "é".repeat(1001); // 2002 bytes
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(t.reply).toHaveBeenCalledTimes(1);
+      expect(document.querySelector('[data-job="7"] .work-error')!.textContent).toContain(
+         "too long"
+      );
+      /* Answered: the request and its draft go. */
+      t.panel.setRequests(7, []);
+      expect(document.querySelector(".work-answer")).toBeNull();
    });
 });

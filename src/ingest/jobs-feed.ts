@@ -42,6 +42,7 @@ export class JobsFeed {
       opened by attaching (its trail replays), and a coding run's takes nothing typed. */
    private readonly jobs = new Set<number>();
    private readonly coding = new Set<number>();
+   private readonly titles = new Map<number, string>();
    private historyBusy = false;
    private historyAgain = false; // the list changed while a page was on its way: read the first again
    private historyTimer = 0;
@@ -60,6 +61,13 @@ export class JobsFeed {
    isCoding(id: number): boolean {
       return this.coding.has(id);
    }
+   /* The coding runs running now. */
+   activeCoding(): number[] {
+      return [...this.active].filter((id) => this.coding.has(id));
+   }
+   titleOf(id: number): string {
+      return this.titles.get(id) ?? "";
+   }
    /* Note jobs seen; tells onKnown when one is new. */
    private know(list: Job[]): void {
       let fresh = false;
@@ -67,6 +75,7 @@ export class JobsFeed {
          if (!this.jobs.has(j.id)) fresh = true;
          this.jobs.add(j.id);
          if (j.coding) this.coding.add(j.id);
+         if (j.title) this.titles.set(j.id, j.title);
       }
       if (fresh) this.onKnown();
    }
