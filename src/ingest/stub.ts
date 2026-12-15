@@ -101,6 +101,10 @@ export class StubIngest implements Ingest {
    jobAction(): boolean {
       return false;
    }
+   codingReply(): boolean {
+      return false;
+   }
+   codingRefresh(): void {}
    scheduleCancel(_eventId: number, _occurrence: boolean): boolean {
       return false;
    }

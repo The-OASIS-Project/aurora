@@ -34,9 +34,26 @@ const TERMINAL = new Set(["done", "failed", "interrupted", "cancelled"]);
 
 export class JobStore {
    private readonly jobs: Wire[] = [];
+   /* What the coding run waits on (webui_coding.c via the agent gateway): a permission it can
+      show, with the repo to allow on, and a question. */
+   private readonly requests = new Map<number, Array<Record<string, unknown>>>();
 
    constructor(seeded: boolean, now = Math.floor(Date.now() / 1000)) {
       if (!seeded) return;
+      this.requests.set(9001, [
+         {
+            request_id: 12,
+            kind: "permission",
+            line: "reach the host `registry.npmjs.org`",
+            repo: "aurora"
+         },
+         {
+            request_id: 13,
+            kind: "question",
+            line: "",
+            question: "Keep the old redirect as a fallback?"
+         }
+      ]);
       const job = (
          o: Partial<Wire> & Pick<Wire, "conversation_id" | "title" | "status">
       ): Wire => ({
@@ -162,6 +179,51 @@ export class JobStore {
             }
          }
       ];
+   }
+
+   /* coding_pending → coding_pending_response, and coding_reply → coding_reply_response; both go to
+      every tab of the user. Only the user's coding jobs are answered for. */
+   coding(type: string, payload: Record<string, unknown>): JobsOut {
+      if (type === "coding_pending") {
+         const ids = ((payload.jobs ?? []) as unknown[]).map(Number);
+         const jobs = this.jobs
+            .filter((j) => j.kind === "coding" && ids.includes(j.conversation_id))
+            .map((j) => ({
+               job: j.conversation_id,
+               agent: "Claude Code",
+               model: "claude-sonnet-5",
+               requests: this.requests.get(j.conversation_id) ?? []
+            }));
+         return { reply: [], push: [{ type: "coding_pending_response", payload: { jobs } }] };
+      }
+      const job = Number(payload.job);
+      const requestId = Number(payload.request_id);
+      const open = this.requests.get(job) ?? [];
+      const req = open.find((r) => r.request_id === requestId);
+      const answer = (ok: boolean, message: string) => ({
+         reply: [],
+         push: [
+            {
+               type: "coding_reply_response",
+               payload: { job, request_id: requestId, nonce: payload.nonce, ok, message }
+            }
+         ]
+      });
+      if (!req) return answer(false, "That request isn't open any more.");
+      const decision = String(payload.decision);
+      if (
+         decision === "answer"
+            ? req.kind !== "question"
+            : req.kind === "question" && decision !== "deny"
+      )
+         return answer(false, "That answer doesn't fit that request.");
+      if (decision.startsWith("allow") && payload.line !== req.line)
+         return answer(false, "The request changed; look again.");
+      this.requests.set(
+         job,
+         open.filter((r) => r !== req)
+      );
+      return answer(true, decision === "deny" ? "Denied." : "Sent. The agent picks up again.");
    }
 
    private update(j: Wire, extra: object = {}): object {

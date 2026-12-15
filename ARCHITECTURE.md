@@ -208,7 +208,8 @@ src/
   homeassistant/     the movable Home Assistant board
   watches/           the movable Watches board (SAGE proactive-alert rules + live readings)
   work/              the movable Work panel: DAWN's background jobs and coding runs, running and
-                     finished, with cancel / resume / delete (it replaced the running-jobs card)
+                     finished, with cancel / resume / delete (it replaced the running-jobs card),
+                     and what a coding run waits on (a permission or a question, also a card)
   stocks/            the movable Stocks panel (read-only Schwab portfolio; default-off, opt-in)
   email/             the movable, resizable Mail panel (docs/EMAIL_PANEL_DESIGN.md; fed by the
                      EmailSource boundary in ingest/email.ts, not IngestSinks; default-off) + its

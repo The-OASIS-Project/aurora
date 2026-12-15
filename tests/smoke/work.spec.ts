@@ -86,3 +86,29 @@ test("following a coding run: its trail in the conversation, the composer locked
    expect(trailFirst).toBe(true);
    await expect(input).toBeEnabled();
 });
+
+test("a coding run's requests: a permission allowed from its card, a question answered", async ({
+   page,
+   dawn
+}) => {
+   await dawn.boot(SCENARIOS.withJobs);
+   await expectSignedInShell(page, false);
+   const notice = page.locator(".notice-card", { hasText: "WebGL" }).locator(".notice-close");
+   if (await notice.count()) await notice.first().click(); // the no-WebGL notice
+
+   const asks = page.locator(".notice-card", { hasText: "Fix the login redirect" });
+   await expect(asks).toHaveCount(2);
+   const permission = asks.filter({ hasText: "wants to reach the host" });
+   await permission.getByRole("button", { name: "Always in aurora" }).click();
+   await expect(permission).toHaveCount(0);
+
+   /* The question: its card's Answer opens the Work panel on it, ready to type. */
+   const question = asks.filter({ hasText: "Keep the old redirect" });
+   await question.getByRole("button", { name: "Answer" }).click();
+   const box = page.locator("#work .work-answer");
+   await expect(box).toBeFocused();
+   await box.fill("Yes, for one release");
+   await box.press("Enter");
+   await expect(question).toHaveCount(0);
+   await expect(page.locator("#work .work-ask")).toHaveCount(0);
+});
