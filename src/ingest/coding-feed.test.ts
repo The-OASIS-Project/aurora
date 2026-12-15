@@ -123,6 +123,21 @@ describe("the coding feed", () => {
       expect(sent).toEqual([{ type: "coding_pending", payload: { jobs: [7] } }]);
    });
 
+   it("holds a run's other requests while one reply is on its way (DAWN takes one at a time)", () => {
+      const f = feed();
+      f.onFrame("coding_pending_response", pending(7, [permission, question]));
+      f.reply(7, 12, "allow");
+      expect(cards.get("coding:7:13")!.actions!.every((a) => a.disabled)).toBe(true);
+      expect(f.reply(7, 13, "deny")).toBe(false);
+      f.onFrame("coding_reply_response", {
+         job: 7,
+         request_id: 12,
+         nonce: sent.at(-1)!.payload.nonce,
+         ok: true
+      });
+      expect(cards.get("coding:7:13")!.actions!.every((a) => !a.disabled)).toBe(true);
+   });
+
    it("takes another tab's answer, and ignores another tab's refusal", () => {
       const f = feed();
       f.onFrame("coding_pending_response", pending(7, [permission, question]));

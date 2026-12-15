@@ -299,6 +299,8 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
       question). Its words are the agent's: set as text. */
    const ask = (job: number, r: CodingRequest): HTMLElement => {
       const key = `${job}:${r.requestId}`;
+      /* DAWN takes one reply per run at a time: its other requests wait for that one's answer. */
+      const busy = (requests.get(job) ?? []).some((o) => o.sending);
       const box = document.createElement("div");
       box.className = "work-ask";
       box.appendChild(text("div", "work-ask-what", describe(r)));
@@ -310,12 +312,12 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          );
       const choice = (decision: CodingDecision, label: string, answer?: () => string | null) => {
          const b = button(r.sending === decision ? "Sending…" : label, `${key}:${decision}`, () => {
-            if (r.sending) return;
+            if (busy) return;
             if (!answer) return void opts.reply(job, r.requestId, decision);
             const words = answer();
             if (words) opts.reply(job, r.requestId, decision, words);
          });
-         if (r.sending) b.setAttribute("aria-disabled", "true");
+         if (busy) b.setAttribute("aria-disabled", "true");
          return b;
       };
       const actions = document.createElement("div");
@@ -328,7 +330,7 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          input.setAttribute("aria-label", "Your answer to the agent");
          input.dataset.key = `${key}:text`;
          input.value = drafts.get(key) ?? "";
-         input.readOnly = r.sending !== null;
+         input.readOnly = busy;
          input.addEventListener("input", () => {
             drafts.set(key, input.value);
             if (tooLong.delete(key)) render();

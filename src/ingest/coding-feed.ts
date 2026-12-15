@@ -135,7 +135,8 @@ export class CodingFeed {
    reply(job: number, requestId: number, decision: CodingDecision, answer?: string): boolean {
       const key = `${job}:${requestId}`;
       const req = this.pending.get(job)?.find((r) => r.requestId === requestId);
-      if (!req || req.sending) return false;
+      /* DAWN takes one reply per run at a time: the run's other requests wait for its answer. */
+      if (!req || this.pending.get(job)?.some((r) => r.sending)) return false;
       const nonce = `c${Date.now().toString(36)}-${++this.nonceSeq}`;
       const payload: Record<string, unknown> = { job, request_id: requestId, decision, nonce };
       if (decision === "answer") payload.answer = answer ?? "";
@@ -190,7 +191,11 @@ export class CodingFeed {
             this.sinks.notifications.remove(noticeId(job, r.requestId));
          }
       for (const r of requests) {
-         const card = this.notice(job, r);
+         const card = this.notice(
+            job,
+            r,
+            requests.some((o) => o.sending)
+         );
          const sig = JSON.stringify(card);
          if (this.shownCards.get(card.id) === sig) continue;
          this.shownCards.set(card.id, sig);
@@ -199,8 +204,7 @@ export class CodingFeed {
       this.sinks.work.setRequests(job, requests);
    }
 
-   private notice(job: number, r: CodingRequest): Notice {
-      const busy = r.sending !== null;
+   private notice(job: number, r: CodingRequest, busy: boolean): Notice {
       const label = (d: CodingDecision, text: string): string =>
          r.sending === d ? "Sending…" : text;
       const actions: NoticeAction[] =
