@@ -101,6 +101,8 @@ export class StubIngest implements Ingest {
    jobAction(): boolean {
       return false;
    }
+   openLinked(): void {}
+   linkBack(): void {}
    scheduleCancel(_eventId: number, _occurrence: boolean): boolean {
       return false;
    }

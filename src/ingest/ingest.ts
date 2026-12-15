@@ -94,6 +94,7 @@ export interface ConversationItem {
    email?: EmailRef; // a user turn that asked about an email (DAWN's row `email_ref`, P1.4)
    stopped?: boolean; // a reply the user stopped, saved as far as it got (stopped_replies_saved)
    reasoning?: Reasoning; // drawn before the row's text and tools
+   refs?: ConversationRef[]; // the conversations a reply links that its user may open
    at?: number; // when it was saved (unix seconds): a followed job's replayed trail sits by it
 }
 
@@ -111,7 +112,29 @@ export interface TurnWait {
 /* What ingest can push to the conversation console (a passive view). Streaming
    replies arrive as startReply -> appendDelta* -> endReply; a complete message
    (non-streamed or replayed history) arrives as showReply. */
+/* One conversation a reply links (DAWN's conversation_refs): checked by DAWN, the user's own.
+   `words` is what the reply called it ("" when nothing was left), `title` the conversation's title
+   when the row was sent ("" for an untitled one), `msgId` the message the link named (0: none), a
+   place to scroll to once it is open. */
+export interface ConversationRef {
+   conversationId: number;
+   msgId: number;
+   title: string;
+   words: string;
+}
+
 export interface ConversationSink {
+   /* The conversations a reply on screen links (its message_appended carries them). */
+   setRefs?(messageId: number, refs: ConversationRef[]): void;
+   /* Scroll to a message of the conversation on screen (the next shown one when it isn't) and mark
+      it, until another is marked or the transcript is redrawn. */
+   markMessage?(messageId: number): void;
+   /* The way back from a conversation opened from a link (null: none). */
+   setBack?(title: string | null): void;
+   /* Set the composer's unsent words and attachments aside for a conversation being left from a
+      link, and bring them back when it is shown again with an empty composer. */
+   setDraftAside?(conversationId: number): void;
+   bringDraftBack?(conversationId: number): void;
    /* A step of the background job on screen (a followed job's trail). */
    jobEvent?(event: JobEvent): void;
    /* The conversation on screen is a coding run's: what's typed or said there would reach DAWN, not
@@ -1228,6 +1251,9 @@ export interface Ingest {
       opts?: { limit?: number; offset?: number }
    ): void;
    loadConversation(id: number): void;
+   /* Open a conversation a reply links (its own scroll and way back); and go back from it. */
+   openLinked(ref: ConversationRef): void;
+   linkBack(): void;
    /* Start a fresh conversation. Plain: lazy (the first message creates it). `private: true`:
       created now and resolved only once DAWN has confirmed it private (false on failure or a
       dead link), so a caller arming something sensitive (an email chip) never lands public. */

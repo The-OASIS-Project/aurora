@@ -4,6 +4,7 @@
    screen, loading it, and matching replies to requests stay in the core; this reads the
    conversation through it and never changes it. */
 
+import { toRefs } from "./conversation-links.ts";
 import { parseReasoning } from "./reasoning-wire.ts";
 import type {
    ActivityStatus,
@@ -585,8 +586,10 @@ export class Turn {
                      : undefined,
                   (p as { stopped?: unknown }).stopped === true
                )
-            )
+            ) {
+               this.showRefs(messageId, p);
                break; // our streamed reply's echo (redrawn if it streamed only in part)
+            }
             /* User fan-out (stream_id 0): route through the same order-independent handler as the
                transcript echo, so the origin's optimistic bubble is recognized (dedup) and a
                non-origin viewer renders it as a user bubble. */
@@ -617,9 +620,15 @@ export class Turn {
                   reasoning: parseReasoning((p as { reasoning?: unknown }).reasoning)
                });
             if (info?.tools) for (const c of info.tools) this.sinks.conversation.toolCall(c);
+            this.showRefs(messageId, p);
             break;
          }
       }
+   }
+
+   /* The conversations a reply links that its user may open (conversation_refs), under its bubble. */
+   private showRefs(messageId: number, p: Record<string, unknown>): void {
+      if (messageId > 0) this.sinks.conversation.setRefs?.(messageId, toRefs(p.conversation_refs));
    }
 
    /* An error naming one of this session's turns (turn_refs), or a refusal code with turn refs:

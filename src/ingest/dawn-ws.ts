@@ -43,6 +43,7 @@ import type {
    UploadedDoc,
    UploadedImage,
    WatchFields,
+   ConversationRef,
    JobAction,
    JobCursor
 } from "./ingest.ts";
@@ -79,6 +80,7 @@ import { CalendarFeed } from "./calendar-feed.ts";
 import { LibraryFeed } from "./library-feed.ts";
 import { AlarmsFeed } from "./alarms-feed.ts";
 import { JobsFeed } from "./jobs-feed.ts";
+import { ConversationLinks, toRefs } from "./conversation-links.ts";
 import { AttentionFeed } from "./attention-feed.ts";
 import { MusicFeed } from "./music-feed.ts";
 import { ModelFeed } from "./model-feed.ts";
@@ -277,6 +279,13 @@ export class DawnIngest implements Ingest {
       () => this.sinks,
       (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts),
       () => this.applyCodingLock() // the conversation on screen may turn out to be a coding run's
+   );
+   private drawnTitle = ""; // the title of the conversation on screen
+   private readonly links = new ConversationLinks(
+      () => this.sinks,
+      (id) => this.loadConversation(id),
+      () => ({ id: this.drawnConvId, title: this.drawnTitle }),
+      () => this.isLinkLive()
    );
    /* The trail steps drawn for the conversation on screen (a followed job's), by seq: a live step
       can race the replay that comes with an attach, and a reconnect's re-anchor replays them all
@@ -2316,6 +2325,14 @@ export class DawnIngest implements Ingest {
       this.conversationListFeed.searchConversations(query, content, opts);
    }
 
+   /* A conversation a reply links, and the way back (conversation-links.ts). */
+   openLinked(ref: ConversationRef): void {
+      this.links.open(ref);
+   }
+   linkBack(): void {
+      this.links.goBack();
+   }
+
    loadConversation(id: number): void {
       if (id <= 0) return;
       /* An open of the user's supersedes a refused load still to resend, but keeps it aside: refused
@@ -2430,6 +2447,7 @@ export class DawnIngest implements Ingest {
       this.drawnConvId = id;
       this.applyCodingLock();
       this.memoryFeed.show(id);
+      this.links.shown(id);
    }
 
    undoMemoryBatch(batchId: number, opId: number | null): boolean {
@@ -2672,6 +2690,7 @@ export class DawnIngest implements Ingest {
    /* Mirror the active conversation's title into the HUD readout (empty -> a fresh chat).
       The HUD caches the last value, so it survives a reload / re-anchor without a re-push. */
    private setActiveTitle(t: string): void {
+      this.drawnTitle = t;
       this.sinks.telemetry.update({ title: t || "New conversation" });
    }
 
@@ -2714,6 +2733,7 @@ export class DawnIngest implements Ingest {
          /* One the user opened (a picker row, a batch's title) whose conversation is gone: back to
             the one still open, which DAWN's session never left, unless something else has moved
             the view since. Turns must not go to a conversation that doesn't exist. */
+         if (load) this.links.refused(load.id);
          if (load) this.returnFromOpen(load);
          else
             this.spikeNotice("conv-load", "conversation", "Could not open that conversation", {
@@ -2816,6 +2836,10 @@ export class DawnIngest implements Ingest {
                m.role === "user" ? toEmailRef((m as { email_ref?: unknown }).email_ref) : undefined,
             stopped: (m as { stopped?: unknown }).stopped === true,
             at: Number(m.created_at) || undefined,
+            refs:
+               m.role === "assistant"
+                  ? toRefs((m as { conversation_refs?: unknown }).conversation_refs)
+                  : undefined,
             reasoning:
                m.role === "assistant"
                   ? parseReasoning((m as { reasoning?: unknown }).reasoning)
