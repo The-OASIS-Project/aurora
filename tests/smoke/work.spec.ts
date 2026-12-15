@@ -99,16 +99,32 @@ test("a coding run's requests: a permission allowed from its card, a question an
    const asks = page.locator(".notice-card", { hasText: "Fix the login redirect" });
    await expect(asks).toHaveCount(2);
    const permission = asks.filter({ hasText: "wants to reach the host" });
-   await permission.getByRole("button", { name: "Always in aurora" }).click();
-   await expect(permission).toHaveCount(0);
-
-   /* The question: its card's Answer opens the Work panel on it, ready to type. */
    const question = asks.filter({ hasText: "Keep the old redirect" });
-   await question.getByRole("button", { name: "Answer" }).click();
-   const box = page.locator("#work .work-answer");
-   await expect(box).toBeFocused();
-   await box.fill("Yes, for one release");
-   await box.press("Enter");
-   await expect(question).toHaveCount(0);
+   const allow = permission.getByRole("button", { name: "Always in aurora" });
+   const allowIt = async (): Promise<void> => {
+      await allow.click();
+      await expect(permission).toHaveCount(0);
+   };
+   /* The question: its card's Answer opens the Work panel on it, ready to type. */
+   const answerIt = async (): Promise<void> => {
+      await question.getByRole("button", { name: "Answer" }).click();
+      const box = page.locator("#work .work-answer");
+      await expect(box).toBeFocused();
+      await box.fill("Yes, for one release");
+      await box.press("Enter");
+      await expect(question).toHaveCount(0);
+   };
+   /* On a small screen the two cards may sit one over the other: the front one first. */
+   const allowInFront = await allow.click({ trial: true, timeout: 2000 }).then(
+      () => true,
+      () => false
+   );
+   if (allowInFront) {
+      await allowIt();
+      await answerIt();
+   } else {
+      await answerIt();
+      await allowIt();
+   }
    await expect(page.locator("#work .work-ask")).toHaveCount(0);
 });
