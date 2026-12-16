@@ -155,6 +155,10 @@ test("a coding run's changes: its files, a file's diff, one commit, and closed a
    /* By keyboard: a "needs you" card of the run may sit over the panel on a small screen. */
    await files.first().press("Enter");
    await expect(changes.locator(".chg-plus")).toHaveCount(3);
+   /* The code can be selected to copy (the movable panel turns selection off around it). */
+   expect(
+      await changes.locator(".changes-code").evaluate((e) => getComputedStyle(e).userSelect)
+   ).toBe("text");
    await changes.getByRole("button", { name: "New", exact: true }).press("Enter");
    await expect(changes.locator(".chg-row")).toHaveCount(3);
 

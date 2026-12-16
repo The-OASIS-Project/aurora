@@ -395,7 +395,13 @@ export function mountChangesPanel(
       fileWait = null;
       nav.replaceChildren();
       pane.replaceChildren();
-      const back = opener?.isConnected ? opener : null;
+      /* The button that opened it may have been redrawn meanwhile (the Work panel's tick): its twin. */
+      const key = opener?.dataset.key;
+      const back = opener?.isConnected
+         ? opener
+         : key
+           ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)
+           : null;
       opener = null;
       back?.focus();
    };

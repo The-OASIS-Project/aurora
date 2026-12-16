@@ -53,5 +53,7 @@ describe("a diff", () => {
          ["2", "b"]
       ]);
       expect(renderText("x⁦y\n", false).hidden).toBe(true);
+      /* A carriage return with no newline after it is shown, not taken for a line ending. */
+      expect(renderText("x\r", false).hidden).toBe(true);
    });
 });

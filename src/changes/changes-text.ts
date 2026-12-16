@@ -80,8 +80,11 @@ export function renderText(
       row.append(oc, nc, el("span", "chg-sign", sign), c);
       block.appendChild(row);
    };
-   for (const raw of lines) {
-      const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw; // CRLF isn't hidden
+   const ended = text.endsWith("\n");
+   for (const [i, raw] of lines.entries()) {
+      /* CRLF isn't hidden; a carriage return with no newline after it is. */
+      const crlf = raw.endsWith("\r") && (i < lines.length - 1 || ended);
+      const line = crlf ? raw.slice(0, -1) : raw;
       if (!diff) {
          put("chg-ctx", 0, ++n, "", line);
          continue;

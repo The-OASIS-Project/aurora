@@ -13,6 +13,7 @@
    flex-direction: column;
    min-width: 520px;
    min-height: 360px;
+   max-height: calc(100vh - 96px - var(--movable-edge)); /* a short window keeps its footer */
    background: color-mix(in srgb, var(--ground-raise) 86%, transparent);
    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
    backdrop-filter: blur(12px);
@@ -218,6 +219,8 @@
 
 /* The text: line numbers come from data attributes, so a copy takes only the code. */
 .changes-code {
+   user-select: text; /* a movable panel turns selection off: the code can be copied */
+   -webkit-user-select: text;
    font-family: var(--font-mono);
    font-size: var(--fs-label);
    line-height: 1.6;

@@ -150,6 +150,29 @@ describe("the Changes panel", () => {
       expect(document.querySelector<HTMLElement>("#changes")!.hidden).toBe(true);
    });
 
+   it("gives the keyboard back to the opener's twin when the Work panel redrew it", () => {
+      const ask = vi.fn();
+      const panel = mountChangesPanel(document.body, {
+         open: vi.fn(),
+         ask,
+         close: vi.fn(),
+         titleOf: () => ""
+      });
+      destroy = () => panel.destroy();
+      const opener = document.createElement("button");
+      opener.dataset.key = "42:changes";
+      document.body.appendChild(opener);
+      panel.show(42, opener);
+      opener.remove();
+      const twin = document.createElement("button");
+      twin.dataset.key = "42:changes";
+      document.body.appendChild(twin);
+      document
+         .querySelector(".changes-close")!
+         .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(document.activeElement).toBe(twin);
+   });
+
    it("shows a closed run's note, and the agent's hidden characters in a path", () => {
       const { panel } = mount();
       panel.changesShown(
