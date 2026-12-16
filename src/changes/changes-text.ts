@@ -6,7 +6,7 @@
 
 /* Control and format characters (bidi controls, zero-width ones), line and paragraph separators,
    default-ignorable code points, the spaces that look like a plain one, and a carriage return
-   inside a line. A tab is kept, and an emoji's own presentation selector. */
+   inside a line. A tab and a line break are kept, and an emoji's own presentation selector. */
 const HIDDEN = new RegExp(
    "[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u2800\\u3000\\r]",
    "gu"
@@ -30,7 +30,8 @@ export function appendShown(parent: HTMLElement, text: string): boolean {
    for (const m of text.matchAll(HIDDEN)) {
       const ch = m[0];
       const at = m.index;
-      if (ch === "\t" || (ch === VS16 && PICTO_END.test(text.slice(0, at)))) continue;
+      if (ch === "\t" || ch === "\n" || (ch === VS16 && PICTO_END.test(text.slice(0, at))))
+         continue; // a tab, a line break (a description's), an emoji's presentation selector
       if (at > last) parent.appendChild(document.createTextNode(text.slice(last, at)));
       const code = ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
       parent.appendChild(el("span", "chg-hidden", `<U+${code}>`));

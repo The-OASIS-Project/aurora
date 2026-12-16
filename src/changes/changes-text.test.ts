@@ -18,6 +18,7 @@ describe("hidden characters", () => {
       });
       expect(shownText("x\ty ❤\uFE0F")).toEqual({ text: "x\ty ❤\uFE0F", found: false });
       expect(shownText("a\rb").text).toBe("a<U+000D>b");
+      expect(shownText("line one\nline two")).toEqual({ text: "line one\nline two", found: false });
    });
 });
 

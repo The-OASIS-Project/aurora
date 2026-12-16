@@ -335,7 +335,17 @@ and what can't be taken back gets a named confirm, at least wherever the WebUI h
   `[View changes for job #N](#coding-job-N)` link DAWN puts at the end of a run's report (a click
   on that link opens the panel; it never navigates). Paths, subjects and text are the agent's:
   textContent only, every hidden or direction-changing character shown as `<U+XXXX>`. The footer is
-  DAWN's `job_state` in the WebUI's words; the publish and close verbs come next.
+  DAWN's `job_state` in the WebUI's words, with its actions (`src/ingest/coding-actions.ts`,
+  `src/changes/changes-actions.ts`): Publish… (or "Push N new commits…" once published) while
+  DAWN's facts say there's unpublished work, Close job unless it runs or is closed.
+  `coding_publish_preview` shows exactly what goes out, and is the confirm: Publish sends
+  `coding_publish {head, pr_body_sha256}` from it, with `pr_title` / `pr_description` only when the
+  user changed them (a new pull request only; a description the gateway cut starts empty). Close
+  arms, then `coding_close`; a `needs_confirm` answer opens a named confirm (Keep it / Publish
+  instead / Close anyway), and Close anyway sends `confirm: true` with its `head`, an empty one
+  included. One action at a time (the claim is shared with `coding_reply`), 30 s for an answer,
+  the run's changes read again after every publish or close (no `job_update` comes: the status
+  stays done), and an answer the panel no longer shows becomes a notice.
 
 **`set_tts_enabled`** is a per-connection preference - "don't synthesize voice for MY
 socket" - that touches no global state. It matters beyond a local audio drop: while `tts_enabled` is true DAWN

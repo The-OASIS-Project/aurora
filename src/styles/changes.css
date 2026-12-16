@@ -303,3 +303,143 @@
    overflow: hidden;
    clip: rect(0 0 0 0);
 }
+
+/* Publishing and closing (changes-actions.ts): the footer's buttons, and the sheet that stands in
+   for the list and the file while the preview or a result shows. */
+.changes-foot-actions {
+   margin-left: auto;
+   display: flex;
+   gap: 0.45rem;
+}
+.changes-act {
+   padding: 0.3rem 0.8rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   color: var(--accent);
+   background: none;
+   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+   cursor: pointer;
+}
+.changes-act:hover,
+.changes-act:focus-visible {
+   border-color: var(--accent);
+   outline: none;
+}
+.changes-act-main {
+   color: var(--ground);
+   background: var(--accent);
+   border-color: var(--accent);
+}
+.changes-act-needs {
+   color: var(--warn-glow);
+   border-color: var(--warn);
+}
+.changes-act[aria-disabled="true"] {
+   opacity: 0.5;
+   cursor: default;
+}
+.changes-sheet {
+   flex: 1;
+   min-height: 0;
+   display: flex;
+   flex-direction: column;
+   padding: 0.9rem 1.1rem 0.8rem;
+}
+.changes-sheet[hidden],
+.changes-body[hidden] {
+   display: none;
+}
+.changes-sheet-title {
+   margin: 0 0 0.6rem;
+   font-size: var(--fs-data);
+   font-weight: normal;
+   color: var(--text);
+   outline: none;
+}
+.changes-sheet-body {
+   flex: 1;
+   min-height: 0;
+   overflow-y: auto;
+   display: flex;
+   flex-direction: column;
+   gap: 0.6rem;
+   font-size: var(--fs-label);
+   color: var(--text);
+   user-select: text;
+   -webkit-user-select: text;
+}
+.changes-sheet-actions {
+   display: flex;
+   justify-content: flex-end;
+   gap: 0.45rem;
+   padding-top: 0.7rem;
+}
+.changes-para {
+   margin: 0;
+   line-height: 1.5;
+}
+.changes-facts {
+   display: grid;
+   grid-template-columns: max-content 1fr;
+   gap: 0.25rem 0.9rem;
+   margin: 0;
+}
+.changes-facts dt {
+   color: var(--text-dim);
+}
+.changes-facts dd {
+   margin: 0;
+   overflow-wrap: anywhere;
+}
+.changes-mono {
+   font-family: var(--font-mono);
+}
+.changes-sub-head {
+   margin: 0.2rem 0 0.3rem;
+   font-size: var(--fs-label);
+   font-weight: normal;
+   letter-spacing: 0.05em;
+   color: var(--text-dim);
+}
+.changes-check-box {
+   padding: 0.45rem 0.6rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.changes-check-line {
+   display: flex;
+   gap: 0.45rem;
+   align-items: baseline;
+   overflow-wrap: anywhere;
+}
+.changes-pr-title {
+   font-size: var(--fs-data);
+   overflow-wrap: anywhere;
+}
+.changes-quote {
+   max-height: 14rem;
+   overflow-y: auto;
+   padding: 0.5rem 0.7rem;
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+   background: color-mix(in srgb, var(--ground) 55%, transparent);
+   border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.changes-input {
+   box-sizing: border-box;
+   width: 100%;
+   padding: 0.35rem 0.5rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   color: var(--text);
+   background: color-mix(in srgb, var(--ground) 60%, transparent);
+   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.changes-input:focus-visible {
+   outline: 1px solid var(--accent);
+}
+.changes-input[aria-invalid="true"] {
+   border-color: var(--alert);
+}
+.changes-desc {
+   resize: vertical;
+}

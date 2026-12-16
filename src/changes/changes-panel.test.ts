@@ -58,6 +58,9 @@ function mount() {
       open: vi.fn(),
       ask,
       close: vi.fn(),
+      preview: vi.fn(() => true),
+      publish: vi.fn(() => true),
+      closeRun: vi.fn(() => true),
       titleOf: () => "Fix the login"
    });
    destroy = () => panel.destroy();
@@ -156,6 +159,9 @@ describe("the Changes panel", () => {
          open: vi.fn(),
          ask,
          close: vi.fn(),
+         preview: vi.fn(() => true),
+         publish: vi.fn(() => true),
+         closeRun: vi.fn(() => true),
          titleOf: () => ""
       });
       destroy = () => panel.destroy();
@@ -186,6 +192,25 @@ describe("the Changes panel", () => {
          changes({ scope: "a".repeat(40) })
       );
       expect((document.activeElement as HTMLElement).dataset.key).toBe(`s:${"a".repeat(40)}`);
+   });
+
+   it("keeps the keyboard on Close as it arms, so the second press and Escape both work", () => {
+      const { panel } = mount();
+      panel.changesShown(
+         { what: "changes", scope: "all" },
+         changes({ jobState: js({ unpublished: 0 }) })
+      );
+      const close = [...document.querySelectorAll<HTMLButtonElement>(".changes-act")].find(
+         (b) => b.textContent === "Close job"
+      )!;
+      close.focus();
+      close.click();
+      expect((document.activeElement as HTMLElement).textContent).toBe("Close it?");
+      document.activeElement!.dispatchEvent(
+         new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+      expect((document.activeElement as HTMLElement).textContent).toBe("Close job");
+      expect(document.querySelector<HTMLElement>("#changes")!.hidden).toBe(false); // only disarmed
    });
 
    it("shows a closed run's note, and the agent's hidden characters in a path", () => {

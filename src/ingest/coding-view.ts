@@ -148,6 +148,11 @@ export class CodingView {
          this.view.viewFailed(done.want, "This DAWN can't show a run's changes.");
    }
 
+   /* After a publish or close of the run open here: its list, read again. */
+   refresh(job: number): void {
+      if (job === this.job) this.ask({ what: "changes", scope: this.scope() });
+   }
+
    /* The open run changed state: its list, read again (as DAWN's own viewer does). */
    jobChanged(job: number, status: string): void {
       if (job !== this.job || status === this.status) return;

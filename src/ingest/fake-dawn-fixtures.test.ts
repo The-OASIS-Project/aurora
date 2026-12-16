@@ -637,7 +637,9 @@ describe("the fake's interactive requests", () => {
          before_created_at: first.next_before_created_at,
          before_id: first.next_before_id
       })[0].payload;
-      expect(rest.jobs.map((j: { conversation_id: number }) => j.conversation_id)).toEqual([9005]);
+      expect(rest.jobs.map((j: { conversation_id: number }) => j.conversation_id)).toEqual([
+         9005, 9006
+      ]);
       /* Cancel: "Cancelling." to the asker, the job's update to every tab. */
       expect(
          send("job_action", { action: "cancel", conversation_id: 9002 })[0].payload
@@ -691,6 +693,27 @@ describe("the fake's interactive requests", () => {
          nonce: "v2"
       });
       expect(file.payload.result.text).toContain("@@");
+      /* Publish (bound to the preview) and close (what would be lost first), to the asker. */
+      const [pv] = send("coding_publish_preview", { job: 9006, nonce: "a1" });
+      expect(pv.payload).toMatchObject({ ok: true, preview: { repo: "owner/aurora" } });
+      const [lost] = send("coding_close", { job: 9006, nonce: "a2" });
+      expect(lost.payload).toMatchObject({
+         ok: true,
+         closed: false,
+         needs_confirm: { commits: 2 }
+      });
+      const [pub] = send("coding_publish", {
+         job: 9006,
+         nonce: "a3",
+         head: pv.payload.preview.head,
+         pr_body_sha256: pv.payload.preview.pr_body_sha256
+      });
+      expect(pub.payload).toMatchObject({
+         ok: true,
+         pr_url: "https://github.com/owner/aurora/pull/43"
+      });
+      const [closed] = send("coding_close", { job: 9006, nonce: "a4" });
+      expect(closed.payload).toMatchObject({ ok: true, closed: true });
    });
 
    it("the schedule: listed, skipped and cleared, every tab told, a refusal named", () => {

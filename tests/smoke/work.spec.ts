@@ -173,3 +173,45 @@ test("a coding run's changes: its files, a file's diff, one commit, and closed a
    await page.keyboard.press("Escape");
    await expect(changes).toBeHidden();
 });
+
+test("publishing and closing a run: what would be lost, the preview, your own title", async ({
+   page,
+   dawn
+}) => {
+   await dawn.boot(SCENARIOS.withJobs);
+   await expectSignedInShell(page, false);
+   const notice = page.locator(".notice-card", { hasText: "WebGL" }).locator(".notice-close");
+   if (await notice.count()) await notice.first().click(); // the no-WebGL notice
+
+   const row = page.locator("#work .work-row", { hasText: "Tidy the menu labels" });
+   await press(row, "Changes");
+   const changes = page.locator("#changes");
+   const foot = changes.locator(".changes-foot");
+   await expect(foot.locator(".changes-state")).toHaveText("Not published");
+
+   /* Close with unpublished commits: it arms, then DAWN says what would be lost. */
+   const act = (name: string) => foot.getByRole("button", { name, exact: true }).press("Enter");
+   await act("Close job");
+   await act("Close it?");
+   await expect(page.locator(".dialog-title")).toHaveText("Close this run?");
+   await expect(page.locator(".dialog-body")).toContainText("2 unpublished commits");
+   await page.locator(".dialog-card").getByRole("button", { name: "Publish instead" }).click();
+
+   /* The preview is the confirm; the title can be the user's own. */
+   const sheet = changes.locator(".changes-sheet");
+   await expect(sheet).toContainText("menu: shorter labels");
+   await sheet.getByRole("button", { name: "Edit title and description" }).press("Enter");
+   await sheet.getByLabel("Pull request title").fill("menu: shorter Panels labels");
+   await sheet.getByRole("button", { name: "Publish", exact: true }).press("Enter");
+   await expect(sheet.locator(".changes-sheet-title")).toHaveText("Published");
+   await expect(sheet.getByRole("link", { name: "Open pull request #43 ↗" })).toBeVisible();
+   await sheet.getByRole("button", { name: "Done" }).press("Enter");
+   await expect(foot.locator(".changes-state")).toHaveText("Published");
+
+   /* Nothing to lose now: Close, "Close it?", closed. */
+   await act("Close job");
+   await act("Close it?");
+   await expect(sheet.locator(".changes-sheet-title")).toHaveText("Closed");
+   await sheet.getByRole("button", { name: "Done" }).press("Enter");
+   await expect(changes).toBeHidden();
+});

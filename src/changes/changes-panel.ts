@@ -16,18 +16,24 @@ import type {
    CodingChanges,
    CodingFile,
    CodingJobState,
+   PublishArgs,
    ViewWant
 } from "../ingest/ingest.ts";
 import { addCorners } from "../render/corners.ts";
 import { makeMovableHandle, raiseMovable, type MovableHandle } from "../render/movable.ts";
 import { makeResizable } from "../render/resizable.ts";
 import { renderText, shown } from "./changes-text.ts";
+import { makeChangesActions } from "./changes-actions.ts";
 
 export interface ChangesPanelOptions {
    /* What the panel asks for (ingest: coding_view), and its open and close. */
    open(jobId: number): void;
    ask(want: ViewWant): void;
    close(): void;
+   /* Publish and close the run (ingest: coding_publish_preview, coding_publish, coding_close). */
+   preview(jobId: number): boolean;
+   publish(jobId: number, args: PublishArgs): boolean;
+   closeRun(jobId: number, confirmHead?: string): boolean;
    /* The run's name ("" if unknown). */
    titleOf(jobId: number): string;
 }
@@ -88,11 +94,13 @@ export function mountChangesPanel(
    const pane = el("div", "changes-pane");
    const body = el("div", "changes-body");
    body.append(nav, pane);
+   const sheet = el("div", "changes-sheet");
+   sheet.hidden = true;
    const foot = el("div", "changes-foot");
    const live = el("div", "changes-live");
    live.setAttribute("role", "status");
    live.setAttribute("aria-live", "polite");
-   panel.append(head, body, foot, live);
+   panel.append(head, body, sheet, foot, live);
    root.appendChild(panel);
 
    let movable: MovableHandle | null = null;
@@ -289,7 +297,8 @@ export function mountChangesPanel(
       if (back && document.activeElement === panel) back.focus();
    };
 
-   const drawFoot = (): void => {
+   const drawFoot = (): void => keep(drawFootNow);
+   const drawFootNow = (): void => {
       const js = listed?.jobState;
       foot.replaceChildren();
       if (!js) return;
@@ -302,6 +311,12 @@ export function mountChangesPanel(
          const n = /\/pull\/(\d+)/.exec(js.prUrl)?.[1];
          a.textContent = n ? `PR #${n} ↗` : "Pull request ↗";
          foot.appendChild(a);
+      }
+      const acts = actions.buttons(js);
+      if (acts.length) {
+         const box = el("div", "changes-foot-actions");
+         box.append(...acts);
+         foot.appendChild(box);
       }
    };
 
@@ -389,10 +404,27 @@ export function mountChangesPanel(
       setPane(...parts);
    };
 
+   /* Publishing and closing the run (changes-actions.ts). */
+   const actions = makeChangesActions({
+      body,
+      sheet,
+      job: () => job,
+      preview: (j) => opts.preview(j),
+      publish: (j, args) => opts.publish(j, args),
+      close: (j, confirmHead) => opts.closeRun(j, confirmHead),
+      redrawFoot: () => drawFoot(),
+      /* The control a closed sheet was opened from, else the panel, gets the keyboard back. */
+      refocus: (key) =>
+         (panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) ?? panel).focus(),
+      say,
+      closePanel: () => hide()
+   });
+
    /* --- open and close ------------------------------------------------------ */
    const hide = (): void => {
       if (panel.hidden) return;
       panel.hidden = true;
+      actions.reset();
       resizable.setEnabled(false);
       opts.close();
       job = 0;
@@ -417,6 +449,7 @@ export function mountChangesPanel(
    const onKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
+      if (actions.escape()) return; // a sheet, or an armed Close, first
       hide();
    };
    panel.addEventListener("keydown", onKey);
@@ -431,6 +464,7 @@ export function mountChangesPanel(
          current = null;
          fileWait = null;
          cache.clear();
+         actions.reset();
          panel.hidden = false;
          resizable.setEnabled(true);
          raiseMovable(panel);
@@ -488,10 +522,18 @@ export function mountChangesPanel(
             drawList();
          } else setNav(el("div", "changes-error", message));
       },
+      actionResult: (r) => {
+         /* Published, shown here or not: what the user wrote for it is done with. */
+         if (r.kind === "publish" && r.ok) actions.published(r.job);
+         if (!job || r.job !== job) return false;
+         actions.result(r);
+         return true;
+      },
       scope: () => scope,
       loadingFile: () => fileWait,
       destroy: () => {
          panel.removeEventListener("keydown", onKey);
+         actions.dispose();
          resizable.dispose();
          movable?.dispose();
          panel.remove();
