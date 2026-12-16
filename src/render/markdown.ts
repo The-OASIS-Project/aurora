@@ -221,10 +221,14 @@ function offOrigin(src: string): URL | null {
 }
 
 function gateImages(clean: string): string {
-   if (!clean.includes("<img")) return clean;
+   if (!clean.includes("<img") && !/<a[\s>]/.test(clean)) return clean;
    const tpl = document.createElement("template");
    // eslint-disable-next-line no-unsanitized/property -- `clean` is DOMPurify output, parsed in an inert <template>
    tpl.innerHTML = clean; // inert: a <template>'s content never loads or runs
+   /* A link left with nowhere to go (its scheme was dropped: a `conversation:` link DAWN lists under
+      the reply, or any other) is its words, not something that looks clickable. */
+   for (const a of Array.from(tpl.content.querySelectorAll("a:not([href])")))
+      a.replaceWith(...Array.from(a.childNodes));
    for (const img of Array.from(tpl.content.querySelectorAll("img"))) {
       const src = img.getAttribute("src") ?? "";
       const u = offOrigin(src);

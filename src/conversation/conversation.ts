@@ -20,6 +20,7 @@ import { trailElement } from "./job-trail.ts";
 import type {
    ActivityStatus,
    ConversationItem,
+   ConversationRef,
    MemoryBatch,
    MemoryMark,
    TurnWait,
@@ -86,6 +87,11 @@ export interface ConversationController {
    showError(text: string): void;
    jobEvent(event: JobEvent): void;
    setLocked(note: string | null): void;
+   setRefs(messageId: number, refs: ConversationRef[]): void;
+   markMessage(messageId: number): void;
+   setBack(title: string | null): void;
+   setDraftAside(conversationId: number): void;
+   bringDraftBack(conversationId: number): void;
    toolCall(call: ToolCall): void;
    toolResult(id: string, result: string, error?: boolean): void;
    thoughtStart(): void;
@@ -177,6 +183,9 @@ export interface ConversationOptions {
    onOpenMemoryBatch?: (batch: MemoryBatch) => void;
    /* A coding run's "View changes" link was clicked: open its changes. */
    onOpenChanges?: (jobId: number, link: HTMLElement) => void;
+   /* A conversation a reply links was picked; and the way back from one. */
+   onOpenConversation?: (ref: ConversationRef) => void;
+   onBack?: () => void;
    /* A second image message while the first is still unconfirmed: the draft is kept (only one
       image turn is held at a time, so a refusal always names exactly one). */
    onImageTurnBusy?: () => void;
@@ -269,7 +278,13 @@ export function mountConversation(
       live.textContent = "";
       window.setTimeout(() => (live.textContent = text), 50);
    };
-   win.append(scroll, live);
+   /* The way back from a conversation a link opened (setBack): a bar above the transcript. */
+   const backBar = document.createElement("button");
+   backBar.type = "button";
+   backBar.className = "convo-back";
+   backBar.hidden = true;
+   backBar.addEventListener("click", () => opts.onBack?.());
+   win.append(backBar, scroll, live);
    mount.appendChild(win);
 
    /* Report the raised window's rectangle. It moves when it resizes, changes state, finishes a
@@ -1471,6 +1486,103 @@ export function mountConversation(
       for (const b of form.querySelectorAll<HTMLButtonElement>("button")) b.inert = note !== null;
    };
 
+   /* The conversations a reply links (DAWN's conversation_refs): a list under it, one per line, in
+      DAWN's order. Each shows the reply's words over where it goes (DAWN's title, and whether at a
+      message), so words that misdescribe it show the mismatch. All of it is set as text. */
+   const drawRefs = (msg: Msg, refs: ConversationRef[]): void => {
+      msg.el.querySelector(":scope > .convo-refs")?.remove();
+      if (!refs.length) return;
+      const list = document.createElement("ul");
+      list.className = "convo-refs";
+      list.setAttribute("aria-label", "Conversations this reply links");
+      for (const r of refs) {
+         const li = document.createElement("li");
+         const b = document.createElement("button");
+         b.type = "button";
+         b.className = "convo-ref";
+         const title = r.title || "Untitled conversation";
+         const main = document.createElement("bdi");
+         main.className = "convo-ref-words";
+         main.textContent = r.words || title;
+         const where = document.createElement("span");
+         where.className = "convo-ref-where";
+         if (r.words) {
+            const t = document.createElement("bdi");
+            t.textContent = title;
+            where.append("Chat: ", t, r.msgId ? " · at a message" : "");
+         } else where.textContent = r.msgId ? "At a message" : "Whole conversation";
+         b.append(main, where);
+         b.addEventListener("click", () => opts.onOpenConversation?.(r));
+         li.appendChild(b);
+         list.appendChild(li);
+      }
+      msg.el.appendChild(list);
+   };
+   const setRefs = (messageId: number, refs: ConversationRef[]): void => {
+      const msg = messages.find((m) => m.id === messageId && m.role === "assistant");
+      if (msg) drawRefs(msg, refs);
+   };
+
+   /* A message a link named: scrolled to (the next shown one when it isn't shown) and marked, one
+      at a time, until the transcript is redrawn. */
+   const markMessage = (messageId: number): void => {
+      scroll.querySelector(".convo-marked")?.classList.remove("convo-marked");
+      const target = messages
+         .filter((m) => m.id !== undefined && m.id >= messageId && m.el.isConnected)
+         .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))[0];
+      if (!target) return;
+      target.el.classList.add("convo-marked");
+      summon();
+      target.el.scrollIntoView({ block: "center" });
+   };
+
+   const setBack = (title: string | null): void => {
+      backBar.hidden = title === null;
+      if (title === null) return;
+      const t = document.createElement("bdi");
+      t.textContent = title;
+      backBar.replaceChildren("Back to ", t);
+   };
+
+   /* The composer's unsent words and attachments, set aside for a conversation a link left and
+      brought back when it is shown again with nothing in the composer. Not while an upload is on
+      its way (what it brings would land in the other conversation's draft). */
+   const asideDrafts = new Map<
+      number,
+      { text: string; docs: UploadedDoc[]; images: PendingImage[]; email: EmailRef | null }
+   >();
+   const setDraftAside = (conversationId: number): void => {
+      if (uploading > 0) return;
+      const text = input.value;
+      if (!text.trim() && !pendingDocs.length && !pendingImages.length && !pendingEmail) return;
+      /* One already aside for it (not brought back over other words): both are kept. */
+      const had = asideDrafts.get(conversationId);
+      asideDrafts.set(conversationId, {
+         text: had ? [had.text, text].filter((t) => t.trim()).join("\n\n") : text,
+         docs: [...(had?.docs ?? []), ...pendingDocs],
+         images: [...(had?.images ?? []), ...pendingImages],
+         email: pendingEmail ?? had?.email ?? null
+      });
+      input.value = "";
+      pendingDocs = [];
+      pendingImages = [];
+      pendingEmail = null;
+      autoGrow();
+      renderPending();
+   };
+   const bringDraftBack = (conversationId: number): void => {
+      const d = asideDrafts.get(conversationId);
+      if (!d || uploading > 0) return; // an upload on its way would join these words
+      if (input.value.trim() || pendingDocs.length || pendingImages.length || pendingEmail) return;
+      asideDrafts.delete(conversationId);
+      input.value = d.text;
+      pendingDocs = d.docs;
+      pendingImages = d.images;
+      pendingEmail = d.email;
+      autoGrow();
+      renderPending();
+   };
+
    const showError = (text: string): void => {
       win.classList.remove("empty");
       const el = document.createElement("div");
@@ -1578,6 +1690,7 @@ export function mountConversation(
             if (it.text) {
                const msg = appendMsg(it.role, it.text, it.email);
                if (typeof it.id === "number") stampId(msg, it.id);
+               if (it.refs?.length) drawRefs(msg, it.refs);
                if (it.stopped) setStoppedMark(msg, "saved");
             }
             if (it.tools?.length) for (const call of it.tools) toolCall(call);
@@ -1622,6 +1735,7 @@ export function mountConversation(
    let pendingDocs: UploadedDoc[] = [];
    let pendingImages: PendingImage[] = [];
    let pendingEmail: EmailRef | null = null;
+   let uploading = 0; // attachments on their way up
    function dropEmailRef(): void {
       if (!pendingEmail) return;
       pendingEmail = null;
@@ -1905,6 +2019,7 @@ export function mountConversation(
       const docs = files.filter(isDoc);
       if (imgs.length === 0 && docs.length === 0) return;
       attachBtn?.classList.add("busy");
+      uploading++;
       Promise.all([uploadImages(imgs), uploadDocs(docs)])
          .then(() => {
             clearRefusal(); // new attachments: the draft is being edited
@@ -1912,7 +2027,10 @@ export function mountConversation(
             summon();
          })
          .catch((e: unknown) => console.warn("[convo] attaching failed:", e)) // each upload settles on its own; this is the render after
-         .finally(() => attachBtn?.classList.remove("busy"));
+         .finally(() => {
+            uploading--;
+            attachBtn?.classList.remove("busy");
+         });
    };
    const onAttachClick = (): void => {
       /* Set `accept` at click time so it follows a cloud<->local (vision) switch. */
@@ -2340,6 +2458,11 @@ export function mountConversation(
       showUser,
       addVisual,
       showError,
+      setRefs,
+      markMessage,
+      setBack,
+      setDraftAside,
+      bringDraftBack,
       jobEvent,
       setLocked,
       toolCall,

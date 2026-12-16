@@ -152,20 +152,20 @@ test("a coding run's changes: its files, a file's diff, one commit, and closed a
    await expect(files.first()).toContainText("check");
 
    /* A file: its diff, then its new text. */
-   await files.first().click();
+   /* By keyboard: a "needs you" card of the run may sit over the panel on a small screen. */
+   await files.first().press("Enter");
    await expect(changes.locator(".chg-plus")).toHaveCount(3);
-   await changes.getByRole("button", { name: "New", exact: true }).click();
+   await changes.getByRole("button", { name: "New", exact: true }).press("Enter");
    await expect(changes.locator(".chg-row")).toHaveCount(3);
 
    /* One commit: only its files. */
-   await changes.locator(".changes-scope", { hasText: "Test the redirect" }).click();
+   await changes.locator(".changes-scope", { hasText: "Test the redirect" }).press("Enter");
    await expect(files).toHaveCount(1);
    await expect(changes.locator(".changes-label", { hasText: "Files" })).toContainText(
       "commit 7be03d1a"
    );
 
-   /* Escape closes it; the keyboard goes back to the row's Changes. */
-   await changes.locator(".changes-close").focus();
+   /* Escape closes it, from wherever the keyboard is in the panel. */
    await page.keyboard.press("Escape");
    await expect(changes).toBeHidden();
 });

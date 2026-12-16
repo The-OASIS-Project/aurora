@@ -976,6 +976,12 @@ const conversation = mountConversation(stage, {
    /* A memory mark in the conversation: that batch, open in the Memory panel. */
    onOpenMemoryBatch: (batch) => memoryPanel.focusBatch(batch),
    onOpenChanges: (id, link) => changesPanel.show(id, link),
+   /* A conversation a reply links (the user's click: an ordinary open), and the way back. */
+   onOpenConversation: (ref) => {
+      inspect.leave();
+      dawn.openLinked(ref);
+   },
+   onBack: () => dawn.linkBack(),
    /* One image message in flight at a time (so a refusal can only mean that one): hold the next. */
    onImageTurnBusy: () =>
       dawn.notifyUser("Your last image message is still sending - try again in a moment."),

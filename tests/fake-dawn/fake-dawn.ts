@@ -21,6 +21,7 @@ import {
    answerFrame,
    authStatus,
    connectFrames,
+   addLinks,
    defaultStore,
    echoOk,
    expiry,
@@ -366,6 +367,7 @@ export class FakeDawn {
       if (st) this.stores.delete(user);
       else {
          st = defaultStore();
+         if (this.scenario.links) addLinks(st);
          if (this.storeLimit) st.limit = this.storeLimit;
       }
       this.stores.set(user, st);

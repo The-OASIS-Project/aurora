@@ -44,6 +44,7 @@ import type {
    UploadedImage,
    WatchFields,
    ViewWant,
+   ConversationRef,
    JobAction,
    CodingDecision,
    JobCursor
@@ -82,6 +83,7 @@ import { LibraryFeed } from "./library-feed.ts";
 import { AlarmsFeed } from "./alarms-feed.ts";
 import { JobsFeed } from "./jobs-feed.ts";
 import { CodingView } from "./coding-view.ts";
+import { ConversationLinks, toRefs } from "./conversation-links.ts";
 import { CODING_NOTICE_PREFIX, CodingFeed } from "./coding-feed.ts";
 import { AttentionFeed } from "./attention-feed.ts";
 import { MusicFeed } from "./music-feed.ts";
@@ -281,6 +283,13 @@ export class DawnIngest implements Ingest {
       () => this.sinks,
       (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts),
       () => this.applyCodingLock() // the conversation on screen may turn out to be a coding run's
+   );
+   private drawnTitle = ""; // the title of the conversation on screen
+   private readonly links = new ConversationLinks(
+      () => this.sinks,
+      (id) => this.loadConversation(id),
+      () => ({ id: this.drawnConvId, title: this.drawnTitle }),
+      () => this.isLinkLive()
    );
    private readonly codingFeed = new CodingFeed(
       (msg) => this.send(msg),
@@ -2354,6 +2363,14 @@ export class DawnIngest implements Ingest {
       this.conversationListFeed.searchConversations(query, content, opts);
    }
 
+   /* A conversation a reply links, and the way back (conversation-links.ts). */
+   openLinked(ref: ConversationRef): void {
+      this.links.open(ref);
+   }
+   linkBack(): void {
+      this.links.goBack();
+   }
+
    loadConversation(id: number): void {
       if (id <= 0) return;
       /* An open of the user's supersedes a refused load still to resend, but keeps it aside: refused
@@ -2468,6 +2485,7 @@ export class DawnIngest implements Ingest {
       this.drawnConvId = id;
       this.applyCodingLock();
       this.memoryFeed.show(id);
+      this.links.shown(id);
    }
 
    undoMemoryBatch(batchId: number, opId: number | null): boolean {
@@ -2710,6 +2728,7 @@ export class DawnIngest implements Ingest {
    /* Mirror the active conversation's title into the HUD readout (empty -> a fresh chat).
       The HUD caches the last value, so it survives a reload / re-anchor without a re-push. */
    private setActiveTitle(t: string): void {
+      this.drawnTitle = t;
       this.sinks.telemetry.update({ title: t || "New conversation" });
    }
 
@@ -2854,6 +2873,10 @@ export class DawnIngest implements Ingest {
                m.role === "user" ? toEmailRef((m as { email_ref?: unknown }).email_ref) : undefined,
             stopped: (m as { stopped?: unknown }).stopped === true,
             at: Number(m.created_at) || undefined,
+            refs:
+               m.role === "assistant"
+                  ? toRefs((m as { conversation_refs?: unknown }).conversation_refs)
+                  : undefined,
             reasoning:
                m.role === "assistant"
                   ? parseReasoning((m as { reasoning?: unknown }).reasoning)
@@ -2924,6 +2947,7 @@ export class DawnIngest implements Ingest {
       restore?: boolean;
       retry?: { id: number; purpose: LoadPurpose };
    }): void {
+      this.links.refused(load.id); // a link's open: its words come back, and it can be tried again
       if (load.back !== undefined && this.convId === load.id) {
          this.convId = load.back;
          this.sinks.conversationList.setActive(load.back);

@@ -12,6 +12,8 @@ export interface FakeMessage {
    stopped?: boolean;
    /* The reasoning behind a reply, as DAWN saves it (llm_tool_loop.c build_reasoning_json). */
    reasoning?: { provider: string; content: string };
+   /* The conversations a reply links that its user may open (flag conversation_refs). */
+   conversation_refs?: Array<Record<string, unknown>>;
 }
 
 /* The reasoning a conversation was last set to (the stored picks; DAWN stamps them on the
@@ -78,6 +80,30 @@ export class ConversationStore {
          ]
       });
       return store;
+   }
+
+   /* Another saved conversation, its messages given ids in order, dated before the seeded one. */
+   addSeeded(seed: {
+      id: number;
+      title: string;
+      messages: Array<{ role: "user" | "assistant"; content: string }>;
+   }): FakeConversation {
+      const t = now() - 86_400;
+      const conversation: FakeConversation = {
+         id: seed.id,
+         title: seed.title,
+         pick: { ...DEFAULT_PICK },
+         created_at: t,
+         updated_at: t,
+         messages: seed.messages.map((m, i) => ({
+            id: this.nextMessageId++,
+            ...m,
+            created_at: t + i
+         }))
+      };
+      this.conversations.set(seed.id, conversation);
+      this.nextConversationId = Math.max(this.nextConversationId, seed.id + 1);
+      return conversation;
    }
 
    get(id: number): FakeConversation | undefined {
