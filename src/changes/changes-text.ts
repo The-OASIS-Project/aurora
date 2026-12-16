@@ -12,6 +12,7 @@ const HIDDEN = new RegExp(
    "gu"
 );
 const PICTO_END = /\p{Extended_Pictographic}$/u;
+const VS16 = String.fromCodePoint(0xfe0f); // an emoji's presentation selector (named: it's invisible)
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 const BLOCK_ROWS = 200; // rows per block (and a block per hunk): off-screen blocks cost little
 
@@ -29,7 +30,7 @@ export function appendShown(parent: HTMLElement, text: string): boolean {
    for (const m of text.matchAll(HIDDEN)) {
       const ch = m[0];
       const at = m.index;
-      if (ch === "\t" || (ch === "️" && PICTO_END.test(text.slice(0, at)))) continue;
+      if (ch === "\t" || (ch === VS16 && PICTO_END.test(text.slice(0, at)))) continue;
       if (at > last) parent.appendChild(document.createTextNode(text.slice(last, at)));
       const code = ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
       parent.appendChild(el("span", "chg-hidden", `<U+${code}>`));

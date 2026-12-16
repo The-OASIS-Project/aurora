@@ -195,7 +195,7 @@ describe("the Changes panel", () => {
          changes({
             files: [
                {
-                  path: "a‮b.ts",
+                  path: "a\u202Eb.ts",
                   added: 1,
                   removed: 0,
                   toCheck: true,

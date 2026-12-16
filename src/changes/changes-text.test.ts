@@ -12,11 +12,11 @@ const shownText = (s: string): { text: string; found: boolean } => {
 
 describe("hidden characters", () => {
    it("shows bidi controls, zero-width and look-alike spaces, keeps a tab and an emoji's selector", () => {
-      expect(shownText("a‮b​c d")).toEqual({
+      expect(shownText("a\u202Eb\u200Bc\u00A0d")).toEqual({
          text: "a<U+202E>b<U+200B>c<U+00A0>d",
          found: true
       });
-      expect(shownText("x\ty ❤️")).toEqual({ text: "x\ty ❤️", found: false });
+      expect(shownText("x\ty ❤\uFE0F")).toEqual({ text: "x\ty ❤\uFE0F", found: false });
       expect(shownText("a\rb").text).toBe("a<U+000D>b");
    });
 });
@@ -52,7 +52,7 @@ describe("a diff", () => {
          ["1", "a"],
          ["2", "b"]
       ]);
-      expect(renderText("x⁦y\n", false).hidden).toBe(true);
+      expect(renderText("x\u2066y\n", false).hidden).toBe(true);
       /* A carriage return with no newline after it is shown, not taken for a line ending. */
       expect(renderText("x\r", false).hidden).toBe(true);
    });
