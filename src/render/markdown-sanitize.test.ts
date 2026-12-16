@@ -28,3 +28,13 @@ it("ordinary markdown still renders, code blocks included", () => {
    expect(out.querySelectorAll("li")).toHaveLength(2);
    expect(out.querySelector("pre code")?.textContent).toContain("const x = 1;");
 });
+
+it("shows a conversation link, in any form or case, as its words, never as a link", () => {
+   const out = render(
+      "See [the garden chat](conversation:7), [there](CONVERSATION:7#12), <conversation:3> and [web](https://example.com)."
+   );
+   expect([...out.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      "https://example.com"
+   ]);
+   expect(out.textContent?.trim()).toBe("See the garden chat, there, conversation:3 and web.");
+});

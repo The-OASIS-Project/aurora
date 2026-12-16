@@ -1344,3 +1344,75 @@
 .trail-report-dim {
    color: var(--text-dim);
 }
+
+/* The conversations a reply links (conversation_refs): a list under it, one per line, each the
+   reply's words over where it goes. */
+.convo-refs {
+   list-style: none;
+   margin: 0.5rem 0 0;
+   padding: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 0.3rem;
+}
+.convo-ref {
+   display: flex;
+   flex-direction: column;
+   align-items: flex-start;
+   gap: 0.1rem;
+   width: 100%;
+   padding: 0.3rem 0.55rem;
+   font: inherit;
+   text-align: start;
+   color: var(--text);
+   background: color-mix(in srgb, var(--accent) 6%, transparent);
+   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+   cursor: pointer;
+}
+.convo-ref:hover,
+.convo-ref:focus-visible {
+   border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+   outline: none;
+}
+.convo-ref-words {
+   font-size: var(--fs-data);
+   overflow-wrap: anywhere;
+}
+.convo-ref-where {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.03em;
+   color: var(--text-dim);
+   overflow-wrap: anywhere;
+}
+
+/* The message a link opened at: marked while its conversation is on screen. */
+.convo-msg.convo-marked {
+   border-left-color: var(--accent-glow);
+   background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+/* The way back to the conversation a link was in: held at the top of the scrolling window. */
+.convo-back {
+   position: sticky;
+   top: 0;
+   z-index: 2;
+   flex-shrink: 0; /* the window is a height-capped column: never squeezed by a long transcript */
+   align-self: flex-start;
+   margin: 0 0 0.6rem;
+   padding: 0.3rem 0.7rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.04em;
+   color: var(--accent-glow);
+   background: color-mix(in srgb, var(--ground-raise) 85%, transparent);
+   border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+   cursor: pointer;
+   max-width: 100%;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.convo-back[hidden] {
+   display: none;
+}

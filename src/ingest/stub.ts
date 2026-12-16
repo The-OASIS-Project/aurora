@@ -101,6 +101,8 @@ export class StubIngest implements Ingest {
    jobAction(): boolean {
       return false;
    }
+   openLinked(): void {}
+   linkBack(): void {}
    codingReply(): boolean {
       return false;
    }

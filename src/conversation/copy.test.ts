@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { copyText } from "../util/clipboard.ts";
-import { addCodeCopy, copyButton, messageCopyText } from "./copy.ts";
+import { addCodeCopy, conversationLinksAsWords, copyButton, messageCopyText } from "./copy.ts";
 
 const writeText = vi.fn<(t: string) => Promise<void>>();
 const announce = vi.fn<(t: string) => void>();
@@ -47,6 +47,23 @@ describe("messageCopyText", () => {
       const text =
          'Before\n\n<dawn-visual title="Chart" type="svg"><svg></svg></dawn-visual>\n\nAfter';
       expect(messageCopyText("assistant", text)).toBe("Before\n\nAfter");
+   });
+});
+
+describe("conversationLinksAsWords", () => {
+   it("copies a conversation link as its words, in any case; code is left as written", () => {
+      expect(
+         conversationLinksAsWords(
+            "See [the garden chat](conversation:7), [there](CONVERSATION:7#12) and <conversation:3>.\n" +
+               "`[x](conversation:1)`\n\n```\n[y](conversation:2)\n```\n[web](https://e.com)"
+         )
+      ).toBe(
+         "See the garden chat, there and conversation:3.\n" +
+            "`[x](conversation:1)`\n\n```\n[y](conversation:2)\n```\n[web](https://e.com)"
+      );
+   });
+   it("is what a reply's Copy gives", () => {
+      expect(messageCopyText("assistant", "In [that chat](conversation:7).")).toBe("In that chat.");
    });
 });
 

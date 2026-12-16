@@ -30,6 +30,25 @@ function icon(name: keyof typeof ICONS): SVGSVGElement {
    return svg;
 }
 
+/* A reply's `conversation:` links as their words (DAWN lists them under the reply; a copy carries
+   no link to them): an inline link in any case of the scheme, and an autolink as its text. Code
+   spans and fenced blocks are left as written. */
+export function conversationLinksAsWords(text: string): string {
+   return text
+      .split(/(^(?:```|~~~)[^\n]*\n[\s\S]*?^(?:```|~~~)[ \t]*$|`[^`\n]*`)/m)
+      .map((part, i) =>
+         i % 2
+            ? part
+            : part
+                 .replace(
+                    /\[((?:\\.|[^\]\\])*)\]\(\s*<?conversation:[^)\s>]*>?(?:\s+"[^"]*")?\s*\)/gi,
+                    "$1"
+                 )
+                 .replace(/<(conversation:[^>\s]*)>/gi, "$1")
+      )
+      .join("");
+}
+
 /* What a message copies: the user's words as they are; a reply's markdown without its generated
    visuals (their code is no use pasted; each visual has its own download), and, while it streams,
    without one still arriving (a finished reply's code may quote the tag). Only the edges where a visual was are tidied: the text keeps its own blank lines, which
@@ -40,7 +59,7 @@ export function messageCopyText(
    streaming = false
 ): string {
    if (role === "user") return text.trim();
-   return splitVisualSegments(text)
+   return splitVisualSegments(conversationLinksAsWords(text))
       .flatMap((seg) =>
          seg.kind === "text"
             ? [

@@ -59,6 +59,8 @@ export interface Scenario {
    calendar?: boolean;
    /* The user has background jobs (jobs.ts); without, none. */
    jobs?: boolean;
+   /* The open conversation's reply links another conversation (addLinks). */
+   links?: boolean;
 }
 
 export const USERNAME = "operator";
@@ -119,6 +121,15 @@ export const SCENARIOS = {
       storage: RETURNING
    },
    /* Signed in with background jobs: two running (a coding run), three finished (jobs.ts). */
+   withLinks: {
+      name: "withLinks",
+      authenticated: true,
+      username: USERNAME,
+      protocol: 1,
+      features: CURRENT_FEATURES,
+      storage: RETURNING,
+      links: true
+   },
    withJobs: {
       name: "withJobs",
       authenticated: true,
@@ -300,6 +311,35 @@ export const TRANSCRIPT = {
       "```"
    ].join("\n")
 };
+
+/* With a linked conversation (the withLinks scenario): an older chat with several messages, and the
+   open conversation's reply linking it, whole and at its third message, as DAWN saves a reply's
+   conversation links (flag conversation_refs). */
+export const LINKED_ID = 7;
+export function addLinks(store: ConversationStore): void {
+   const garden = store.addSeeded({
+      id: LINKED_ID,
+      title: "Garden plans",
+      messages: [
+         { role: "user", content: "What should go in the raised beds this spring?" },
+         { role: "assistant", content: "Tomatoes along the south bed, herbs by the path." },
+         { role: "user", content: "Which tomatoes?" },
+         { role: "assistant", content: "Two cherry varieties and one paste tomato." }
+      ]
+   });
+   const at = garden.messages[2].id;
+   const reply = store.get(CONVERSATION_ID)!.messages.find((m) => m.role === "assistant")!;
+   reply.content += `\n\nWe planned it in [the garden chat](conversation:${LINKED_ID}); see [where we picked the tomatoes](conversation:${LINKED_ID}#${at}).`;
+   reply.conversation_refs = [
+      { conversation_id: LINKED_ID, title: "Garden plans", words: "the garden chat" },
+      {
+         conversation_id: LINKED_ID,
+         msg_id: at,
+         title: "Garden plans",
+         words: "where we picked the tomatoes"
+      }
+   ];
+}
 
 /* A store holding the conversation the user had open (TRANSCRIPT). */
 export function defaultStore(): ConversationStore {

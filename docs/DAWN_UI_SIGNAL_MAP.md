@@ -1485,3 +1485,28 @@ owner-scoped reads + the `stocks_portfolio_update` frame - status/market/as_of +
 snapshot-present-iff-numbers so a state-only frame never renders NaN; visibility-gated subscribe so DAWN fetches
 from Schwab only while watched; cash_equivalent-as-labeled-position + a Cash line, no fold; default-off. Coordinated
 with the DAWN P0/P1 build. Aurora `9f42bb3`.)*
+
+### 9.23 Conversations a reply links (`conversation_refs`) - consumed 2026-12-15
+
+DAWN saves a reply's link to one of the user's conversations as `[words](conversation:ID)` or
+`[words](conversation:ID#MSG)`, and lists the ones the user may open now as `conversation_refs`
+(`{conversation_id, msg_id?, title, words?}`, at most 8, in order of first appearance) on an
+assistant row of `load_conversation_response.messages` and on `message_appended`. Flag
+`conversation_refs`; Aurora reads the field wherever it is present.
+
+- **The text.** Any `conversation`-scheme link, in any form or case, shows as its words: the
+  sanitizer drops the scheme and the renderer unwraps a link left with no target
+  (`src/render/markdown.ts`). A reply's Copy gives an inline link's words and an autolink's text;
+  code spans and fenced blocks are left as written (`src/conversation/copy.ts`).
+- **The list.** Built only from `conversation_refs`, never from the text: one item per entry under
+  the reply, its words over "Chat: <title>" (and "· at a message"), or the title over "Whole
+  conversation" / "At a message" when there are no words; an empty title reads "Untitled
+  conversation". All set as text, isolated for direction.
+- **Following one** (`src/ingest/conversation-links.ts`) is the ordinary `load_conversation`, from
+  the user's click. The conversation already on screen only scrolls. Once the linked one is drawn,
+  its message (or the next shown one) is scrolled to and marked, one at a time; a "Back to
+  <title>" bar above the transcript offers the conversation the link was in while the opened one is
+  on screen (one level, gone when the view leaves by any route). The composer's unsent words and
+  attachments go aside with the conversation left (not while an upload is on its way) and come back
+  when it is shown again with an empty composer. A refused open keeps the view and gives the words
+  back.
