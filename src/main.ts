@@ -40,6 +40,7 @@ import "./styles/syntax.css";
 import "./styles/context.css";
 import "./styles/memory.css";
 import "./styles/work.css";
+import "./styles/changes.css";
 import "./styles/notifications.css";
 import "./styles/dialog.css";
 import "./styles/conversations.css";
@@ -102,6 +103,7 @@ import { mountContextPanel } from "./context/context-panel.ts";
 import { mountMemoryPanel } from "./memory/memory-panel.ts";
 import { mountConversationPicker } from "./conversation-picker/conversation-picker.ts";
 import { mountWorkPanel } from "./work/work-panel.ts";
+import { mountChangesPanel } from "./changes/changes-panel.ts";
 import { mountForgetLearned } from "./memory/forget-memories.ts";
 import { Notifications } from "./notify/notifications.ts";
 
@@ -508,7 +510,17 @@ const workPanel = mountWorkPanel(stage, {
    },
    titleOf: (id) => conversationPicker.titleOf(id),
    reply: (job, request, decision, answer) => ingest.codingReply(job, request, decision, answer),
-   refreshRequests: () => ingest.codingRefresh()
+   refreshRequests: () => ingest.codingRefresh(),
+   changes: (id, opener) => changesPanel.show(id, opener)
+});
+
+/* A coding run's changes: its files, commits and diffs (coding_view), opened from its Work row or
+   the link at the end of its report, and closed again. */
+const changesPanel = mountChangesPanel(stage, {
+   open: (id) => ingest.changesOpen(id),
+   ask: (want) => ingest.changesAsk(want),
+   close: () => ingest.changesClose(),
+   titleOf: (id) => workPanel.jobTitle(id)
 });
 
 /* The offer to forget what a conversation taught once it goes private (DAWN counts it after
@@ -963,6 +975,7 @@ const conversation = mountConversation(stage, {
    onOpenEmail: (ref) => emailPanel.openMessage(ref.accountId, ref.messageId),
    /* A memory mark in the conversation: that batch, open in the Memory panel. */
    onOpenMemoryBatch: (batch) => memoryPanel.focusBatch(batch),
+   onOpenChanges: (id, link) => changesPanel.show(id, link),
    /* One image message in flight at a time (so a refusal can only mean that one): hold the next. */
    onImageTurnBusy: () =>
       dawn.notifyUser("Your last image message is still sending - try again in a moment."),
@@ -1085,7 +1098,8 @@ ingest.start({
    conversationList: conversationPicker,
    memoryForget: forgetLearned,
    memoryBatches: memoryPanel,
-   work: workPanel
+   work: workPanel,
+   changes: changesPanel
 });
 
 /* 5. Resize: the render layer and anchor own pixels, so they resize; nothing
@@ -1202,6 +1216,7 @@ function dispose(): void {
    contextPanel.destroy();
    memoryPanel.destroy();
    workPanel.destroy();
+   changesPanel.destroy();
    conversationPicker.destroy();
    notifications.dispose();
    standby.destroy(); // remove the global activity listeners + overlay (or HMR stacks them)

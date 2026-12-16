@@ -679,6 +679,18 @@ describe("the fake's interactive requests", () => {
       expect(to({ except: "" }).at(-1)!.payload.ok).toBe(false);
       send("coding_reply", { job: 9001, request_id: 13, decision: "answer", answer: "Yes" });
       expect(to({ except: "" }).at(-1)!.payload).toMatchObject({ request_id: 13, ok: true });
+      /* A run's changes, to the asking tab: the list, then one file. */
+      const [listed] = send("coding_view", { job: 9001, what: "changes", nonce: "v1" });
+      expect(listed.payload).toMatchObject({ job: 9001, nonce: "v1", ok: true });
+      expect(listed.payload.result.files).toHaveLength(2);
+      const [file] = send("coding_view", {
+         job: 9001,
+         what: "file",
+         path: "src/auth/redirect.ts",
+         view: "diff",
+         nonce: "v2"
+      });
+      expect(file.payload.result.text).toContain("@@");
    });
 
    it("the schedule: listed, skipped and cleared, every tab told, a refusal named", () => {

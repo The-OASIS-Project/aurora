@@ -128,3 +128,44 @@ test("a coding run's requests: a permission allowed from its card, a question an
    }
    await expect(page.locator("#work .work-ask")).toHaveCount(0);
 });
+
+test("a coding run's changes: its files, a file's diff, one commit, and closed again", async ({
+   page,
+   dawn
+}) => {
+   await dawn.boot(SCENARIOS.withJobs);
+   await expectSignedInShell(page, false);
+   const notice = page.locator(".notice-card", { hasText: "WebGL" }).locator(".notice-close");
+   if (await notice.count()) await notice.first().click(); // the no-WebGL notice
+
+   const work = page.locator("#work");
+   const row = work.locator(".work-row", { hasText: "Fix the login redirect" });
+   await press(row, "Changes");
+   const changes = page.locator("#changes");
+   await expect(changes).toBeVisible();
+   await expect(changes.locator(".changes-title")).toHaveText("Fix the login redirect");
+   await expect(changes.locator(".changes-state")).toHaveText(
+      "Running: publish or close when it stops"
+   );
+   const files = changes.locator(".changes-file");
+   await expect(files).toHaveCount(2);
+   await expect(files.first()).toContainText("check");
+
+   /* A file: its diff, then its new text. */
+   await files.first().click();
+   await expect(changes.locator(".chg-plus")).toHaveCount(3);
+   await changes.getByRole("button", { name: "New", exact: true }).click();
+   await expect(changes.locator(".chg-row")).toHaveCount(3);
+
+   /* One commit: only its files. */
+   await changes.locator(".changes-scope", { hasText: "Test the redirect" }).click();
+   await expect(files).toHaveCount(1);
+   await expect(changes.locator(".changes-label", { hasText: "Files" })).toContainText(
+      "commit 7be03d1a"
+   );
+
+   /* Escape closes it; the keyboard goes back to the row's Changes. */
+   await changes.locator(".changes-close").focus();
+   await page.keyboard.press("Escape");
+   await expect(changes).toBeHidden();
+});

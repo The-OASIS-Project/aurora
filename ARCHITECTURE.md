@@ -210,6 +210,8 @@ src/
   work/              the movable Work panel: DAWN's background jobs and coding runs, running and
                      finished, with cancel / resume / delete (it replaced the running-jobs card),
                      and what a coding run waits on (a permission or a question, also a card)
+  changes/           the Changes panel: a coding run's files, commits and diffs (coding_view),
+                     opened from its Work row or its report's link, closed again
   stocks/            the movable Stocks panel (read-only Schwab portfolio; default-off, opt-in)
   email/             the movable, resizable Mail panel (docs/EMAIL_PANEL_DESIGN.md; fed by the
                      EmailSource boundary in ingest/email.ts, not IngestSinks; default-off) + its

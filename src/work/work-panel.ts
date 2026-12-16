@@ -39,6 +39,8 @@ export interface WorkPanelOptions {
    reply(jobId: number, requestId: number, decision: CodingDecision, answer?: string): boolean;
    /* What the coding runs wait on, read again (the panel came up). */
    refreshRequests(): void;
+   /* Open a coding run's changes (the Changes panel). */
+   changes(jobId: number, opener: HTMLElement): void;
 }
 
 export interface WorkPanelController extends WorkSink {
@@ -46,6 +48,8 @@ export interface WorkPanelController extends WorkSink {
    setVisible(on: boolean): void;
    /* Show the panel with this job pointed out (a Started or Finished notice was clicked). */
    showJob(jobId: number): void;
+   /* A job's title as the panel has it ("" if it isn't listed). */
+   jobTitle(jobId: number): string;
    destroy(): void;
 }
 
@@ -281,6 +285,10 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
             actions.appendChild(
                button("Resume", `${job.id}:resume`, () => act(job, "resume", "Resuming…"))
             );
+         if (job.coding) {
+            const b = button("Changes", `${job.id}:changes`, () => opts.changes(job.id, b));
+            actions.appendChild(b);
+         }
          /* Its conversation, with its trail: live while it runs. */
          actions.appendChild(
             button(isActive(job) ? "Follow" : "Open", `${job.id}:open`, () => opts.open(job.id))
@@ -541,6 +549,7 @@ export function mountWorkPanel(root: HTMLElement, opts: WorkPanelOptions): WorkP
          controller.showJob(job);
          focusKey(`${job}:${requestId}:text`)?.focus();
       },
+      jobTitle: (id) => [...active, ...finished].find((j) => j.id === id)?.title ?? "",
       isVisible: vis.isVisible,
       setVisible: (on) => {
          vis.setVisible(on);
