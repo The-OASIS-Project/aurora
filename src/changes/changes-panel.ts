@@ -122,6 +122,7 @@ export function mountChangesPanel(
    let current: ChangedFile | null = null; // the file shown
    let view: "diff" | "new" = "diff";
    let fileWait: ViewWant | null = null; // the file asked for and not yet answered
+   let refocus = ""; // a scope picked by keyboard: its button gets the keyboard back once listed
    const cache = new Map<string, CodingFile>(); // scope|path|view -> the gateway's answer
 
    /* A redraw replaces the control that had the keyboard: it goes to that control's twin, else to
@@ -160,6 +161,7 @@ export function mountChangesPanel(
       if (sub) b.appendChild(el("span", "changes-dim", sub));
       b.addEventListener("click", () => {
          if (scope === name) return;
+         if (document.activeElement === b) refocus = b.dataset.key ?? "";
          listNote = "";
          cache.clear();
          current = null;
@@ -279,6 +281,12 @@ export function mountChangesPanel(
          );
       items.push(files);
       setNav(...items);
+      /* The scope picked by keyboard, listed now: the keyboard goes back to it. */
+      const back = refocus
+         ? nav.querySelector<HTMLElement>(`[data-key="${CSS.escape(refocus)}"]`)
+         : null;
+      refocus = "";
+      if (back && document.activeElement === panel) back.focus();
    };
 
    const drawFoot = (): void => {

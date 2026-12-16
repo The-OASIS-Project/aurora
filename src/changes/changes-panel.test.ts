@@ -173,6 +173,21 @@ describe("the Changes panel", () => {
       expect(document.activeElement).toBe(twin);
    });
 
+   it("gives the keyboard back to a scope picked by keyboard once its list comes", () => {
+      const { panel } = mount();
+      panel.changesShown({ what: "changes", scope: "all" }, changes());
+      const commit = [...document.querySelectorAll<HTMLButtonElement>(".changes-scope")].find((b) =>
+         b.textContent?.includes("Fix it")
+      )!;
+      commit.focus();
+      commit.click();
+      panel.changesShown(
+         { what: "changes", scope: "a".repeat(40) },
+         changes({ scope: "a".repeat(40) })
+      );
+      expect((document.activeElement as HTMLElement).dataset.key).toBe(`s:${"a".repeat(40)}`);
+   });
+
    it("shows a closed run's note, and the agent's hidden characters in a path", () => {
       const { panel } = mount();
       panel.changesShown(
