@@ -107,6 +107,9 @@ export class StubIngest implements Ingest {
       return false;
    }
    codingRefresh(): void {}
+   changesOpen(): void {}
+   changesAsk(): void {}
+   changesClose(): void {}
    scheduleCancel(_eventId: number, _occurrence: boolean): boolean {
       return false;
    }

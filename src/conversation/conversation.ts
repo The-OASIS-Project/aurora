@@ -181,6 +181,8 @@ export interface ConversationOptions {
    onOpenEmail?: (ref: EmailRef) => void;
    /* A memory mark was clicked: show that batch (in the Memory panel). */
    onOpenMemoryBatch?: (batch: MemoryBatch) => void;
+   /* A coding run's "View changes" link was clicked: open its changes. */
+   onOpenChanges?: (jobId: number, link: HTMLElement) => void;
    /* A conversation a reply links was picked; and the way back from one. */
    onOpenConversation?: (ref: ConversationRef) => void;
    onBack?: () => void;
@@ -2397,6 +2399,17 @@ export function mountConversation(
    let lastVisualNotice = -Infinity;
    /* Off-origin images in replies wait for a click (render/markdown.ts gateImages / 4.7). */
    const disposeImageGate = wireImageGate(scroll);
+   /* DAWN ends a coding run's report with "View changes for job #N" (#coding-job-N): it opens that
+      run's changes here, not the page again in a new tab. */
+   const onCodingLink = (e: MouseEvent): void => {
+      const a = (e.target as Element | null)?.closest?.("a");
+      const m =
+         a && scroll.contains(a) ? /^#coding-job-(\d+)$/.exec(a.getAttribute("href") ?? "") : null;
+      if (!m || !a) return;
+      e.preventDefault();
+      opts.onOpenChanges?.(Number(m[1]), a);
+   };
+   scroll.addEventListener("click", onCodingLink);
    const disposeVisuals = initVisuals((text) => {
       const now = performance.now();
       /* A refusal says why once per gesture window (a looping script can't stack notices). */
@@ -2569,6 +2582,7 @@ export function mountConversation(
          window.removeEventListener("pointermove", onMove);
          disposeVisuals();
          disposeImageGate();
+         scroll.removeEventListener("click", onCodingLink);
          attachBtn?.removeEventListener("click", onAttachClick);
          fileInput?.removeEventListener("change", onFileChange);
          input.removeEventListener("paste", onPaste);

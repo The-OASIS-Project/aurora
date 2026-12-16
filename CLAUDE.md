@@ -151,7 +151,7 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
     picked conversation; a coding run's conversation locks the composer and rests always-on; and
     what a coding run waits on: the read `coding_pending` and `coding_reply` allow / allow_repo /
     deny / answer, one gesture on its "needs you" card or in the panel, as in DAWN's WebUI, no
-    confirm).
+    confirm; and the read `coding_view` for a run's changes, in the Changes panel, `src/changes/`).
   - **Confirm-gated today:** `delete_conversation` (cascade-deletes the conversation's images +
     child background jobs and refuses on a running job), `watch_remove`, `delete_memory_*`,
     `forget_conversation_memories`, the Learned list's Undo all and Forget (a single Undo or

@@ -1,0 +1,305 @@
+/*
+ * The Changes panel (src/changes/): a coding run's files, commits and diffs. A wide frosted panel
+ * like Mail; additions in the accent, removals in the alert hue, what to check before publishing in
+ * amber. Tokens only, no color literals.
+ */
+
+.changes {
+   position: absolute;
+   left: max(var(--movable-edge), calc(50% - 430px)); /* centered at its default width (860) */
+   top: 96px;
+   z-index: 7;
+   display: flex;
+   flex-direction: column;
+   min-width: 520px;
+   min-height: 360px;
+   max-height: calc(100vh - 96px - var(--movable-edge)); /* a short window keeps its footer */
+   background: color-mix(in srgb, var(--ground-raise) 86%, transparent);
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+   backdrop-filter: blur(12px);
+   cursor: default;
+}
+.changes[hidden] {
+   display: none;
+}
+.changes .panel-corner {
+   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.changes-head {
+   display: flex;
+   align-items: baseline;
+   gap: 0.7rem;
+   padding: 0.75rem 1rem 0.6rem;
+   border-bottom: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+   cursor: var(--move-cursor, grab);
+}
+.changes-title {
+   font-size: var(--fs-data);
+   color: var(--text);
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+.changes-sub {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+   white-space: nowrap;
+}
+.changes-head-tools {
+   margin-left: auto;
+   display: flex;
+   align-items: center;
+   gap: 0.4rem;
+}
+.changes-close {
+   padding: 0.1rem 0.4rem;
+   font: inherit;
+   color: var(--text-dim);
+   background: none;
+   border: 0;
+   cursor: pointer;
+}
+.changes-close:hover,
+.changes-close:focus-visible {
+   color: var(--text);
+}
+.changes-body {
+   flex: 1;
+   min-height: 0;
+   display: grid;
+   grid-template-columns: minmax(200px, 30%) 1fr;
+}
+.changes-nav {
+   overflow-y: auto;
+   padding: 0.6rem 0.5rem;
+   border-right: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+   display: flex;
+   flex-direction: column;
+   gap: 0.8rem;
+}
+.changes-section {
+   display: flex;
+   flex-direction: column;
+   gap: 0.1rem;
+}
+.changes-label {
+   margin: 0.3rem 0.4rem 0.2rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.06em;
+   color: var(--text-dim);
+}
+.changes-scope,
+.changes-file {
+   display: flex;
+   flex-direction: column;
+   align-items: flex-start;
+   gap: 0.1rem;
+   width: 100%;
+   padding: 0.35rem 0.45rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   text-align: start;
+   color: var(--text);
+   background: none;
+   border: 0;
+   cursor: pointer;
+   overflow-wrap: anywhere;
+}
+.changes-scope {
+   flex-direction: row;
+   flex-wrap: wrap;
+   align-items: baseline;
+   gap: 0.4rem;
+}
+.changes-scope:hover,
+.changes-file:hover,
+.changes-scope:focus-visible,
+.changes-file:focus-visible {
+   background: color-mix(in srgb, var(--accent) 6%, transparent);
+   outline: none;
+}
+.changes-scope[aria-pressed="true"],
+.changes-file[aria-pressed="true"] {
+   background: color-mix(in srgb, var(--accent) 9%, transparent);
+   box-shadow: inset 2px 0 0 var(--accent);
+}
+.changes-file-line {
+   display: flex;
+   align-items: baseline;
+   gap: 0.45rem;
+   width: 100%;
+}
+.changes-file-name {
+   font-family: var(--font-mono);
+}
+.changes-counts {
+   margin-left: auto;
+   font-family: var(--font-mono);
+   color: var(--accent-glow);
+   white-space: nowrap;
+}
+.changes-check {
+   padding: 0 0.3rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-nano);
+   letter-spacing: 0.06em;
+   color: var(--ground);
+   background: var(--warn);
+}
+.changes-why {
+   color: var(--warn-glow);
+}
+.changes-dim {
+   color: var(--text-dim);
+}
+.changes-hash {
+   font-family: var(--font-mono);
+   color: var(--accent-glow);
+}
+.changes-subject {
+   color: var(--text);
+}
+.changes-note,
+.changes-error,
+.changes-warn {
+   margin: 0.3rem 0.45rem;
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text-dim);
+}
+.changes-error {
+   color: var(--alert-glow);
+}
+.changes-warn {
+   color: var(--warn-glow);
+}
+.changes-pane {
+   min-width: 0;
+   overflow: auto;
+   display: flex;
+   flex-direction: column;
+}
+.changes-filebar {
+   position: sticky;
+   top: 0;
+   z-index: 1;
+   display: flex;
+   align-items: center;
+   gap: 0.6rem;
+   padding: 0.45rem 0.7rem;
+   background: color-mix(in srgb, var(--ground-raise) 95%, transparent);
+   border-bottom: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.changes-path {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text);
+   overflow-wrap: anywhere;
+}
+.changes-toggle {
+   margin-left: auto;
+   display: flex;
+   gap: 0.25rem;
+}
+.changes-view {
+   padding: 0.15rem 0.55rem;
+   font: inherit;
+   font-size: var(--fs-label);
+   color: var(--accent);
+   background: none;
+   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+   cursor: pointer;
+}
+.changes-view[aria-pressed="true"] {
+   color: var(--ground);
+   background: var(--accent);
+}
+
+/* The text: line numbers come from data attributes, so a copy takes only the code. */
+.changes-code {
+   user-select: text; /* a movable panel turns selection off: the code can be copied */
+   -webkit-user-select: text;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   line-height: 1.6;
+}
+.chg-block {
+   content-visibility: auto;
+   contain-intrinsic-size: auto calc(var(--rows, 1) * 1.6em);
+}
+.chg-row {
+   display: grid;
+   grid-template-columns: 3.2em 3.2em 1.2em 1fr;
+   white-space: pre;
+}
+.chg-o::before {
+   content: attr(data-o);
+}
+.chg-n::before {
+   content: attr(data-n);
+}
+.chg-o,
+.chg-n {
+   padding-right: 0.5em;
+   text-align: right;
+   color: var(--text-faint);
+   user-select: none;
+}
+.chg-sign {
+   user-select: none;
+}
+.chg-code {
+   overflow-wrap: anywhere;
+   white-space: pre-wrap;
+   color: var(--text);
+}
+.chg-plus {
+   background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.chg-plus .chg-sign {
+   color: var(--accent-glow);
+}
+.chg-minus {
+   background: color-mix(in srgb, var(--alert) 9%, transparent);
+}
+.chg-minus .chg-sign {
+   color: var(--alert-glow);
+}
+.chg-at {
+   color: var(--cool);
+   background: color-mix(in srgb, var(--cool) 6%, transparent);
+}
+.chg-at .chg-code,
+.chg-meta .chg-code {
+   color: var(--text-dim);
+}
+.chg-hidden {
+   padding: 0 0.15em;
+   color: var(--warn-glow);
+   background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+.changes-foot {
+   display: flex;
+   align-items: center;
+   gap: 0.8rem;
+   padding: 0.55rem 1rem;
+   border-top: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+}
+.changes-foot:empty {
+   display: none;
+}
+.changes-pr {
+   color: var(--accent-glow);
+}
+.changes-live {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip: rect(0 0 0 0);
+}

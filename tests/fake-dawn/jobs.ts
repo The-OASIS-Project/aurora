@@ -226,6 +226,73 @@ export class JobStore {
       return answer(true, decision === "deny" ? "Denied." : "Sent. The agent picks up again.");
    }
 
+   /* coding_view (webui_coding.c, the gateway's mirror): the run's changes and one file, to the
+      asking tab only. The seeded coding run has two changed files (one to check) in two commits. */
+   view(payload: Record<string, unknown>): object {
+      const job = Number(payload.job);
+      const j = this.jobs.find((x) => x.conversation_id === job && x.kind === "coding");
+      const base = { job, what: payload.what, nonce: payload.nonce };
+      if (!j)
+         return {
+            type: "coding_view_response",
+            payload: { ...base, ok: false, error: "No such coding job." }
+         };
+      const files = [
+         { path: "src/auth/redirect.ts", added: 4, removed: 1, to_check: true, why: "auth code" },
+         { path: "src/auth/redirect.test.ts", added: 12, removed: 0, to_check: false }
+      ];
+      const commits = [
+         {
+            hash: "a41f9c2e5b7d4c1a9e8f7d6c5b4a3928170615f4",
+            subject: "Wait for the session before redirecting",
+            merge: false
+         },
+         {
+            hash: "7be03d1a2b3c4d5e6f708192a3b4c5d6e7f80912",
+            subject: "Test the redirect",
+            merge: false
+         }
+      ];
+      if (payload.what === "file") {
+         const path = String(payload.path);
+         const text =
+            payload.view === "new"
+               ? "export function next(url: string): string {\n   return url;\n}\n"
+               : '@@ -1,3 +1,6 @@\n export function next(url: string): string {\n-   return url;\n+   /* the session first */\n+   if (!ready()) return "/";\n+   return url;\n }\n';
+         return {
+            type: "coding_view_response",
+            payload: { ...base, ok: true, result: { path, view: payload.view ?? "diff", text } }
+         };
+      }
+      const scope = typeof payload.scope === "string" ? payload.scope : "all";
+      const one = commits.find((c) => c.hash === scope);
+      return {
+         type: "coding_view_response",
+         payload: {
+            ...base,
+            ok: true,
+            result: {
+               head: commits[0].hash,
+               base: "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+               task_id: "fix-login",
+               base_name: "main",
+               files: one ? files.slice(0, 1) : files,
+               files_total: one ? 1 : 2,
+               commits,
+               scope: one ? one.hash : "all",
+               scope_commits: one ? [one.hash] : commits.map((c) => c.hash),
+               since_push_available: false,
+               job_state: {
+                  status: j.status,
+                  closed: false,
+                  unpublished_commits: 2,
+                  published: false
+               }
+            }
+         }
+      };
+   }
+
    private update(j: Wire, extra: object = {}): object {
       return { type: "job_update", payload: { job: { ...j, ...extra } } };
    }

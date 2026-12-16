@@ -327,6 +327,16 @@ and what can't be taken back gets a named confirm, at least wherever the WebUI h
   `coding_reply_response` goes to every tab: `ok` drops the request wherever it shows, and a
   refusal of this tab's `nonce` is said on the request, which is asked about again.
 
+- **A coding run's changes** (`src/ingest/coding-view.ts`, `src/changes/`): `coding_view {job, what,
+  scope?, path?, view?, nonce}`, answered to the asking tab only. DAWN keeps one per user in flight
+  and drops a waiting one silently when a newer arrives, so Aurora sends one at a time and the newest
+  wanted list and file when it answers. The list is read again after a reconnect and when the open
+  run's `job_update` changes its status. Opened from a coding run's Work row and from the
+  `[View changes for job #N](#coding-job-N)` link DAWN puts at the end of a run's report (a click
+  on that link opens the panel; it never navigates). Paths, subjects and text are the agent's:
+  textContent only, every hidden or direction-changing character shown as `<U+XXXX>`. The footer is
+  DAWN's `job_state` in the WebUI's words; the publish and close verbs come next.
+
 **`set_tts_enabled`** is a per-connection preference - "don't synthesize voice for MY
 socket" - that touches no global state. It matters beyond a local audio drop: while `tts_enabled` is true DAWN
 synthesizes each sentence **synchronously on the LLM-token worker thread**

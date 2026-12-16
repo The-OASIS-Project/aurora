@@ -58,7 +58,8 @@ function mount() {
       open,
       titleOf: (id) => (id === 1 ? "Aurora's login bug" : ""),
       reply,
-      refreshRequests: () => {}
+      refreshRequests: () => {},
+      changes: () => {}
    });
    const rows = (): string[] =>
       [...document.querySelectorAll(".work-row .work-name")].map((e) => e.textContent ?? "");
@@ -118,10 +119,10 @@ describe("the Work panel", () => {
          [...document.querySelectorAll(`[data-job="${id}"] button`)].map(
             (b) => b.textContent ?? ""
          );
-      expect(labels(1)).toEqual(["Cancel", "Follow"]);
+      expect(labels(1)).toEqual(["Cancel", "Changes", "Follow"]);
       expect(labels(2)).toEqual(["Cancel", "Follow"]);
       expect(labels(3)).toEqual(["Resume", "Open", "Delete"]);
-      expect(labels(4)).toEqual(["Open", "Delete"]);
+      expect(labels(4)).toEqual(["Changes", "Open", "Delete"]);
       expect(labels(5)).toEqual(["Open", "Delete"]);
    });
 

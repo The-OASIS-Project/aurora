@@ -43,6 +43,7 @@ export class JobsFeed {
    private readonly jobs = new Set<number>();
    private readonly coding = new Set<number>();
    private readonly titles = new Map<number, string>();
+   private readonly statuses = new Map<number, string>();
    private historyBusy = false;
    private historyAgain = false; // the list changed while a page was on its way: read the first again
    private historyTimer = 0;
@@ -68,6 +69,9 @@ export class JobsFeed {
    titleOf(id: number): string {
       return this.titles.get(id) ?? "";
    }
+   statusOf(id: number): string {
+      return this.statuses.get(id) ?? "";
+   }
    /* Note jobs seen; tells onKnown when one is new. */
    private know(list: Job[]): void {
       let fresh = false;
@@ -76,6 +80,7 @@ export class JobsFeed {
          this.jobs.add(j.id);
          if (j.coding) this.coding.add(j.id);
          if (j.title) this.titles.set(j.id, j.title);
+         this.statuses.set(j.id, j.status);
       }
       if (fresh) this.onKnown();
    }

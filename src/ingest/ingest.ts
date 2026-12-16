@@ -501,6 +501,64 @@ export interface CodingRequest {
 }
 export type CodingDecision = "allow" | "allow_repo" | "deny" | "answer";
 
+/* A coding run's changes (coding_view `changes`), as the gateway reported them. Paths, subjects and
+   text are the agent's. `jobState` is DAWN's facts about the run, which alone decide what the panel
+   offers. */
+export interface CodingChanges {
+   head: string;
+   baseName: string;
+   files: ChangedFile[];
+   filesTotal: number;
+   commits: Array<{ hash: string; subject: string; merge: boolean }>;
+   scope: string; // as applied: "all", "since_push" or a commit's full hash
+   scopeCommits: string[];
+   scopeMerge: boolean;
+   mergeRecorded: boolean;
+   sincePushAvailable: boolean;
+   nothingSincePush: boolean;
+   jobState: CodingJobState;
+}
+export interface ChangedFile {
+   path: string; // "old -> new" for a rename
+   added: number | null; // null: a binary file
+   removed: number | null;
+   toCheck: boolean;
+   why: string;
+   includesMain: boolean;
+}
+export interface CodingJobState {
+   status: string;
+   closed: boolean;
+   prUrl: string;
+   unpublished: number; // -1: unknown
+   published: boolean;
+}
+/* One file of a run (coding_view `file`): its text (a unified diff, or the file), or why not. */
+export interface CodingFile {
+   path: string;
+   view: "diff" | "new";
+   text: string | null;
+   tooLarge: number; // bytes, when too large to show
+   binary: boolean;
+   missing: boolean;
+}
+/* What the Changes panel asks for. */
+export interface ViewWant {
+   what: "changes" | "file";
+   scope: string;
+   path?: string;
+   view?: "diff" | "new";
+}
+/* What ingest pushes to the Changes panel. */
+export interface ChangesSink {
+   changesShown(want: ViewWant, changes: CodingChanges): void;
+   fileShown(want: ViewWant, file: CodingFile): void;
+   viewFailed(want: ViewWant, message: string): void;
+   /* The scope the panel shows, and a file it is still waiting for (to ask again after a drop). */
+   scope(): string;
+   loadingFile(): ViewWant | null;
+}
+
 /* One step of a background job's trail (DAWN's conversation_event, or one of a conversation_events
    replay): a coding agent's step, question or report, a research round, the job's end. `payload` is
    the event's JSON, parsed (null when DAWN aged its body out). */
@@ -1097,6 +1155,7 @@ export interface IngestSinks {
    context: ContextSink;
    notifications: NotificationsSink;
    work: WorkSink;
+   changes: ChangesSink;
    conversationList: ConversationListSink;
    memoryForget: MemoryForgetSink;
    memoryBatches: MemoryBatchesSink;
@@ -1204,6 +1263,11 @@ export interface Ingest {
    ): boolean;
    /* What the coding runs wait on, read again (the Work panel came up). */
    codingRefresh(): void;
+   /* A coding run's changes (the Changes panel): opened on the user's click, what it asks for
+      meanwhile (a scope, a file), and closed. */
+   changesOpen(jobId: number): void;
+   changesAsk(want: ViewWant): void;
+   changesClose(): void;
    /* The window the calendar's Month tab shows (epoch seconds), read now and kept current until
       it's closed (null). */
    calendarRange(range: { start: number; end: number } | null): void;

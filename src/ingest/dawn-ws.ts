@@ -43,6 +43,7 @@ import type {
    UploadedDoc,
    UploadedImage,
    WatchFields,
+   ViewWant,
    ConversationRef,
    JobAction,
    CodingDecision,
@@ -81,6 +82,7 @@ import { CalendarFeed } from "./calendar-feed.ts";
 import { LibraryFeed } from "./library-feed.ts";
 import { AlarmsFeed } from "./alarms-feed.ts";
 import { JobsFeed } from "./jobs-feed.ts";
+import { CodingView } from "./coding-view.ts";
 import { ConversationLinks, toRefs } from "./conversation-links.ts";
 import { CODING_NOTICE_PREFIX, CodingFeed } from "./coding-feed.ts";
 import { AttentionFeed } from "./attention-feed.ts";
@@ -294,6 +296,10 @@ export class DawnIngest implements Ingest {
       () => this.sinks,
       (id) => this.jobsFeed.titleOf(id),
       () => (this.jobsFeed.isCoding(this.drawnConvId) ? this.drawnConvId : 0)
+   );
+   private readonly codingView = new CodingView(
+      (msg) => this.send(msg),
+      () => this.sinks
    );
    private askedCoding = 0; // the coding run on screen whose requests were last asked about
    /* The trail steps drawn for the conversation on screen (a followed job's), by seq: a live step
@@ -978,6 +984,7 @@ export class DawnIngest implements Ingest {
          this.alarmsFeed.linkDown();
          this.jobsFeed.linkDown();
          this.codingFeed.linkDown();
+         this.codingView.linkDown();
          this.schedulerFeed.linkDown();
          this.phone.reset(); // a call's frames can't arrive on a dead link; a reconnect re-asks
          /* No turn survives the link for this view: Stop goes away until one runs again, and a
@@ -2157,10 +2164,23 @@ export class DawnIngest implements Ingest {
             /* What the running coding runs wait on follows the running set. */
             if (type === "jobs_snapshot" || type === "job_update")
                this.codingFeed.track(this.jobsFeed.activeCoding());
+            /* The open Changes: read again after a reconnect (its running set comes first), and
+               when its run changes state. */
+            if (type === "jobs_snapshot") this.codingView.reconnected();
+            if (type === "job_update") {
+               const j = (p.job ?? {}) as Record<string, unknown>;
+               this.codingView.jobChanged(
+                  Number(j.conversation_id),
+                  typeof j.status === "string" ? j.status : ""
+               );
+            }
             break;
          case "coding_pending_response":
          case "coding_reply_response":
             this.codingFeed.onFrame(type, p);
+            break;
+         case "coding_view_response":
+            this.codingView.onFrame(p);
             break;
          case "conversation_events":
          case "conversation_event": {
@@ -3124,6 +3144,16 @@ export class DawnIngest implements Ingest {
    codingRefresh(): void {
       this.codingFeed.refresh();
    }
+   /* A coding run's changes (coding-view.ts). */
+   changesOpen(jobId: number): void {
+      this.codingView.open(jobId, this.jobsFeed.statusOf(jobId));
+   }
+   changesAsk(want: ViewWant): void {
+      this.codingView.ask(want);
+   }
+   changesClose(): void {
+      this.codingView.close();
+   }
 
    /* The calendar's Month tab window (calendar-feed.ts). */
    calendarRange(range: { start: number; end: number } | null): void {
@@ -3243,6 +3273,7 @@ export class DawnIngest implements Ingest {
       this.alarmsFeed.linkDown();
       this.jobsFeed.linkDown();
       this.codingFeed.linkDown();
+      this.codingView.linkDown();
       this.schedulerFeed.linkDown();
       this.phone.reset();
       this.tts?.stop();
@@ -3459,6 +3490,7 @@ export class DawnIngest implements Ingest {
       know means this DAWN is older than this Aurora, which the user is told, never silently blocked. */
    private onUnknownType(requestType: string, req: string): void {
       if (req) this.email.failUnsupported(req);
+      if (requestType === "coding_view") this.codingView.unsupported();
       if (!OPTIONAL_PREFIXES.some((p) => requestType.startsWith(p))) {
          if (requestType === "text") {
             /* A typed turn that never ran: its draft comes back (UNKNOWN_TYPE names no client_ref). */

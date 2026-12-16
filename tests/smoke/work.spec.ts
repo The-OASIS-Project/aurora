@@ -128,3 +128,48 @@ test("a coding run's requests: a permission allowed from its card, a question an
    }
    await expect(page.locator("#work .work-ask")).toHaveCount(0);
 });
+
+test("a coding run's changes: its files, a file's diff, one commit, and closed again", async ({
+   page,
+   dawn
+}) => {
+   await dawn.boot(SCENARIOS.withJobs);
+   await expectSignedInShell(page, false);
+   const notice = page.locator(".notice-card", { hasText: "WebGL" }).locator(".notice-close");
+   if (await notice.count()) await notice.first().click(); // the no-WebGL notice
+
+   const work = page.locator("#work");
+   const row = work.locator(".work-row", { hasText: "Fix the login redirect" });
+   await press(row, "Changes");
+   const changes = page.locator("#changes");
+   await expect(changes).toBeVisible();
+   await expect(changes.locator(".changes-title")).toHaveText("Fix the login redirect");
+   await expect(changes.locator(".changes-state")).toHaveText(
+      "Running: publish or close when it stops"
+   );
+   const files = changes.locator(".changes-file");
+   await expect(files).toHaveCount(2);
+   await expect(files.first()).toContainText("check");
+
+   /* A file: its diff, then its new text. */
+   /* By keyboard: a "needs you" card of the run may sit over the panel on a small screen. */
+   await files.first().press("Enter");
+   await expect(changes.locator(".chg-plus")).toHaveCount(3);
+   /* The code can be selected to copy (the movable panel turns selection off around it). */
+   expect(
+      await changes.locator(".changes-code").evaluate((e) => getComputedStyle(e).userSelect)
+   ).toBe("text");
+   await changes.getByRole("button", { name: "New", exact: true }).press("Enter");
+   await expect(changes.locator(".chg-row")).toHaveCount(3);
+
+   /* One commit: only its files. */
+   await changes.locator(".changes-scope", { hasText: "Test the redirect" }).press("Enter");
+   await expect(files).toHaveCount(1);
+   await expect(changes.locator(".changes-label", { hasText: "Files" })).toContainText(
+      "commit 7be03d1a"
+   );
+
+   /* Escape closes it, from wherever the keyboard is in the panel. */
+   await page.keyboard.press("Escape");
+   await expect(changes).toBeHidden();
+});
