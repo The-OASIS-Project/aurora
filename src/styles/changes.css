@@ -320,10 +320,13 @@
    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
    cursor: pointer;
 }
-.changes-act:hover,
-.changes-act:focus-visible {
+.changes-act:hover {
    border-color: var(--accent);
-   outline: none;
+}
+/* Its own ring: the main buttons already wear the accent, so a border change wouldn't show. */
+.changes-act:focus-visible {
+   outline: 1px solid var(--accent-glow);
+   outline-offset: 2px;
 }
 .changes-act-main {
    color: var(--ground);
