@@ -53,7 +53,7 @@ import { TtsPlayback } from "../audio/tts.ts";
 import type { MusicAudio } from "../audio/music.ts";
 import type { MicControl } from "../audio/mic.ts";
 import { AlarmChime } from "../audio/alarm-chime.ts";
-import { parseReasoning } from "./reasoning-wire.ts";
+import { parseReasoning, toFailed } from "./reasoning-wire.ts";
 import { collectToolNotes } from "./tool-notes.ts";
 import type { EmailSource } from "./email.ts";
 import { PhoneCalls, PHONE_NOTICE_ID } from "./phone-wire.ts";
@@ -2096,7 +2096,13 @@ export class DawnIngest implements Ingest {
                if (isGeneric && now - this.lastErrorAt < 3000) {
                   console.info("[dawn] suppressed redundant generic error after a specific one");
                } else {
-                  this.sinks.conversation.showError(message || "Something went wrong.");
+                  /* A turn's failure stands in for its question's mark until turn_failed comes
+                     (failed_turns_marked); an older DAWN sends none, and it simply stays. */
+                  this.sinks.conversation.showError(
+                     message || "Something went wrong.",
+                     code === "LLM_ERROR" || code === "LLM_TIMEOUT",
+                     typeof p.client_ref === "string" ? p.client_ref : undefined
+                  );
                   this.lastErrorAt = now;
                }
             }
@@ -2175,6 +2181,27 @@ export class DawnIngest implements Ingest {
                );
             }
             break;
+         case "turn_failed": {
+            /* A question of the conversation on screen got no reply: its line, in place of what
+               stood in for it. The provider's own words (a bad key, no credit) were in the error
+               entry that gives way: they stay in a notice until dismissed (the newest only). */
+            const reason = p.reason;
+            if (reason !== "unavailable" && reason !== "error" && reason !== "no_reply") break;
+            if (Number(p.conversation_id) !== this.drawnConvId) break;
+            const gone =
+               this.sinks.conversation.turnFailed?.(
+                  Number(p.message_id) || 0,
+                  reason,
+                  typeof p.client_ref === "string" ? p.client_ref : undefined
+               ) ?? [];
+            const said = gone.at(-1);
+            if (said)
+               this.spikeNotice("llm-error", "attention", said, {
+                  tone: "attention",
+                  persist: true
+               });
+            break;
+         }
          case "coding_pending_response":
          case "coding_reply_response":
             this.codingFeed.onFrame(type, p);
@@ -2880,7 +2907,8 @@ export class DawnIngest implements Ingest {
             reasoning:
                m.role === "assistant"
                   ? parseReasoning((m as { reasoning?: unknown }).reasoning)
-                  : undefined
+                  : undefined,
+            failed: m.role === "user" ? toFailed((m as { failed?: unknown }).failed) : undefined
          });
       }
       /* A reload of the conversation our message waits in (a takeover reclaim, a reconnect)

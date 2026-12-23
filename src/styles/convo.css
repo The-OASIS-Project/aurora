@@ -1241,6 +1241,15 @@
    text-transform: uppercase;
    color: var(--text-faint);
 }
+/* A question whose turn ended with no reply (failed_turns_marked): the stopped mark's style, in
+   the amber that says something needs the user. */
+.convo-failed {
+   margin-top: 0.3rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.06em;
+   color: var(--warn-glow);
+}
 
 /* A turn of ours waiting for another on the conversation: a quiet line under its bubble, and
    after a moment the offer to stop the other reply. */

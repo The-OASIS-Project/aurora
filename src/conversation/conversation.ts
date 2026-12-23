@@ -19,6 +19,7 @@ import type { JobEvent } from "../ingest/ingest.ts";
 import { trailElement } from "./job-trail.ts";
 import type {
    ActivityStatus,
+   FailedReason,
    ConversationItem,
    ConversationRef,
    MemoryBatch,
@@ -78,13 +79,20 @@ export interface ConversationController {
    appendDelta(delta: string): void;
    resumeReply(text: string): void;
    endReply(): void;
-   showReply(text: string, messageId?: number): void;
+   /* `standIn`: DAWN's notice for a reply with no words, until the turn's mark replaces it (`ref`:
+      the turn's reference, when DAWN gave one). */
+   showReply(text: string, messageId?: number, standIn?: boolean, ref?: string): void;
    setMemoryMarks(marks: MemoryMark[]): void;
    showUser(text: string, messageId?: number, email?: EmailRef): void;
    addVisual(markup: string): void;
    noteMessageId(messageId: number): void;
    hasMessage(messageId: number): boolean;
-   showError(text: string): void;
+   /* `standIn`: a failed turn's error, until the turn's mark replaces it (`ref` as above). */
+   showError(text: string, standIn?: boolean, ref?: string): void;
+   /* A question whose turn ended with no reply (DAWN's turn_failed): found by the turn's reference,
+      else its saved id; its stand-ins give way to the line under it. Returns the stand-in errors'
+      texts it removed. */
+   turnFailed(messageId: number, reason: FailedReason, ref?: string): string[];
    jobEvent(event: JobEvent): void;
    setLocked(note: string | null): void;
    setRefs(messageId: number, refs: ConversationRef[]): void;
@@ -1421,9 +1429,11 @@ export function mountConversation(
       summon();
    };
 
-   const showReply = (text: string, messageId = 0): void => {
+   const showReply = (text: string, messageId = 0, standIn = false, ref?: string): void => {
       streaming = null;
       const msg = appendMsg("assistant", takePendingVisuals() + text, undefined, true);
+      if (standIn) msg.el.classList.add("convo-stand-in");
+      if (standIn && ref) msg.el.dataset.turnRef = ref;
       /* Stamp the DB id so the fanned message_appended for this same row dedups against this
          bubble (DAWN persists the reply; the client only renders it). */
       if (messageId > 0) stampId(msg, messageId);
@@ -1583,10 +1593,64 @@ export function mountConversation(
       renderPending();
    };
 
-   const showError = (text: string): void => {
+   /* A question whose turn ended with no reply: a line under its words (above any attachment or
+      email chip), in DAWN's words. */
+   const FAILED_TEXT: Record<FailedReason, string> = {
+      unavailable: "No reply: couldn't reach the model, try again",
+      error: "No reply: the request failed",
+      no_reply: "ended without answering"
+   };
+   const markFailed = (msg: Msg, reason: FailedReason): void => {
+      if (msg.body.querySelector(".convo-failed")) return;
+      const line = document.createElement("div");
+      line.className = "convo-failed";
+      line.textContent =
+         reason === "no_reply"
+            ? `No reply: ${assistantName} ${FAILED_TEXT.no_reply}`
+            : FAILED_TEXT[reason];
+      msg.body.insertBefore(line, msg.body.firstElementChild); // under the text, above the chips
+   };
+   const turnFailed = (messageId: number, reason: FailedReason, ref?: string): string[] => {
+      const users = messages.filter((m) => m.role === "user" && m.el.isConnected);
+      const msg =
+         (ref ? users.filter((m) => m.el.dataset.clientRef === ref).at(-1) : undefined) ??
+         users.filter((m) => m.id === messageId).at(-1);
+      if (!msg) return [];
+      if (messageId > 0) stampId(msg, messageId);
+      /* What stood in for the mark gives way: the turn's own, by its reference, wherever it sits (a
+         question queued behind it may have landed first); else one untagged in the turn's entries,
+         which run to the next question. */
+      const ours = ref
+         ? [
+              ...scroll.querySelectorAll<HTMLElement>(
+                 `.convo-stand-in[data-turn-ref="${CSS.escape(ref)}"]`
+              )
+           ]
+         : [];
+      for (let el = msg.el.nextElementSibling; el && !el.classList.contains("user");) {
+         if (
+            el instanceof HTMLElement &&
+            el.classList.contains("convo-stand-in") &&
+            !el.dataset.turnRef
+         )
+            ours.push(el);
+         el = el.nextElementSibling;
+      }
+      const gone: string[] = [];
+      for (const el of ours) {
+         if (el.classList.contains("system"))
+            gone.push(el.querySelector(".convo-body")?.textContent ?? "");
+         el.remove();
+      }
+      markFailed(msg, reason);
+      return gone.filter(Boolean);
+   };
+
+   const showError = (text: string, standIn = false, ref?: string): void => {
       win.classList.remove("empty");
       const el = document.createElement("div");
-      el.className = "convo-msg system";
+      el.className = `convo-msg system${standIn ? " convo-stand-in" : ""}`;
+      if (standIn && ref) el.dataset.turnRef = ref;
       const roleEl = document.createElement("div");
       roleEl.className = "convo-role";
       roleEl.textContent = "ERROR";
@@ -1692,8 +1756,11 @@ export function mountConversation(
                if (typeof it.id === "number") stampId(msg, it.id);
                if (it.refs?.length) drawRefs(msg, it.refs);
                if (it.stopped) setStoppedMark(msg, "saved");
+               if (it.failed) markFailed(msg, it.failed.reason);
             }
             if (it.tools?.length) for (const call of it.tools) toolCall(call);
+            /* A wordless ending's thinking: where the reply would have been, after the question. */
+            if (it.failed?.reasoning) thoughts.saved(it.failed.reasoning);
             /* When the row was saved, on the first thing drawn for it: a followed job's replayed
                trail goes in before what came after it (jobEvent). */
             const first = before ? before.nextElementSibling : scroll.firstElementChild;
@@ -2248,10 +2315,9 @@ export function mountConversation(
          back empty) and must not land in this one. */
       pendingVisuals = [];
       /* The chip shows from the draft: DAWN's echo of our own turn doesn't carry it (P1.4). */
-      held.push({
-         ...snapshot,
-         msg: appendMsg("user", displayedText, snapshot.email ?? undefined)
-      });
+      const sentMsg = appendMsg("user", displayedText, snapshot.email ?? undefined);
+      sentMsg.el.dataset.clientRef = ref; // a failed turn's mark finds it by this (turn_failed)
+      held.push({ ...snapshot, msg: sentMsg });
       clearRefusal();
       summon();
       opts.onSubmit?.(sentText, {
@@ -2427,6 +2493,7 @@ export function mountConversation(
       const ref = `${pageTag}-${++turnSeq}`;
       const msg = appendMsg("user", text);
       msg.visual = true;
+      msg.el.dataset.clientRef = ref;
       held.push({
          ref,
          sentText: text,
@@ -2458,6 +2525,7 @@ export function mountConversation(
       showUser,
       addVisual,
       showError,
+      turnFailed,
       setRefs,
       markMessage,
       setBack,

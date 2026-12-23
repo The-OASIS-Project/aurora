@@ -94,6 +94,9 @@ export interface ConversationItem {
    email?: EmailRef; // a user turn that asked about an email (DAWN's row `email_ref`, P1.4)
    stopped?: boolean; // a reply the user stopped, saved as far as it got (stopped_replies_saved)
    reasoning?: Reasoning; // drawn before the row's text and tools
+   /* A question whose turn ended with no reply (flag failed_turns_marked): why, and the thinking
+      a wordless ending left, drawn where the reply would have been. */
+   failed?: { reason: FailedReason; reasoning?: Reasoning };
    refs?: ConversationRef[]; // the conversations a reply links that its user may open
    at?: number; // when it was saved (unix seconds): a followed job's replayed trail sits by it
 }
@@ -122,6 +125,10 @@ export interface ConversationRef {
    title: string;
    words: string;
 }
+
+/* Why a question's turn ended with no reply: the request failed, the model couldn't be reached,
+   or it ended without a word. */
+export type FailedReason = "unavailable" | "error" | "no_reply";
 
 export interface ConversationSink {
    /* The conversations a reply on screen links (its message_appended carries them). */
@@ -164,7 +171,9 @@ export interface ConversationSink {
    /* The reply being written, whole so far (stream_resume): the open bubble's text, or a new one. */
    resumeReply(text: string): void;
    endReply(): void;
-   showReply(text: string, messageId?: number): void;
+   /* `standIn`: DAWN's notice for a reply with no words, standing in for the turn's mark (`ref`:
+      its turn's reference, when DAWN gave one). */
+   showReply(text: string, messageId?: number, standIn?: boolean, ref?: string): void;
    /* What memory learned from the conversation on screen (memory_batches), each after the message
       its batch read up to: the whole set each time. Dropped with the transcript (load, clear). */
    setMemoryMarks(marks: MemoryMark[]): void;
@@ -188,7 +197,10 @@ export interface ConversationSink {
    hasMessage(messageId: number): boolean;
    /* A red system error line in the transcript (a failed turn or a server error), shown
       in-context rather than only as a fleeting notice. */
-   showError(text: string): void;
+   showError(text: string, standIn?: boolean, ref?: string): void;
+   /* A question whose turn ended with no reply (turn_failed): marked, its stand-ins gone; returns
+      the stand-in errors' texts it removed. */
+   turnFailed?(messageId: number, reason: FailedReason, ref?: string): string[];
    /* Live tool use, surfaced as ordered expandable pills (one per invocation), NOT raw
       tool_use JSON. `toolCall` appends/updates a pill (idempotent by `id`); `toolResult`
       attaches the result to the pill with the matching `tool_call_id` for the expand panel.
