@@ -69,6 +69,9 @@ export class CodingActions {
       timer: number;
    } | null = null;
    private seq = 0;
+   /* Actions whose 30 s ran out: DAWN may still finish them (a slow push), and their answer then
+      says how it went in a notice. The newest few. */
+   private readonly late = new Map<string, { job: number; kind: Kind; confirmed: boolean }>();
 
    constructor(
       private readonly send: (msg: object) => boolean,
@@ -109,6 +112,8 @@ export class CodingActions {
       const timer = window.setTimeout(() => {
          if (this.inFlight?.nonce !== nonce) return;
          this.inFlight = null;
+         this.late.set(nonce, { job, kind, confirmed });
+         if (this.late.size > 4) this.late.delete(this.late.keys().next().value!);
          this.getSinks().changes.actionResult({ kind: "timeout", job, action: kind });
          this.refresh(job);
       }, TIMEOUT_MS);
@@ -117,10 +122,33 @@ export class CodingActions {
    }
 
    onFrame(type: string, p: Record<string, unknown>): void {
+      const nonce = str(p.nonce);
+      const late = this.late.get(nonce);
+      if (late && num(p.job) === late.job) {
+         /* After its 30 s: the panel let go of it, so a notice says how it went. */
+         this.late.delete(nonce);
+         const r = this.toResult(late, type, p);
+         if (r.kind === "preview") return;
+         this.refresh(late.job);
+         this.tell(r);
+         return;
+      }
       const f = this.inFlight;
-      if (!f || str(p.nonce) !== f.nonce || num(p.job) !== f.job) return;
+      if (!f || nonce !== f.nonce || num(p.job) !== f.job) return;
       window.clearTimeout(f.timer);
       this.inFlight = null;
+      const result = this.toResult(f, type, p);
+      const shown = this.getSinks().changes.actionResult(result);
+      if (result.kind === "preview") return;
+      this.refresh(f.job);
+      if (!shown) this.tell(result);
+   }
+
+   private toResult(
+      f: { job: number; confirmed: boolean },
+      type: string,
+      p: Record<string, unknown>
+   ): CodingActionResult {
       const job = f.job;
       const ok = p.ok === true;
       const error = str(p.error, "The coding agent didn't answer.");
@@ -161,10 +189,7 @@ export class CodingActions {
                   : null
          };
       }
-      const shown = this.getSinks().changes.actionResult(result);
-      if (result.kind === "preview") return;
-      this.refresh(job);
-      if (!shown) this.tell(result);
+      return result;
    }
 
    /* An answer the panel no longer shows (closed, or another run open): a notice. */

@@ -23,15 +23,21 @@ const el = (tag: string, cls: string, text?: string): HTMLElement => {
    return e;
 };
 
-/* `text` into `parent` as text, each hidden character as a marker. True when it had any. */
-export function appendShown(parent: HTMLElement, text: string): boolean {
+/* `text` into `parent` as text, each hidden character as a marker; a line break stays a break
+   only where the text is meant to have lines (`lines`: a description), and is marked in a path or a
+   subject. True when it had any. */
+export function appendShown(parent: HTMLElement, text: string, lines = false): boolean {
    let last = 0;
    let found = false;
    for (const m of text.matchAll(HIDDEN)) {
       const ch = m[0];
       const at = m.index;
-      if (ch === "\t" || ch === "\n" || (ch === VS16 && PICTO_END.test(text.slice(0, at))))
-         continue; // a tab, a line break (a description's), an emoji's presentation selector
+      if (
+         ch === "\t" ||
+         (lines && ch === "\n") ||
+         (ch === VS16 && PICTO_END.test(text.slice(0, at)))
+      )
+         continue; // a tab, a description's line break, an emoji's presentation selector
       if (at > last) parent.appendChild(document.createTextNode(text.slice(last, at)));
       const code = ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
       parent.appendChild(el("span", "chg-hidden", `<U+${code}>`));

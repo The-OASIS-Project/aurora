@@ -414,8 +414,7 @@ export function mountChangesPanel(
       close: (j, confirmHead) => opts.closeRun(j, confirmHead),
       redrawFoot: () => drawFoot(),
       /* The control a closed sheet was opened from, else the panel, gets the keyboard back. */
-      refocus: (key) =>
-         (panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) ?? panel).focus(),
+      target: (key) => panel.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) ?? panel,
       say,
       closePanel: () => hide()
    });

@@ -122,6 +122,29 @@ describe("publish and close", () => {
       );
    });
 
+   it("a publish answered after its 30 s still says how it went, and the run is read again", () => {
+      const f = feed();
+      f.publish(9, { head: "h", prBodySha256: "s" });
+      const late = sent.at(-1)!.payload;
+      vi.advanceTimersByTime(30_000);
+      refresh.mockClear();
+      f.preview(9); // the user moved on
+      f.onFrame("coding_publish_response", {
+         job: 9,
+         nonce: late.nonce,
+         ok: true,
+         message: "Published coding job #9."
+      });
+      expect(notice).toHaveBeenCalledWith(
+         "coding-action",
+         "coding",
+         "Published coding job #9.",
+         {}
+      );
+      expect(refresh).toHaveBeenCalledWith(9);
+      expect(f.close(9)).toBe(false); // the newer preview is still the one in flight
+   });
+
    it("lets go of an answer that doesn't come, and of one after a drop", () => {
       const f = feed();
       f.preview(9);

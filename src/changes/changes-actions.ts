@@ -29,7 +29,8 @@ export interface ActionsHost {
    publish(job: number, args: PublishArgs): boolean;
    close(job: number, confirmHead?: string): boolean;
    redrawFoot(): void;
-   refocus(key: string): void;
+   /* A control by its key, else the panel: where the keyboard goes back to. */
+   target(key: string): HTMLElement;
    say(text: string): void;
    closePanel(): void;
 }
@@ -146,7 +147,7 @@ export function makeChangesActions(host: ActionsHost): ChangesActions {
    const closeSheet = (refocus = false): void => {
       if (!sheetOpen) return;
       sheetOpen = false;
-      if (refocus) queueMicrotask(() => host.refocus(sheetFrom));
+      if (refocus) queueMicrotask(() => host.target(sheetFrom).focus());
       preview = null;
       edit = null;
       host.sheet.hidden = true;
@@ -263,7 +264,7 @@ export function makeChangesActions(host: ActionsHost): ChangesActions {
       const desc = el("div", "changes-quote");
       desc.dir = "auto";
       desc.tabIndex = 0;
-      const hiddenBody = appendShown(desc, p.prBody);
+      const hiddenBody = appendShown(desc, p.prBody, true);
       const titleLabel = el(
          "div",
          "changes-dim",
@@ -437,7 +438,8 @@ export function makeChangesActions(host: ActionsHost): ChangesActions {
       openDialog({
          title: "Close this run?",
          body: `Closing deletes ${lost || "its work"}${nc.branch ? ` on branch ${nc.branch}` : ""}${nc.head ? ` (at ${nc.head.slice(0, SHORT_HEAD)})` : ""}. Nothing else has them.`,
-         returnFocus: () => host.sheet.querySelector<HTMLElement>("h3") ?? host.body,
+         /* A sheet's heading when one shows, else the Close it came from (or the panel). */
+         returnFocus: () => host.sheet.querySelector<HTMLElement>("h3") ?? host.target("act:close"),
          actions: [
             { label: "Keep it", onClick: () => {}, autofocus: true },
             ...(nc.commits > 0

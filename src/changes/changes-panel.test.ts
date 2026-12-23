@@ -213,6 +213,31 @@ describe("the Changes panel", () => {
       expect(document.querySelector<HTMLElement>("#changes")!.hidden).toBe(false); // only disarmed
    });
 
+   it("gives the keyboard back to Close when DAWN's loss confirm is dismissed", () => {
+      const { panel } = mount();
+      panel.changesShown(
+         { what: "changes", scope: "all" },
+         changes({ jobState: js({ unpublished: 2 }) })
+      );
+      const find = (label: string) =>
+         [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+            (b) => b.textContent === label
+         )!;
+      find("Close job").click();
+      find("Close it?").click();
+      panel.actionResult({
+         kind: "close",
+         job: 42,
+         confirmed: false,
+         ok: true,
+         closed: false,
+         message: "",
+         needsConfirm: { commits: 2, files: 0, branch: "b", head: "h" }
+      });
+      find("Keep it").click();
+      expect((document.activeElement as HTMLElement).textContent).toBe("Close job");
+   });
+
    it("shows a closed run's note, and the agent's hidden characters in a path", () => {
       const { panel } = mount();
       panel.changesShown(

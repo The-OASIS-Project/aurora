@@ -18,7 +18,11 @@ describe("hidden characters", () => {
       });
       expect(shownText("x\ty ❤\uFE0F")).toEqual({ text: "x\ty ❤\uFE0F", found: false });
       expect(shownText("a\rb").text).toBe("a<U+000D>b");
-      expect(shownText("line one\nline two")).toEqual({ text: "line one\nline two", found: false });
+      /* A line break: kept in a description, marked in a path or subject. */
+      const d = document.createElement("div");
+      expect(appendShown(d, "line one\nline two", true)).toBe(false);
+      expect(d.textContent).toBe("line one\nline two");
+      expect(shownText("evil\nname.ts")).toEqual({ text: "evil<U+000A>name.ts", found: true });
    });
 });
 

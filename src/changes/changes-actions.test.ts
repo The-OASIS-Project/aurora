@@ -81,7 +81,7 @@ describe("the actions", () => {
          publish: vi.fn(() => true),
          close: vi.fn(() => true),
          redrawFoot: () => redraw(),
-         refocus: vi.fn(),
+         target: () => document.body,
          say: vi.fn(),
          closePanel: vi.fn()
       };
