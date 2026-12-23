@@ -36,6 +36,8 @@ const preview = (o: Partial<CodingPreview> = {}): CodingPreview => ({
    closes: [],
    prFooter: FOOTER,
    prUrl: "",
+   prTitleMax: 0,
+   prDescriptionMax: 0,
    ...o
 });
 
@@ -105,6 +107,38 @@ describe("the actions", () => {
          prBodySha256: "sha",
          prTitle: "fix: it, properly"
       });
+   });
+
+   it("checks the user's description against the limit DAWN states, in bytes", () => {
+      act("Publish…")!.click();
+      actions.result({
+         kind: "preview",
+         job: 9,
+         preview: preview({ prDescriptionMax: 10 }),
+         error: ""
+      });
+      act("Edit title and description")!.click();
+      const desc = document.querySelector<HTMLTextAreaElement>("textarea")!;
+      desc.value = "é".repeat(6); // 12 bytes
+      act("Publish")!.click();
+      expect(host.publish).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("The description is over 10 bytes.");
+      desc.value = "é".repeat(5); // 10 bytes
+      act("Publish")!.click();
+      expect(host.publish).toHaveBeenCalledWith(
+         9,
+         expect.objectContaining({ prDescription: desc.value })
+      );
+   });
+
+   it("an older DAWN that states no limit: today's 5,900 bytes", () => {
+      act("Publish…")!.click();
+      actions.result({ kind: "preview", job: 9, preview: preview(), error: "" });
+      act("Edit title and description")!.click();
+      const desc = document.querySelector<HTMLTextAreaElement>("textarea")!;
+      desc.value = "x".repeat(5901);
+      act("Publish")!.click();
+      expect(document.body.textContent).toContain("The description is over 5900 bytes.");
    });
 
    it("warns when the description is the agent's report, and offers no Publish for workflows", () => {

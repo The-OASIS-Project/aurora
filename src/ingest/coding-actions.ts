@@ -54,7 +54,9 @@ export function toPreview(v: Record<string, unknown>): CodingPreview {
       mentions: strings(v.mentions),
       closes: strings(v.closes),
       prFooter: str(v.pr_footer),
-      prUrl: str(v.pr_url)
+      prUrl: str(v.pr_url),
+      prTitleMax: num(v.pr_title_max),
+      prDescriptionMax: num(v.pr_description_max)
    };
 }
 

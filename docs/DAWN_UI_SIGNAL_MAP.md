@@ -340,7 +340,9 @@ and what can't be taken back gets a named confirm, at least wherever the WebUI h
   DAWN's facts say there's unpublished work, Close job unless it runs or is closed.
   `coding_publish_preview` shows exactly what goes out, and is the confirm: Publish sends
   `coding_publish {head, pr_body_sha256}` from it, with `pr_title` / `pr_description` only when the
-  user changed them (a new pull request only; a description the gateway cut starts empty). Close
+  user changed them (a new pull request only; a description the gateway cut starts empty),
+  checked in UTF-8 bytes against the preview's `pr_title_max` / `pr_description_max` (the
+  description without the footer; read from each preview), or 120 / 5,900 from an older DAWN. Close
   arms, then `coding_close`; a `needs_confirm` answer opens a named confirm (Keep it / Publish
   instead / Close anyway), and Close anyway sends `confirm: true` with its `head`, an empty one
   included. One action at a time (the claim is shared with `coding_reply`), 30 s for an answer,

@@ -36,11 +36,17 @@ describe("publish and close", () => {
       expect(f.close(9)).toBe(false); // one at a time
       answer(f, "coding_publish_preview_response", {
          ok: true,
-         preview: { head: "h", pr_body: "b", pr_body_sha256: "s", pr_title_by_agent: true }
+         preview: {
+            head: "h",
+            pr_body: "b",
+            pr_body_sha256: "s",
+            pr_title_by_agent: true,
+            pr_description_max: 65502
+         }
       });
       expect(actionResult.mock.calls[0][0]).toMatchObject({
          kind: "preview",
-         preview: { head: "h", prTitleByAgent: true }
+         preview: { head: "h", prTitleByAgent: true, prDescriptionMax: 65502, prTitleMax: 0 }
       });
       expect(refresh).not.toHaveBeenCalled(); // a preview writes nothing
       f.publish(9, { head: "h", prBodySha256: "s", prTitle: "Mine" });

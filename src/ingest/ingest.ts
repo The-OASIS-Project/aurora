@@ -571,6 +571,10 @@ export interface CodingPreview {
    closes: string[];
    prFooter: string; // what the gateway appends to a description the user writes
    prUrl: string; // an open pull request the run already has
+   /* The limits in force for this publish, in UTF-8 bytes (the description without the footer);
+      0: an older DAWN that doesn't say (its were 120 and 5,900). */
+   prTitleMax: number;
+   prDescriptionMax: number;
 }
 /* The answer to a publish or close action (or its preview), or none in time. */
 export type CodingActionResult =

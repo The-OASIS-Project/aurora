@@ -48,8 +48,10 @@ export interface ChangesActions {
 }
 
 const ARM_MS = 3000; // an armed "Close it?" disarms after this, as the Schedule tab's Cancel
-const TITLE_MAX = 120; // bytes, as DAWN checks the user's own title
-const DESC_MAX = 5900; // bytes, the description (the gateway appends its footer)
+/* The user's own title and description, in UTF-8 bytes (the description without the gateway's
+   footer): DAWN says on each preview; these are an older DAWN's, which doesn't. */
+const TITLE_MAX = 120;
+const DESC_MAX = 5900;
 const CLIPPED = " [...]"; // the gateway's mark on a description it cut to its limit
 const SHORT_HEAD = 12;
 const PR_HTTPS = /^https:\/\//;
@@ -301,7 +303,7 @@ export function makeChangesActions(host: ActionsHost): ChangesActions {
          const agentDesc = editableDescription(p);
          const title = el("input", "changes-input") as HTMLInputElement;
          title.type = "text";
-         title.maxLength = TITLE_MAX;
+         title.maxLength = p.prTitleMax || TITLE_MAX; // characters: the byte check below is DAWN's
          title.value = d.title ?? p.prTitle;
          title.dir = "auto";
          title.setAttribute("aria-label", "Pull request title");
@@ -382,12 +384,12 @@ export function makeChangesActions(host: ActionsHost): ChangesActions {
          edit.error.hidden = true;
          /* Sent only when it differs from the agent's text as the gateway has it. */
          if (edit.title.value !== p.prTitle) {
-            const bad = problem(edit.title.value, TITLE_MAX, "title");
+            const bad = problem(edit.title.value, p.prTitleMax || TITLE_MAX, "title");
             if (bad) return fail(edit.title, bad);
             args.prTitle = edit.title.value;
          }
          if (edit.desc.value !== agentDesc) {
-            const bad = problem(edit.desc.value, DESC_MAX, "description");
+            const bad = problem(edit.desc.value, p.prDescriptionMax || DESC_MAX, "description");
             if (bad) return fail(edit.desc, bad);
             args.prDescription = edit.desc.value;
          }
