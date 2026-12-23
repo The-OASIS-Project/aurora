@@ -12,7 +12,8 @@ const view = {
    fileShown: vi.fn(),
    viewFailed: vi.fn(),
    scope: vi.fn(() => "all"),
-   loadingFile: vi.fn(() => null as null | { what: "file"; scope: string; path: string })
+   loadingFile: vi.fn(() => null as null | { what: "file"; scope: string; path: string }),
+   actionResult: vi.fn(() => true)
 };
 const feed = () =>
    new CodingView(

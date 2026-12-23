@@ -520,6 +520,9 @@ const changesPanel = mountChangesPanel(stage, {
    open: (id) => ingest.changesOpen(id),
    ask: (want) => ingest.changesAsk(want),
    close: () => ingest.changesClose(),
+   preview: (id) => ingest.changesPreview(id),
+   publish: (id, args) => ingest.changesPublish(id, args),
+   closeRun: (id, confirmHead) => ingest.changesCloseRun(id, confirmHead),
    titleOf: (id) => workPanel.jobTitle(id)
 });
 

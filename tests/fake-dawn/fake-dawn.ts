@@ -90,7 +90,10 @@ export const INTERACTIVE = new Set([
    "attach_conversation",
    "coding_pending",
    "coding_reply",
-   "coding_view"
+   "coding_view",
+   "coding_publish_preview",
+   "coding_publish",
+   "coding_close"
 ]);
 
 /* Who a pushed frame goes to: one connection, or every connection but one. */
@@ -970,6 +973,10 @@ export class FakeDawn {
          }
          case "coding_view":
             return [this.jobs.view(payload)]; // the asking tab only
+         case "coding_publish_preview":
+         case "coding_publish":
+         case "coding_close":
+            return [this.jobs.act(type, payload)]; // the asking tab only
          case "coding_pending":
          case "coding_reply": {
             /* To every tab of the user, the asker among them (webui_coding.c). */

@@ -549,8 +549,60 @@ export interface ViewWant {
    path?: string;
    view?: "diff" | "new";
 }
+/* DAWN's preview of what publishing a coding run would push and open (coding_publish_preview).
+   Paths, the title and the body are the agent's. */
+export interface CodingPreview {
+   head: string;
+   repo: string;
+   branch: string;
+   base: string;
+   commits: number;
+   commitsMore: boolean;
+   files: number;
+   filesTotal: number;
+   toCheck: Array<{ path: string; why: string }>;
+   historyOnly: Array<{ path: string; toCheck: boolean; why: string }>;
+   workflows: boolean; // changes CI workflows: the gateway can't push it, so no Publish
+   prTitle: string;
+   prTitleByAgent: boolean; // false: the description is the agent's report, not a PR text
+   prBody: string;
+   prBodySha256: string;
+   mentions: string[];
+   closes: string[];
+   prFooter: string; // what the gateway appends to a description the user writes
+   prUrl: string; // an open pull request the run already has
+   /* The limits in force for this publish, in UTF-8 bytes (the description without the footer);
+      0: an older DAWN that doesn't say (its were 120 and 5,900). */
+   prTitleMax: number;
+   prDescriptionMax: number;
+}
+/* The answer to a publish or close action (or its preview), or none in time. */
+export type CodingActionResult =
+   | { kind: "preview"; job: number; preview: CodingPreview | null; error: string }
+   | { kind: "publish"; job: number; ok: boolean; message: string; prUrl: string }
+   | {
+        kind: "close";
+        job: number;
+        confirmed: boolean; // the answer to "Close anyway"
+        ok: boolean;
+        closed: boolean;
+        message: string;
+        needsConfirm: { commits: number; files: number; branch: string; head: string } | null;
+     }
+   | { kind: "timeout"; job: number; action: "preview" | "publish" | "close" };
+/* What the user asks the panel to publish: the preview's head and body hash, and their own title
+   and description only when they differ from the agent's. */
+export interface PublishArgs {
+   head: string;
+   prBodySha256: string;
+   prTitle?: string;
+   prDescription?: string;
+}
+
 /* What ingest pushes to the Changes panel. */
 export interface ChangesSink {
+   /* A publish / close answer: true when the panel showed it (the run still open there). */
+   actionResult(result: CodingActionResult): boolean;
    changesShown(want: ViewWant, changes: CodingChanges): void;
    fileShown(want: ViewWant, file: CodingFile): void;
    viewFailed(want: ViewWant, message: string): void;
@@ -1268,6 +1320,10 @@ export interface Ingest {
    changesOpen(jobId: number): void;
    changesAsk(want: ViewWant): void;
    changesClose(): void;
+   /* Publish and close a coding run (the Changes panel's footer). False: not sent. */
+   changesPreview(jobId: number): boolean;
+   changesPublish(jobId: number, args: PublishArgs): boolean;
+   changesCloseRun(jobId: number, confirmHead?: string): boolean;
    /* The window the calendar's Month tab shows (epoch seconds), read now and kept current until
       it's closed (null). */
    calendarRange(range: { start: number; end: number } | null): void;

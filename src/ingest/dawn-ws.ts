@@ -43,6 +43,7 @@ import type {
    UploadedDoc,
    UploadedImage,
    WatchFields,
+   PublishArgs,
    ViewWant,
    ConversationRef,
    JobAction,
@@ -83,6 +84,7 @@ import { LibraryFeed } from "./library-feed.ts";
 import { AlarmsFeed } from "./alarms-feed.ts";
 import { JobsFeed } from "./jobs-feed.ts";
 import { CodingView } from "./coding-view.ts";
+import { CodingActions } from "./coding-actions.ts";
 import { ConversationLinks, toRefs } from "./conversation-links.ts";
 import { CODING_NOTICE_PREFIX, CodingFeed } from "./coding-feed.ts";
 import { AttentionFeed } from "./attention-feed.ts";
@@ -300,6 +302,12 @@ export class DawnIngest implements Ingest {
    private readonly codingView = new CodingView(
       (msg) => this.send(msg),
       () => this.sinks
+   );
+   private readonly codingActions = new CodingActions(
+      (msg) => this.send(msg),
+      () => this.sinks,
+      (job) => this.codingView.refresh(job),
+      (id, kind, summary, opts) => this.spikeNotice(id, kind, summary, opts)
    );
    private askedCoding = 0; // the coding run on screen whose requests were last asked about
    /* The trail steps drawn for the conversation on screen (a followed job's), by seq: a live step
@@ -985,6 +993,7 @@ export class DawnIngest implements Ingest {
          this.jobsFeed.linkDown();
          this.codingFeed.linkDown();
          this.codingView.linkDown();
+         this.codingActions.linkDown();
          this.schedulerFeed.linkDown();
          this.phone.reset(); // a call's frames can't arrive on a dead link; a reconnect re-asks
          /* No turn survives the link for this view: Stop goes away until one runs again, and a
@@ -2182,6 +2191,11 @@ export class DawnIngest implements Ingest {
          case "coding_view_response":
             this.codingView.onFrame(p);
             break;
+         case "coding_publish_preview_response":
+         case "coding_publish_response":
+         case "coding_close_response":
+            this.codingActions.onFrame(type, p);
+            break;
          case "conversation_events":
          case "conversation_event": {
             if (type === "conversation_event") this.codingFeed.noteEvent(p); // any job's, any tab's
@@ -3154,6 +3168,15 @@ export class DawnIngest implements Ingest {
    changesClose(): void {
       this.codingView.close();
    }
+   changesPreview(jobId: number): boolean {
+      return this.codingActions.preview(jobId);
+   }
+   changesPublish(jobId: number, args: PublishArgs): boolean {
+      return this.codingActions.publish(jobId, args);
+   }
+   changesCloseRun(jobId: number, confirmHead?: string): boolean {
+      return this.codingActions.close(jobId, confirmHead);
+   }
 
    /* The calendar's Month tab window (calendar-feed.ts). */
    calendarRange(range: { start: number; end: number } | null): void {
@@ -3274,6 +3297,7 @@ export class DawnIngest implements Ingest {
       this.jobsFeed.linkDown();
       this.codingFeed.linkDown();
       this.codingView.linkDown();
+      this.codingActions.linkDown();
       this.schedulerFeed.linkDown();
       this.phone.reset();
       this.tts?.stop();

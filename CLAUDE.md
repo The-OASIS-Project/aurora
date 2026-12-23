@@ -151,11 +151,17 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
     picked conversation; a coding run's conversation locks the composer and rests always-on; and
     what a coding run waits on: the read `coding_pending` and `coding_reply` allow / allow_repo /
     deny / answer, one gesture on its "needs you" card or in the panel, as in DAWN's WebUI, no
-    confirm; and the read `coding_view` for a run's changes, in the Changes panel, `src/changes/`).
+    confirm; and the read `coding_view` for a run's changes, in the Changes panel, `src/changes/`,
+    with `coding_publish_preview` then `coding_publish` (bound to the preview's head and body hash,
+    the user's own title and description only when changed; the preview is the confirm) and
+    `coding_close`, as in DAWN's WebUI).
   - **Confirm-gated today:** `delete_conversation` (cascade-deletes the conversation's images +
     child background jobs and refuses on a running job), `watch_remove`, `delete_memory_*`,
     `forget_conversation_memories`, the Learned list's Undo all and Forget (a single Undo or
-    Keep is not, as in DAWN's WebUI), and a job's Cancel and Delete (Resume is not). Rename/pin/enable flips are benign metadata, no gate.
+    Keep is not, as in DAWN's WebUI), a job's Cancel and Delete (Resume is not), and a coding
+    run's Close (it arms, then a second click; when DAWN answers that unpublished work would be
+    lost, a named "Close this run?" before `confirm: true`). A coding run's Publish has its preview
+    as the confirm. Rename/pin/enable flips are benign metadata, no gate.
 - **Three-space indentation. No em dashes in prose.**
 - **Views are user-arrangeable, not glued to a corner.** The standalone interactive views
   (music player, calendar, HA board) and the notification cards (`src/notify/`) are
