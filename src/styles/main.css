@@ -610,6 +610,8 @@ body.engaged #docks {
 }
 .menu-slider-label {
    flex-shrink: 0;
+   /* As wide as the longest ("Conversation"), so stacked sliders' tracks line up. */
+   min-width: 12ch;
    color: var(--text-dim);
 }
 /* A dropdown row (Code colours): its label like a slider's, the shared dropdown at the right. */
@@ -650,6 +652,47 @@ body.engaged #docks {
 .menu-slider-track {
    height: 6px;
    border-radius: 3px;
+}
+/* A heading over a group of sliders (Background Opacity), with its padlock at the right: locked,
+   the sliders move together. */
+.menu-subhead {
+   justify-content: space-between;
+   cursor: default;
+   color: var(--text);
+}
+.menu-subhead:hover {
+   background: transparent;
+}
+.menu-link-lock {
+   flex: none;
+   width: 1.05rem;
+   height: 1.05rem;
+   padding: 0.1rem;
+   border: none;
+   border-radius: 3px;
+   background: transparent;
+   color: var(--text-dim);
+   cursor: pointer;
+}
+.menu-link-lock[aria-pressed="true"] {
+   color: var(--accent-glow);
+}
+.menu-link-lock:hover {
+   color: var(--text);
+}
+.menu-link-lock:focus-visible {
+   outline: 2px solid var(--accent);
+   outline-offset: 2px;
+}
+.menu-link-lock svg {
+   display: block;
+   width: 100%;
+   height: 100%;
+   fill: none;
+   stroke: currentColor;
+   stroke-width: 2;
+   stroke-linecap: round;
+   stroke-linejoin: round;
 }
 .menu-slider:focus-visible {
    outline: 2px solid var(--accent);

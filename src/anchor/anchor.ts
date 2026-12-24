@@ -111,6 +111,9 @@ export interface Reactor {
    setStyle(style: ReactorStyle): void;
    /* The memory core's colour (sRGB hex, from core-palette.ts's coreColorAt). */
    setCoreColor(hex: string): void;
+   /* How solid the conversation window's background is now (0..1; the Display menu moves it
+      from CONVO_PANEL.alpha), so the reactor behind it dims enough for its text. */
+   setConvoAlpha(alpha: number): void;
    /* The memory graph the memory core draws (null: none yet). */
    setMemoryGraph(data: MemoryGraphData | null): void;
    /* The memory core's inspect controls, while it shows (null otherwise). */
@@ -528,6 +531,14 @@ export class Anchor implements Reactor {
    setCoreColor(hex: string): void {
       this.coreColor = hex;
       this.memory?.setCoreColor(hex);
+   }
+
+   setConvoAlpha(alpha: number): void {
+      this.cap.uniforms.uMaxLum.value = luminanceCap(
+         hexToRgb(PALETTE.text),
+         hexToRgb(PALETTE.groundRaise),
+         alpha
+      );
    }
 
    /* DAWN's turns reach the memory core only while it shows; the context reading and the reply's

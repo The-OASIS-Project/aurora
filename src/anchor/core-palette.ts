@@ -154,5 +154,7 @@ export function luminance(c: Rgb): number {
 export function luminanceCap(text: Rgb, panel: Rgb, panelAlpha: number, ratio = 4.5): number {
    const bgMax = (luminance(text) + 0.05) / ratio - 0.05;
    const panelPart = panelAlpha * luminance(panel);
-   return Math.max(0, (bgMax - panelPart) / (1 - panelAlpha));
+   /* At most 1, the brightest there is: a solid panel (alpha 1) needs no cap, and a shader is
+      given no infinity. */
+   return Math.min(1, Math.max(0, (bgMax - panelPart) / (1 - panelAlpha)));
 }

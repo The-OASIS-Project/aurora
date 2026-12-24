@@ -297,7 +297,12 @@ export function applyPalette(p: Palette = PALETTE): void {
    root.setProperty("--text-faint", p.textFaint);
    p.account.forEach((c, i) => root.setProperty(`--account-${i + 1}`, c));
    applySyntax("aurora", false);
-   root.setProperty("--convo-panel-alpha", `${CONVO_PANEL.alpha * 100}%`);
+   root.setProperty("--convo-panel-alpha", String(CONVO_PANEL.alpha));
+   /* The Display menu's opacity settings at "as designed" (render/panel-opacity.ts moves them). */
+   for (const g of ["panel", "convo"]) {
+      root.setProperty(`--${g}-down`, "1");
+      root.setProperty(`--${g}-up`, "0");
+   }
    root.setProperty("--convo-panel-blur", `${CONVO_PANEL.blurPx}px`);
    applyType();
 }

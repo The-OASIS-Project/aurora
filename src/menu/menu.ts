@@ -7,6 +7,7 @@
  */
 
 import { registerKeepOut } from "../render/movable.ts";
+import { padlockIcon } from "../render/panel-lock.ts";
 import { openDialog } from "./dialog.ts";
 import {
    effortLabel,
@@ -47,6 +48,8 @@ export interface MenuSlider {
    reset: () => void;
    /* A CSS background drawn as the track (e.g. a spectrum). */
    track?: string;
+   /* What a screen reader hears for a value (aria-valuetext), when the step number isn't it. */
+   valueText?: (v: number) => string;
    /* Shown only while this says so (checked each time the menu is drawn). */
    available?: () => boolean;
 }
@@ -75,6 +78,15 @@ export interface MenuOptions {
    displayToggles: MenuToggle[];
    /* Optional stepped slider appended below the Display toggles (e.g. text/UI size). */
    displaySlider?: MenuSlider;
+   /* How solid the panels' and the conversation's backgrounds are, below the Text Size slider:
+      a heading with a padlock, then two sliders. Locked, a move of either moves both (the caller
+      sets both); the other slider is redrawn to match. */
+   displayOpacity?: {
+      heading: string;
+      panels: MenuSlider;
+      conversation: MenuSlider;
+      together: MenuToggle;
+   };
    /* Optional slider right below the Display toggles (e.g. the memory core's colour). */
    displayColor?: MenuSlider;
    /* A dropdown after the Display toggles (and Core Color), with its own checkboxes right below
@@ -144,6 +156,7 @@ export function mountMenu(root: HTMLElement, opts: MenuOptions): MenuController 
                onChange: () => t.toggle()
             })),
       opts.displaySlider,
+      opts.displayOpacity,
       opts.displayColor,
       opts.displayChoice,
       () => (opts.displayActions ?? []).filter((a) => a.available?.() ?? true),
@@ -245,6 +258,7 @@ function toggleMenu(
 function displayMenu(
    getRows: () => ToggleRow[],
    slider: MenuSlider | undefined,
+   opacity: MenuOptions["displayOpacity"],
    color: MenuSlider | undefined,
    choice: { choice: MenuChoice; toggles: MenuToggle[] } | undefined,
    getActions: () => MenuAction[],
@@ -303,6 +317,41 @@ function displayMenu(
          divider.className = "menu-divider";
          rows.push(divider, sliderRow(slider));
       }
+      if (opacity) {
+         const panels = sliderControl(opacity.panels);
+         const convo = sliderControl(opacity.conversation);
+         /* Moving one while they move together moves the other: redraw it. */
+         panels.onMoved(() => opacity.together.get() && convo.repaint());
+         convo.onMoved(() => opacity.together.get() && panels.repaint());
+         const head = document.createElement("div");
+         head.className = "menu-row menu-subhead";
+         const title = document.createElement("span");
+         title.textContent = opacity.heading;
+         const lock = document.createElement("button");
+         lock.type = "button";
+         lock.className = "menu-link-lock";
+         lock.setAttribute("aria-label", opacity.together.label);
+         const icon = padlockIcon();
+         lock.appendChild(icon.svg);
+         const paintLock = (): void => {
+            const on = opacity.together.get();
+            icon.set(on);
+            lock.setAttribute("aria-pressed", on ? "true" : "false");
+            lock.title = on
+               ? "Moving together: unlock to set each"
+               : "Set apart: lock to move together";
+         };
+         paintLock();
+         lock.addEventListener("click", () => {
+            opacity.together.toggle();
+            paintLock();
+            convo.repaint(); // locking brings the conversation to the panels' setting
+         });
+         head.append(title, lock);
+         const divider = document.createElement("div");
+         divider.className = "menu-divider";
+         rows.push(divider, head, panels.row, convo.row);
+      }
       const actions = getActions();
       if (actions.length > 0) {
          const divider = document.createElement("div");
@@ -346,6 +395,16 @@ function actionRow(a: MenuAction, close: () => void): HTMLElement {
 /* A labelled stepped-slider row: label, a range input snapped to the ladder, and a
    live readout that doubles as a reset-to-default control (click / Enter). */
 function sliderRow(s: MenuSlider): HTMLElement {
+   return sliderControl(s).row;
+}
+
+/* The same row, which can be redrawn from its value, and tells when the user moved or reset it. */
+function sliderControl(s: MenuSlider): {
+   row: HTMLElement;
+   repaint: () => void;
+   onMoved: (fn: () => void) => void;
+} {
+   let moved = (): void => {};
    const row = document.createElement("div");
    row.className = "menu-row menu-slider-row";
 
@@ -380,25 +439,38 @@ function sliderRow(s: MenuSlider): HTMLElement {
    readout.className = "menu-slider-val";
    readout.title = "Reset to default";
 
+   const speak = (v: number): void => {
+      if (s.valueText) range.setAttribute("aria-valuetext", s.valueText(v));
+   };
    const paint = (v: number): void => {
       range.value = String(idxOf(v));
       readout.textContent = s.format(v);
+      speak(v);
    };
    paint(s.get());
 
    range.addEventListener("input", () => {
       const v = s.steps[Number(range.value)];
       readout.textContent = s.format(v);
+      speak(v);
       s.onChange(v);
+      moved();
    });
    readout.addEventListener("click", (e) => {
       e.preventDefault();
       s.reset();
       paint(s.get());
+      moved();
    });
 
    row.append(lbl, range, readout);
-   return row;
+   return {
+      row,
+      repaint: () => paint(s.get()),
+      onMoved: (fn) => {
+         moved = fn;
+      }
+   };
 }
 
 /* A menu of rows that are either clickable actions (onClick set) or inert stubs.

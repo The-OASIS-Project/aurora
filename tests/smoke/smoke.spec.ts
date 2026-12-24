@@ -155,6 +155,36 @@ test("Display's Code colours changes the code's colours, and it's kept", async (
    );
 });
 
+test("Display's opacity sliders move the backgrounds together, and they're kept", async ({
+   page,
+   dawn
+}) => {
+   await dawn.boot(SCENARIOS.signedIn);
+   await expectSignedInShell(page, false);
+   /* The alpha a background resolves to (Chrome gives color-mix as `color(srgb r g b / a)`). */
+   const alpha = (sel: string): Promise<number> =>
+      page.locator(sel).evaluate((el) => {
+         const m = /\/\s*([\d.]+)\)$/.exec(getComputedStyle(el).backgroundColor);
+         return m ? Number(m[1]) : 1;
+      });
+   expect(await alpha(".convo-window")).toBeCloseTo(0.6, 2);
+   await page.locator(".menu-btn", { hasText: "Display" }).click();
+   const panels = page.getByRole("slider", { name: "Panels" });
+   const convo = page.getByRole("slider", { name: "Conversation" });
+   await panels.focus();
+   await page.keyboard.press("ArrowRight"); // one step toward solid moves both
+   expect(await alpha(".convo-window")).toBeCloseTo(0.64, 2);
+   await expect(convo).toHaveValue("11");
+   await page.getByRole("button", { name: "Move both together" }).click(); // unlock: apart
+   await convo.focus();
+   await page.keyboard.press("Home"); // the conversation alone, to clear
+   expect(await alpha(".convo-window")).toBeLessThan(0.01);
+   await expect(panels).toHaveValue("11");
+   await page.reload();
+   await expectSignedInShell(page, false);
+   expect(await alpha(".convo-window")).toBeLessThan(0.01);
+});
+
 test("tabbing to a copy button raises the conversation it has receded", async ({ page, dawn }) => {
    await dawn.boot(SCENARIOS.signedIn);
    await expectSignedInShell(page, false);

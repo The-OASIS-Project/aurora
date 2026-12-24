@@ -29,7 +29,19 @@
    /* Darker, less transparent than before so rendered visuals (graphs/diagrams) sit on a
       solid backdrop rather than the busy reactor behind. Uses ground-raise (the tinted
       elevated surface) so it reads as a shaded panel, not flat black. */
-   background: color-mix(in srgb, var(--ground-raise) var(--convo-panel-alpha), transparent);
+   /* Its designed opacity, moved by the Display menu's Conversation setting (panel-opacity.ts). */
+   background: color-mix(
+      in srgb,
+      var(--ground-raise)
+         calc(
+            (
+                  var(--convo-panel-alpha) * var(--convo-down) + (1 - var(--convo-panel-alpha)) *
+                     var(--convo-up)
+               ) *
+               100%
+         ),
+      transparent
+   );
    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
    backdrop-filter: blur(var(--convo-panel-blur));
    transform-origin: center bottom;
