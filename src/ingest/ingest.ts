@@ -76,7 +76,8 @@ export interface ToolCall {
 }
 
 /* The reasoning behind a reply, as saved (src/ingest/reasoning-wire.ts): its text, the tokens it
-   took, and (only on rows the old browser client saved) how long it took, in seconds. */
+   took, and how long it reasoned, in seconds (DAWN's `duration_ms`, or an older WebUI row's
+   `duration`), when the row has it. */
 export interface Reasoning {
    content?: string;
    tokens?: number;

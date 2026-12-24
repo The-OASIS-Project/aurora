@@ -1,7 +1,9 @@
-/* The reasoning DAWN saves with a reply: `{provider, content?, tokens?}` (llm_tool_loop.c
-   build_reasoning_json), an object on load_conversation's messages and a JSON string on
-   message_appended. Rows the old browser client saved may carry `duration` (seconds). Untrusted:
-   only a non-empty string and positive finite numbers are kept. */
+/* The reasoning DAWN saves with a reply: `{provider, content?, tokens?, duration_ms?}`
+   (llm_tool_loop.c build_reasoning_json), an object on load_conversation's messages and a JSON
+   string on message_appended. `duration_ms` is the time the model spent reasoning in that call
+   (DAWN #203; present only when measured). Rows DAWN's own page saved before it carry `duration` in
+   seconds, a string such as "3.0". Untrusted: only a non-empty string and positive finite numbers
+   are kept. */
 
 import type { Reasoning, FailedReason } from "./ingest.ts";
 
@@ -15,13 +17,18 @@ export function parseReasoning(v: unknown): Reasoning | undefined {
       }
    }
    if (!o || typeof o !== "object") return undefined;
-   const { content, tokens, duration } = o as Record<string, unknown>;
+   const { content, tokens, duration, duration_ms } = o as Record<string, unknown>;
    const positive = (n: unknown): number | undefined =>
       typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined;
    const r: Reasoning = {};
    if (typeof content === "string" && content.trim()) r.content = content;
    if (positive(tokens)) r.tokens = Math.round(tokens as number);
-   if (positive(duration)) r.duration = duration as number;
+   /* In seconds: DAWN's milliseconds, else an older row's seconds (a number or its string). */
+   const seconds =
+      positive(duration_ms) !== undefined
+         ? (duration_ms as number) / 1000
+         : positive(typeof duration === "string" ? Number(duration) : duration);
+   if (seconds !== undefined) r.duration = seconds;
    return r.content || r.tokens ? r : undefined;
 }
 

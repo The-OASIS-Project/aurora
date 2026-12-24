@@ -29,3 +29,12 @@ it("keeps nothing it can't trust", () => {
       expect(parseReasoning(v)).toBeUndefined();
    expect(parseReasoning({ content: "ok", tokens: NaN, duration: -1 })).toEqual({ content: "ok" });
 });
+
+it("reads the time: DAWN's milliseconds, else an older row's seconds (a number or a string)", () => {
+   expect(parseReasoning({ content: "x", duration_ms: 3250 })?.duration).toBe(3.25);
+   expect(parseReasoning({ content: "x", duration: "3.0" })?.duration).toBe(3);
+   expect(parseReasoning({ content: "x", duration: 2.4 })?.duration).toBe(2.4);
+   expect(parseReasoning({ content: "x", duration_ms: 1200, duration: "9.0" })?.duration).toBe(1.2);
+   expect(parseReasoning({ content: "x", duration_ms: 0 })?.duration).toBeUndefined();
+   expect(parseReasoning({ content: "x", duration: "soon" })?.duration).toBeUndefined();
+});

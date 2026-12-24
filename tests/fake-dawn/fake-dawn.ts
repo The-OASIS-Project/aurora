@@ -34,6 +34,7 @@ import {
 import {
    cannedFailure,
    cannedReasoning,
+   REASONING_MS,
    cannedReply,
    turnFrames,
    type TurnTiming
@@ -1151,7 +1152,9 @@ export class FakeDawn {
       const fails = cannedFailure(text);
       const reply = conv && !fails ? store.reserve("assistant", cannedReply(text)) : undefined;
       const reasoning = cannedReasoning(text);
-      if (reply && reasoning) reply.reasoning = { provider: "claude", content: reasoning };
+      /* With the time it reasoned, as DAWN saves it (#203: duration_ms, when measured). */
+      if (reply && reasoning)
+         reply.reasoning = { provider: "claude", content: reasoning, duration_ms: REASONING_MS };
       const frames = turnFrames(
          {
             text,

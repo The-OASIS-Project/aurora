@@ -11,7 +11,7 @@ export interface FakeMessage {
    /* A reply the user stopped, saved as far as it got (stopped_replies_saved). */
    stopped?: boolean;
    /* The reasoning behind a reply, as DAWN saves it (llm_tool_loop.c build_reasoning_json). */
-   reasoning?: { provider: string; content: string };
+   reasoning?: { provider: string; content: string; duration_ms?: number };
    /* The conversations a reply links that its user may open (flag conversation_refs). */
    conversation_refs?: Array<Record<string, unknown>>;
 }
