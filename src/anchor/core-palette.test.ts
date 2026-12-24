@@ -111,3 +111,8 @@ describe("the core colour bar", () => {
       expect(Math.max(Math.abs(r - r0), Math.abs(g - g0), Math.abs(b - b0))).toBeLessThanOrEqual(2);
    });
 });
+
+it("a solid panel's cap is 1, never infinity (a shader gets a finite number)", () => {
+   expect(luminanceCap(hexToRgb("#cad7d5"), hexToRgb("#0b1416"), 1)).toBe(1);
+   expect(luminanceCap(hexToRgb("#cad7d5"), hexToRgb("#0b1416"), 0.999)).toBeLessThanOrEqual(1);
+});

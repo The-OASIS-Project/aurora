@@ -78,3 +78,56 @@ it("shows the scheme by its label, a pick sets it and shows it, and the checkbox
    check.click();
    expect(bold).toBe(true);
 });
+
+it("the opacity sliders: together, a move of one redraws the other; apart, it doesn't", () => {
+   const v = { panels: 0, convo: 0 };
+   let together = true;
+   const slider = (label: string, k: "panels" | "convo") => ({
+      label,
+      steps: [-1, -0.5, 0, 0.5, 1],
+      get: () => v[k],
+      format: (x: number) => String(x),
+      onChange: (x: number) => {
+         v[k] = x;
+         if (together) v.panels = v.convo = x;
+      },
+      reset: () => {
+         v[k] = 0;
+         if (together) v.panels = v.convo = 0;
+      }
+   });
+   menu = mountMenu(document.body, {
+      getPanels: () => [],
+      onTogglePanel: () => {},
+      displayToggles: [],
+      displayOpacity: {
+         heading: "Background Opacity",
+         panels: slider("Panels", "panels"),
+         conversation: slider("Conversation", "convo"),
+         together: {
+            label: "Move together",
+            get: () => together,
+            toggle: () => (together = !together)
+         }
+      }
+   });
+   const ranges = [...document.querySelectorAll<HTMLInputElement>("input.menu-slider")];
+   const [panels, convo] = ranges.slice(-2);
+   const readouts = [...document.querySelectorAll<HTMLElement>(".menu-slider-val")].slice(-2);
+   panels.value = "1";
+   panels.dispatchEvent(new Event("input"));
+   expect(v).toEqual({ panels: -0.5, convo: -0.5 });
+   expect(convo.value).toBe("1");
+   expect(readouts[1].textContent).toBe("-0.5");
+
+   expect(document.querySelector(".menu-subhead")?.textContent).toBe("Background Opacity");
+   const lock = document.querySelector<HTMLButtonElement>(".menu-link-lock")!;
+   expect(lock.getAttribute("aria-pressed")).toBe("true");
+   lock.click(); // apart
+   expect(lock.getAttribute("aria-pressed")).toBe("false");
+   expect(together).toBe(false);
+   convo.value = "4";
+   convo.dispatchEvent(new Event("input"));
+   expect(v).toEqual({ panels: -0.5, convo: 1 });
+   expect(panels.value).toBe("1");
+});

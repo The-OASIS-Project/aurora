@@ -29,6 +29,7 @@ const NO_REACTOR: Reactor = {
    setStyle: () => {},
    setMemoryGraph: () => {},
    setCoreColor: () => {},
+   setConvoAlpha: () => {},
    setRecall: () => {},
    setCitations: () => {},
    setCarried: () => {},

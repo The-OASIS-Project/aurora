@@ -48,6 +48,7 @@ import "./styles/standby.css";
 import "./styles/inspect.css";
 
 import {
+   CONVO_PANEL,
    SYNTAX_SCHEMES,
    applyPalette,
    applySyntax,
@@ -86,7 +87,7 @@ import {
 } from "./standby/standby-timeout.ts";
 import { mountHud } from "./hud/hud.ts";
 import { mountConversation } from "./conversation/conversation.ts";
-import { mountMenu } from "./menu/menu.ts";
+import { mountMenu, type MenuSlider } from "./menu/menu.ts";
 import { openDialog, closeDialog } from "./menu/dialog.ts";
 import { mountLogin } from "./auth/login-panel.ts";
 import { mountMusicPlayer } from "./music/music-player.ts";
@@ -96,6 +97,7 @@ import { mountWatchesPanel } from "./watches/watches-panel.ts";
 import { mountStocksPanel } from "./stocks/stocks-panel.ts";
 import { mountEmailPanel } from "./email/email-panel.ts";
 import { registerRaisable } from "./render/movable.ts";
+import { OPACITY_STEPS, applyPanelOpacity, opacityAt, toOffset } from "./render/panel-opacity.ts";
 import type { EmailSource } from "./ingest/email.ts";
 import { mountWatchlistPanel } from "./watchlist/watchlist-panel.ts";
 import { mountLibraryPanel } from "./library/library-panel.ts";
@@ -185,6 +187,11 @@ const display = ((): {
    coreHue: number;
    codeColours: SyntaxScheme;
    boldKeywords: boolean;
+   /* How solid the backgrounds are (render/panel-opacity.ts offsets), and whether the two
+      sliders move together. */
+   panelOpacity: number;
+   convoOpacity: number;
+   opacityTogether: boolean;
 } => {
    const d = {
       starfield: true,
@@ -193,14 +200,24 @@ const display = ((): {
       memoryCore: false,
       coreHue: CORE_HUE_DEFAULT,
       codeColours: "aurora" as SyntaxScheme,
-      boldKeywords: false
+      boldKeywords: false,
+      panelOpacity: 0,
+      convoOpacity: 0,
+      opacityTogether: true
    };
    try {
       const saved = JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? "{}") as Record<
          string,
          unknown
       >;
-      for (const k of ["starfield", "clouds", "bloom", "memoryCore", "boldKeywords"] as const) {
+      for (const k of [
+         "starfield",
+         "clouds",
+         "bloom",
+         "memoryCore",
+         "boldKeywords",
+         "opacityTogether"
+      ] as const) {
          if (typeof saved[k] === "boolean") d[k] = saved[k];
       }
       const hue = saved.coreHue;
@@ -212,6 +229,8 @@ const display = ((): {
       )
          d.coreHue = hue;
       if (isSyntaxScheme(saved.codeColours)) d.codeColours = saved.codeColours;
+      d.panelOpacity = toOffset(saved.panelOpacity);
+      d.convoOpacity = toOffset(saved.convoOpacity);
    } catch {
       /* corrupt/absent -> defaults (all on) */
    }
@@ -225,6 +244,32 @@ anchor.setClouds(display.clouds);
 anchor.setBloom(display.bloom);
 applySyntax(display.codeColours, display.boldKeywords);
 anchor.setCoreColor(coreColorAt(display.coreHue));
+/* The backgrounds' opacity: the panels', and the conversation's (the reactor dims behind it to
+   match). Together, a move of either moves both. */
+const applyOpacity = (): void => {
+   applyPanelOpacity("panel", display.panelOpacity);
+   applyPanelOpacity("convo", display.convoOpacity);
+   anchor.setConvoAlpha(opacityAt(CONVO_PANEL.alpha, display.convoOpacity));
+};
+const setOpacity = (which: "panelOpacity" | "convoOpacity", v: number): void => {
+   display[which] = v;
+   if (display.opacityTogether) display.panelOpacity = display.convoOpacity = v;
+   applyOpacity();
+   saveDisplay();
+};
+const opacitySlider = (
+   label: string,
+   which: "panelOpacity" | "convoOpacity",
+   base: number
+): MenuSlider => ({
+   label,
+   steps: OPACITY_STEPS,
+   get: () => display[which],
+   format: (v) => `${Math.round(opacityAt(base, v) * 100)}%`,
+   onChange: (v) => setOpacity(which, v),
+   reset: () => setOpacity(which, 0)
+});
+applyOpacity();
 /* The memory core draws DAWN's memory graph, so it's offered only once there is one to draw. In
    development, ?reactor=standin draws a generated graph shaped like a real store instead of
    DAWN's (loaded only in development builds). */
@@ -784,6 +829,21 @@ const menu = mountMenu(stage, {
             }
          }
       ]
+   },
+   /* The panels' figure is a 34% panel's (most of them); a denser one moves in proportion. */
+   displayOpacity: {
+      heading: "Background Opacity",
+      panels: opacitySlider("Panels", "panelOpacity", 0.34),
+      conversation: opacitySlider("Conversation", "convoOpacity", CONVO_PANEL.alpha),
+      together: {
+         label: "Move both together",
+         get: () => display.opacityTogether,
+         toggle: () => {
+            display.opacityTogether = !display.opacityTogether;
+            if (display.opacityTogether) setOpacity("panelOpacity", display.panelOpacity);
+            else saveDisplay();
+         }
+      }
    },
    displaySlider: {
       label: "Text Size",

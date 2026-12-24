@@ -58,7 +58,12 @@ body.memory-inspect #anchor:active {
    max-height: calc(100vh - 2 * var(--movable-edge) - 48px);
    overflow-y: auto;
    padding: 0.9rem 1rem 1rem;
-   background: color-mix(in srgb, var(--ground-raise) 34%, transparent);
+   /* Its designed opacity, moved by the Display menu's Panels setting (panel-opacity.ts). */
+   background: color-mix(
+      in srgb,
+      var(--ground-raise) calc((0.34 * var(--panel-down) + 0.66 * var(--panel-up)) * 100%),
+      transparent
+   );
    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
    backdrop-filter: blur(7px);
    font-family: var(--font-mono);

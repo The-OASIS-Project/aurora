@@ -71,7 +71,12 @@
    /* JS sets an inline max-height to the space available below (or above); the list flexes and
       scrolls inside it, so the dropdown never runs off the bottom (or top). */
    overflow: hidden;
-   background: color-mix(in srgb, var(--ground-raise) 72%, transparent);
+   /* Its designed opacity, moved by the Display menu's Panels setting (panel-opacity.ts). */
+   background: color-mix(
+      in srgb,
+      var(--ground-raise) calc((0.72 * var(--panel-down) + 0.28 * var(--panel-up)) * 100%),
+      transparent
+   );
    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
    backdrop-filter: blur(12px);
 }

@@ -54,6 +54,25 @@ const SVG = "http://www.w3.org/2000/svg";
 const SHACKLE_CLOSED = "M8 11V7a4 4 0 0 1 8 0v4";
 const SHACKLE_OPEN = "M8 11V7a4 4 0 0 1 7.5-2";
 
+/* The padlock mark, closed or open (`set`). Also the Display menu's "move together" lock. */
+export function padlockIcon(): { svg: SVGSVGElement; set: (locked: boolean) => void } {
+   const svg = document.createElementNS(SVG, "svg");
+   svg.setAttribute("viewBox", "0 0 24 24");
+   svg.setAttribute("aria-hidden", "true");
+   const body = document.createElementNS(SVG, "rect");
+   body.setAttribute("x", "5");
+   body.setAttribute("y", "11");
+   body.setAttribute("width", "14");
+   body.setAttribute("height", "10");
+   body.setAttribute("rx", "2");
+   const shackle = document.createElementNS(SVG, "path");
+   svg.append(body, shackle);
+   return {
+      svg,
+      set: (locked) => shackle.setAttribute("d", locked ? SHACKLE_CLOSED : SHACKLE_OPEN)
+   };
+}
+
 export interface PanelLock {
    locked(): boolean;
    dispose(): void;
@@ -76,18 +95,8 @@ export function mountPanelLock(
    const btn = document.createElement("button");
    btn.type = "button";
    btn.className = "movable-lock";
-   const svg = document.createElementNS(SVG, "svg");
-   svg.setAttribute("viewBox", "0 0 24 24");
-   svg.setAttribute("aria-hidden", "true");
-   const body = document.createElementNS(SVG, "rect");
-   body.setAttribute("x", "5");
-   body.setAttribute("y", "11");
-   body.setAttribute("width", "14");
-   body.setAttribute("height", "10");
-   body.setAttribute("rx", "2");
-   const shackle = document.createElementNS(SVG, "path");
-   svg.append(body, shackle);
-   btn.appendChild(svg);
+   const icon = padlockIcon();
+   btn.appendChild(icon.svg);
 
    let was = locked();
    const sync = (): void => {
@@ -95,7 +104,7 @@ export function mountPanelLock(
       if (on && !was) onLock?.();
       was = on;
       el.classList.toggle("movable-locked", on);
-      shackle.setAttribute("d", on ? SHACKLE_CLOSED : SHACKLE_OPEN);
+      icon.set(on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.disabled = allLocked; // "Lock all" holds every panel; unlock it there
       const label = allLocked
