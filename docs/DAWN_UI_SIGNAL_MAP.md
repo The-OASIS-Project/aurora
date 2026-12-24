@@ -1424,11 +1424,13 @@ reply (`src/conversation/thoughts.ts`).
 - **No end on a provider error:** a failure mid-thought sends neither `thinking_end` nor
   `stream_end`. Aurora ends a live pill whenever this session's turn ends.
 - **Saved:**
-  - DAWN saves `{provider, content?, tokens?}` with each reply and tool-loop step
+  - DAWN saves `{provider, content?, tokens?, duration_ms?}` with each reply and tool-loop step
     (`llm_tool_loop.c` `build_reasoning_json`): an object on `load_conversation`'s messages,
     a JSON string on `message_appended` (only the final answer's row is fanned out).
-  - No duration is saved (asked of DAWN as an optional `duration_ms`), so a reloaded pill says
-    "Thought"; rows the old browser client saved may carry `duration` in seconds.
+  - `duration_ms` (DAWN #203, no flag: an optional field) is the time the model reasoned in that
+    call, present only when measured; a reloaded pill says "Thought for 3.2s", one decimal as
+    DAWN's WebUI, and plain "Thought" when it rounds to 0.0 or is absent. Rows DAWN's own page
+    saved before it carry `duration` in seconds, a string such as "3.0"; Aurora reads both.
 - **Safety:** the reasoning is model output that can echo an outsider's words. It's rendered
   through `renderMarkdown` (DOMPurify); the label is text.
 

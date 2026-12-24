@@ -3,6 +3,9 @@
    schedules. A plain text reply: no reasoning stream, no tools, no speech, no injected context.
    The reply is canned, so the conversation view can be worked on with no daemon. */
 
+/* How long the fake says a canned reply reasoned (DAWN #203 saves `duration_ms`). */
+export const REASONING_MS = 1500;
+
 export interface TimedFrame {
    /* Milliseconds after the turn started. 0 = at once. */
    at: number;
@@ -224,7 +227,13 @@ export function turnFrames(input: TurnInput, timing: TurnTiming): TimedFrame[] {
             stream_id: sid,
             session_id: sessionId,
             ...(input.reasoning
-               ? { reasoning: JSON.stringify({ provider: "claude", content: input.reasoning }) }
+               ? {
+                    reasoning: JSON.stringify({
+                       provider: "claude",
+                       content: input.reasoning,
+                       duration_ms: REASONING_MS
+                    })
+                 }
                : {})
          }
       });

@@ -36,7 +36,7 @@ describe("live reasoning", () => {
       vi.advanceTimersByTime(2100);
       expect(label(p)).toBe("Thinking… 2s");
       thoughts.end();
-      expect(label(p)).toBe("Thought for 2s");
+      expect(label(p)).toBe("Thought for 2.1s");
       expect(p.classList.contains("live")).toBe(false);
       expect(detail(p).hidden).toBe(true); // collapsed
       chip(p).click();
@@ -73,12 +73,12 @@ describe("live reasoning", () => {
       thoughts.end(); // OpenAI: no summary text
       thoughts.tokens(4096);
       const [p] = pills();
-      expect(label(p)).toBe("Thought for 1s · 4,096 tokens");
+      expect(label(p)).toBe("Reasoned · 4,096 tokens");
       expect(chip(p).disabled).toBe(true); // nothing to open
       thoughts.settle();
       thoughts.tokens(512); // a later count with no block: a pill of its own
       expect(pills().map(label)).toEqual([
-         "Thought for 1s · 4,096 tokens",
+         "Reasoned · 4,096 tokens", // no time when it rounds to 0.0, as DAWN's page
          "Reasoned · 512 tokens"
       ]);
    });
@@ -105,10 +105,12 @@ describe("saved reasoning", () => {
       thoughts.saved({ content: "Because.", tokens: 120 });
       thoughts.saved({ tokens: 4096 });
       thoughts.saved({ content: "Old row.", duration: 2.4 });
+      thoughts.saved({ content: "Quick.", duration: 0.04 }); // rounds to 0.0: no time
       expect(pills().map(label)).toEqual([
          "Thought · 120 tokens",
          "Reasoned · 4,096 tokens",
-         "Thought for 2s"
+         "Thought for 2.4s",
+         "Thought"
       ]);
       expect(chip(pills()[1]).disabled).toBe(true);
    });

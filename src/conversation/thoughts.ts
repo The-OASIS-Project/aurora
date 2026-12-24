@@ -1,12 +1,13 @@
 /* The model's reasoning in the conversation: a quiet pill, in the tool pills' style, before the
-   step's tools or reply it led to. "Thinking… 3s" while it streams, "Thought for 3s" when done,
+   step's tools or reply it led to. "Thinking… 3s" while it streams, "Thought for 3.2s" when done
+   (one decimal, as DAWN's own page; no time when it rounds to 0.0),
    "Reasoned · 4,096 tokens" when the provider gives only a count (OpenAI, Gemini). Collapsed; a
    click opens the reasoning as sanitised markdown. While an open pill streams, it and the
    conversation stay scrolled to the newest text; a finished pill opens where it is.
 
    Live, from thinking_start / delta / end and reasoning_summary (this session's own turn only),
-   and from the reasoning DAWN saved with a reply (a reload, another tab). A reload has no time
-   unless the row carries one: DAWN doesn't save it. */
+   and from the reasoning DAWN saved with a reply (a reload, another tab), with the time DAWN
+   measured (`duration_ms`) when the row has it. */
 
 import type { Reasoning } from "../ingest/ingest.ts";
 import { renderMarkdown } from "../render/markdown.ts";
@@ -54,8 +55,8 @@ export function createThoughts(deps: {
    const labelOf = (t: Thought): string => {
       const count = t.tokens ? `${t.tokens.toLocaleString("en-US")} tokens` : "";
       if (t.live) return `Thinking… ${Math.floor((performance.now() - t.started) / 1000)}s`;
-      const head =
-         t.seconds !== undefined ? `Thought for ${t.seconds}s` : t.text ? "Thought" : "Reasoned";
+      const shown = t.seconds !== undefined ? t.seconds.toFixed(1) : "0.0";
+      const head = shown !== "0.0" ? `Thought for ${shown}s` : t.text ? "Thought" : "Reasoned";
       return count ? `${head} · ${count}` : head;
    };
 
@@ -130,7 +131,7 @@ export function createThoughts(deps: {
       stopTicking();
       render(t); // still live: its last words land, and an open one follows them down
       t.live = false;
-      t.seconds = Math.max(1, Math.round((performance.now() - t.started) / 1000));
+      t.seconds = (performance.now() - t.started) / 1000;
       refresh(t);
       lastDone = t;
    };
@@ -187,7 +188,7 @@ export function createThoughts(deps: {
       saved(r: Reasoning): void {
          const t = make(r.content ?? "", false);
          t.tokens = r.tokens;
-         if (r.duration !== undefined) t.seconds = Math.max(1, Math.round(r.duration));
+         t.seconds = r.duration;
          refresh(t);
       },
       reset(): void {

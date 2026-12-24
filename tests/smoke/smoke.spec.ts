@@ -179,7 +179,7 @@ test("shows the model's reasoning before its reply, live and after a reload", as
    /* Open it while it thinks: the text streams in, and the window stays on its newest line. */
    await expect(chip).toContainText("Thinking…");
    await chip.click();
-   await expect(chip).toHaveText(/^Thought for \d+s$/, { timeout: 30_000 });
+   await expect(chip).toHaveText(/^Thought for \d+\.\d+s$/, { timeout: 30_000 });
    await expect(thought.locator(".convo-thought-detail strong")).toHaveText("think");
    /* It sits before the reply it led to. */
    const reply = page.locator(".convo-msg.assistant").last();
@@ -195,7 +195,10 @@ test("shows the model's reasoning before its reply, live and after a reload", as
       .poll(() => fake.store.get(CONVERSATION_ID)?.messages.at(-1)?.reasoning?.content)
       .toContain("think");
    await page.reload();
-   await expect(page.locator(".convo-thought .convo-tool-chip").last()).toHaveText("Thought");
+   /* The time DAWN saved with it comes back on the reload. */
+   await expect(page.locator(".convo-thought .convo-tool-chip").last()).toHaveText(
+      "Thought for 1.5s"
+   );
 });
 
 test("reasoning cut short by a provider error stops thinking", async ({ page, dawn }) => {
@@ -206,7 +209,7 @@ test("reasoning cut short by a provider error stops thinking", async ({ page, da
    await composer.press("Enter");
    /* DAWN sends no thinking end and no reply: the turn's end ends the pill. */
    const chip = page.locator(".convo-thought .convo-tool-chip").last();
-   await expect(chip).toHaveText(/^Thought for \d+s$/, { timeout: 30_000 });
+   await expect(chip).toHaveText(/^Thought for \d+\.\d+s$/, { timeout: 30_000 });
    await expect(page.locator(".convo-thought.live")).toHaveCount(0);
 });
 
