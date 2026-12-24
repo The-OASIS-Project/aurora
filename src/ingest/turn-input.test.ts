@@ -187,11 +187,17 @@ describe("DAWN refusing a turn", () => {
       expect(called("conversation", "showError")).toEqual([]);
       now.mockReturnValue(11_000); // another one: a real error, shown
       frame("error", { code: "PROCESSING_ERROR", message: "Failed to process", severity: "error" });
-      expect(called("conversation", "showError")).toEqual([["Failed to process"]]);
+      expect(called("conversation", "showError")).toEqual([
+         ["Failed to process", false, undefined]
+      ]);
       frame("error", { code: "TURN_QUEUE_FULL", message: QUEUE_FULL, severity: "error" });
       now.mockReturnValue(13_500); // a processing error well after a busy refusal isn't its follow-up
       frame("error", { code: "PROCESSING_ERROR", message: "Late failure", severity: "error" });
-      expect(called("conversation", "showError").at(-1)).toEqual(["Late failure"]);
+      expect(called("conversation", "showError").at(-1)).toEqual([
+         "Late failure",
+         false,
+         undefined
+      ]);
    });
 
    it("an empty turn gives back the newest turn", () => {

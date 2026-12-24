@@ -1532,3 +1532,29 @@ assistant row of `load_conversation_response.messages` and on `message_appended`
   attachments go aside with the conversation left (not while an upload is on its way) and come back
   when it is shown again with an empty composer. A refused open keeps the view and gives the words
   back.
+
+### 9.24 A question with no reply (`failed_turns_marked`) - consumed 2026-12-23
+
+A question whose turn ended with no reply the user didn't stop is marked by DAWN. A user row of
+`load_conversation_response` carries `failed: {reason, reasoning?}` (`unavailable`, `error` or
+`no_reply`; `reasoning` only for `no_reply`), and `turn_failed {conversation_id, message_id,
+reason}` goes to every browser of the user when DAWN marks a saved question (the sender's copy
+also carries the turn's `client_ref`, while the turn runs; a question saved after its turn ended,
+a new chat's first, gets none and is found by `message_id`). An unsaved question gets no frame and
+keeps its live error.
+
+- **The line** (`src/conversation/conversation.ts` `markFailed`): under the question's words,
+  above its chips, in the amber warning tone: "No reply: couldn't reach the model",
+  "No reply: the request failed", "No reply: <assistant> ended without answering". A
+  `no_reply`'s saved reasoning is drawn as the thinking pill after the question, where the reply
+  would have been. No retry control.
+- **Stand-ins**: a turn's `LLM_ERROR` / `LLM_TIMEOUT` entry and DAWN's empty-reply notice (the
+  assistant `transcript` with `empty_reply: true`, never matched by its words) stand in for the
+  mark. `turn_failed` finds the question by `client_ref` (each sent question carries its turn
+  reference), else `message_id`, removes the stand-ins between it and the next question, and adds
+  the line. The provider's own words from a removed error entry (a bad key, no credit) stay in a
+  notice until dismissed, one at a time (`llm-error`: a newer one replaces it).
+- An older DAWN sends neither: the error entry stays, as before.
+- A messaging turn's failed question (Discord, Slack, Telegram, SMS) is marked too; a viewer of
+  that conversation gets `conversation_messages_appended`, not `turn_failed`, and Aurora's reload of
+  the conversation on screen draws the line from the row's `failed`.

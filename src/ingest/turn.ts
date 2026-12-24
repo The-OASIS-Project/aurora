@@ -525,7 +525,13 @@ export class Turn {
                         "[dawn] assistant transcript with no message_id - fan-out may double-render"
                      );
                   }
-                  this.sinks.conversation.showReply(info.text, messageId);
+                  /* DAWN's notice for a reply with no words stands in for the turn's mark. */
+                  this.sinks.conversation.showReply(
+                     info.text,
+                     messageId,
+                     p.empty_reply === true,
+                     typeof p.client_ref === "string" ? p.client_ref : undefined
+                  );
                }
                if (info?.tools) for (const c of info.tools) this.sinks.conversation.toolCall(c);
             }
