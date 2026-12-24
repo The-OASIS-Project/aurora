@@ -87,6 +87,7 @@ it("the opacity sliders: together, a move of one redraws the other; apart, it do
       steps: [-1, -0.5, 0, 0.5, 1],
       get: () => v[k],
       format: (x: number) => String(x),
+      valueText: (x: number) => `${x} spoken`,
       onChange: (x: number) => {
          v[k] = x;
          if (together) v.panels = v.convo = x;
@@ -119,6 +120,8 @@ it("the opacity sliders: together, a move of one redraws the other; apart, it do
    expect(v).toEqual({ panels: -0.5, convo: -0.5 });
    expect(convo.value).toBe("1");
    expect(readouts[1].textContent).toBe("-0.5");
+   expect(convo.getAttribute("aria-valuetext")).toBe("-0.5 spoken"); // redrawn, and heard
+   expect(panels.getAttribute("aria-valuetext")).toBe("-0.5 spoken");
 
    expect(document.querySelector(".menu-subhead")?.textContent).toBe("Background Opacity");
    const lock = document.querySelector<HTMLButtonElement>(".menu-link-lock")!;

@@ -48,6 +48,8 @@ export interface MenuSlider {
    reset: () => void;
    /* A CSS background drawn as the track (e.g. a spectrum). */
    track?: string;
+   /* What a screen reader hears for a value (aria-valuetext), when the step number isn't it. */
+   valueText?: (v: number) => string;
    /* Shown only while this says so (checked each time the menu is drawn). */
    available?: () => boolean;
 }
@@ -437,15 +439,20 @@ function sliderControl(s: MenuSlider): {
    readout.className = "menu-slider-val";
    readout.title = "Reset to default";
 
+   const speak = (v: number): void => {
+      if (s.valueText) range.setAttribute("aria-valuetext", s.valueText(v));
+   };
    const paint = (v: number): void => {
       range.value = String(idxOf(v));
       readout.textContent = s.format(v);
+      speak(v);
    };
    paint(s.get());
 
    range.addEventListener("input", () => {
       const v = s.steps[Number(range.value)];
       readout.textContent = s.format(v);
+      speak(v);
       s.onChange(v);
       moved();
    });

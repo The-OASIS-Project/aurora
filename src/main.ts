@@ -266,6 +266,7 @@ const opacitySlider = (
    steps: OPACITY_STEPS,
    get: () => display[which],
    format: (v) => `${Math.round(opacityAt(base, v) * 100)}%`,
+   valueText: (v) => `${Math.round(opacityAt(base, v) * 100)}%`,
    onChange: (v) => setOpacity(which, v),
    reset: () => setOpacity(which, 0)
 });
