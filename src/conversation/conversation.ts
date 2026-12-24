@@ -1596,7 +1596,7 @@ export function mountConversation(
    /* A question whose turn ended with no reply: a line under its words (above any attachment or
       email chip), in DAWN's words. */
    const FAILED_TEXT: Record<FailedReason, string> = {
-      unavailable: "No reply: couldn't reach the model, try again",
+      unavailable: "No reply: couldn't reach the model",
       error: "No reply: the request failed",
       no_reply: "ended without answering"
    };

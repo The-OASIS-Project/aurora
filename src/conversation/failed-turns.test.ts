@@ -72,7 +72,7 @@ describe("failed turns", () => {
       const lines = [...document.querySelectorAll(".convo-failed")].map((e) => e.textContent);
       expect(lines).toEqual([
          "No reply: Friday ended without answering",
-         "No reply: couldn't reach the model, try again"
+         "No reply: couldn't reach the model"
       ]);
       expect(order()).toEqual(["user", "thought", "user"]);
    });

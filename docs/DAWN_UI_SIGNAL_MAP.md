@@ -1544,7 +1544,7 @@ a new chat's first, gets none and is found by `message_id`). An unsaved question
 keeps its live error.
 
 - **The line** (`src/conversation/conversation.ts` `markFailed`): under the question's words,
-  above its chips, in the amber warning tone: "No reply: couldn't reach the model, try again",
+  above its chips, in the amber warning tone: "No reply: couldn't reach the model",
   "No reply: the request failed", "No reply: <assistant> ended without answering". A
   `no_reply`'s saved reasoning is drawn as the thinking pill after the question, where the reply
   would have been. No retry control.
@@ -1555,3 +1555,6 @@ keeps its live error.
   the line. The provider's own words from a removed error entry (a bad key, no credit) stay in a
   notice until dismissed, one at a time (`llm-error`: a newer one replaces it).
 - An older DAWN sends neither: the error entry stays, as before.
+- A messaging turn's failed question (Discord, Slack, Telegram, SMS) is marked too; a viewer of
+  that conversation gets `conversation_messages_appended`, not `turn_failed`, and Aurora's reload of
+  the conversation on screen draws the line from the row's `failed`.
