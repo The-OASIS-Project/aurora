@@ -35,7 +35,9 @@ describe("off-origin images in rendered markdown wait for a click (4.7)", () => 
          "\\api\\auth\\logout",
          "/api/images/img_Ab12Cd34Ef56/../../auth/logout",
          "/api/images/img_short",
-         "/API/images/img_Ab12Cd34Ef56"
+         "/API/images/img_Ab12Cd34Ef56",
+         /* The other scheme on this host and port: the browser upgrades it to the same server. */
+         `${window.location.protocol === "https:" ? "http:" : "https:"}//${window.location.host}/api/memory/export`
       ]) {
          const root = render(`before ![the alt](${src}) after`);
          expect(root.querySelector("img"), src).toBeNull();

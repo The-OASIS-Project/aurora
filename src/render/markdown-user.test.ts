@@ -31,5 +31,5 @@ it("shows an image in a user's message as written, so nothing loads without a cl
    div.innerHTML = renderMarkdown("look ![x](/api/auth/logout) here", { user: true });
    expect(div.querySelector("img")).toBeNull();
    expect(div.textContent).toContain("![x](/api/auth/logout)");
-   expect(renderMarkdown("![x](/a.png)")).toContain("<img"); // a reply's image: as before
+   expect(renderMarkdown("![x](/api/images/img_Ab12Cd34Ef56)")).toContain("<img"); // a reply's stored image loads
 });

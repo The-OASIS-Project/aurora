@@ -233,11 +233,18 @@ function offOrigin(src: string): URL | null {
    return u;
 }
 
-/* An address offOrigin passed: allowed unless it's this origin outside the image store. */
+/* False for this server outside the image store. "This server" is the host and port, whatever
+   scheme is written: on an https page the browser upgrades an http image to https, so
+   `http://<this host>/api/...` reaches the same daemon with the login cookie. */
 function ownImage(src: string): boolean {
-   const u = new URL(src, window.location.href); // parsed already by offOrigin
+   let u: URL;
+   try {
+      u = new URL(src, window.location.href);
+   } catch {
+      return true; // unparseable: offOrigin's fail-closed path drops it
+   }
    if (u.protocol !== "http:" && u.protocol !== "https:") return true; // data:, or this page's blob:
-   return u.origin !== window.location.origin || IMAGE_STORE_PATH.test(u.pathname);
+   return u.host !== window.location.host || IMAGE_STORE_PATH.test(u.pathname);
 }
 
 function gateImages(clean: string): string {
@@ -252,7 +259,7 @@ function gateImages(clean: string): string {
    for (const img of Array.from(tpl.content.querySelectorAll("img"))) {
       const src = img.getAttribute("src") ?? "";
       const u = offOrigin(src);
-      if (!u && !ownImage(src)) {
+      if (!ownImage(src)) {
          img.replaceWith(img.getAttribute("alt") ?? ""); // refused: its words, nothing loads
          continue;
       }
