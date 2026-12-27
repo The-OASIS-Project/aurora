@@ -233,9 +233,12 @@ function offOrigin(src: string): URL | null {
    return u;
 }
 
-/* False for this server outside the image store. "This server" is the host and port, whatever
-   scheme is written: on an https page the browser upgrades an http image to https, so
-   `http://<this host>/api/...` reaches the same daemon with the login cookie. */
+/* False for this server outside the image store. "This server" is the hostname and the port the
+   request will use, whatever scheme is written: on an https page the browser upgrades an http
+   image to https (port 80 or none becomes 443; another port is kept), so `http://<this host>/...`
+   and `http://<this host>:443/...` reach the same daemon with the login cookie. */
+const portOf = (protocol: string, port: string): string =>
+   port || (protocol === "https:" ? "443" : "80");
 function ownImage(src: string): boolean {
    let u: URL;
    try {
@@ -244,7 +247,15 @@ function ownImage(src: string): boolean {
       return true; // unparseable: offOrigin's fail-closed path drops it
    }
    if (u.protocol !== "http:" && u.protocol !== "https:") return true; // data:, or this page's blob:
-   return u.host !== window.location.host || IMAGE_STORE_PATH.test(u.pathname);
+   const loc = window.location;
+   const upgraded = loc.protocol === "https:" && u.protocol === "http:";
+   const port = upgraded
+      ? u.port === "" || u.port === "80"
+         ? "443"
+         : u.port
+      : portOf(u.protocol, u.port);
+   const ours = u.hostname === loc.hostname && port === portOf(loc.protocol, loc.port);
+   return !ours || IMAGE_STORE_PATH.test(u.pathname);
 }
 
 function gateImages(clean: string): string {
