@@ -39,8 +39,10 @@ marked.use({
 });
 
 /* A <cited> tag a reply mentions (DAWN removes the real one, which only ends a reply) is text,
-   not an element DOMPurify would drop along with the word, as in DAWN's WebUI. Any other HTML
-   takes the usual path. A block keeps its line breaks. */
+   not an element DOMPurify would drop along with the word, as in DAWN's WebUI. So is any HTML in
+   what the user typed (`user`): it shows as typed. Any other HTML takes the usual path. A block
+   keeps its line breaks. */
+let userText = false;
 const CITED_TAG = /^<\s*\/?\s*cited\s*>/;
 const ESCAPES: Record<string, string> = {
    "&": "&amp;",
@@ -52,9 +54,15 @@ const ESCAPES: Record<string, string> = {
 marked.use({
    renderer: {
       html({ text, block }: { text: string; block?: boolean }): string | false {
-         if (!CITED_TAG.test(text)) return false;
+         if (!userText && !CITED_TAG.test(text)) return false;
          const shown = text.replace(/[&<>"']/g, (c) => ESCAPES[c]);
          return block ? `<p>${shown.replace(/\n+$/, "").replace(/\n/g, "<br>")}</p>\n` : shown;
+      },
+      /* An image in a user's message shows as written, never loads: user rows carry outsiders'
+         words (an inbound text message), and a same-origin image is a GET that runs with no
+         click (`![x](/api/auth/logout)` would end the login). */
+      image({ raw }: { raw: string }): string | false {
+         return userText ? raw.replace(/[&<>"']/g, (c) => ESCAPES[c]) : false;
       }
    }
 });
@@ -274,14 +282,20 @@ export function wireImageGate(root: HTMLElement): () => void {
 
 /* Render markdown to sanitized HTML. Links open in a new tab (ADD_ATTR target),
    same allowance the existing WebUI makes. Off-origin images come back as placeholders.
-   `highlight`: colour fenced code (a finished reply, a document; not the streaming render). */
-export function renderMarkdown(text: string, opts: { highlight?: boolean } = {}): string {
+   `highlight`: colour fenced code (a finished reply, a document; not the streaming render).
+   `user`: what the user typed, whose HTML shows as text (DAWN's WebUI renders it the same way). */
+export function renderMarkdown(
+   text: string,
+   opts: { highlight?: boolean; user?: boolean } = {}
+): string {
    highlighting = opts.highlight === true;
+   userText = opts.user === true;
    let html: string;
    try {
       html = marked.parse(text, { async: false });
    } finally {
       highlighting = false;
+      userText = false;
    }
    return gateImages(
       purify.sanitize(html, {
