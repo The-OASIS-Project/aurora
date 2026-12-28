@@ -273,7 +273,7 @@ function displayMenu(
          cb.type = "checkbox";
          cb.className = "menu-check";
          cb.checked = r.checked;
-         /* A toggle can bring rows in or out (Memory Core brings its colour). */
+         /* A toggle can bring rows in or out. */
          cb.addEventListener("change", () => {
             r.onChange();
             refresh();
