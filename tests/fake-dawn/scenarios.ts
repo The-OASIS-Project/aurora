@@ -90,15 +90,15 @@ export const SCENARIOS = {
       features: CURRENT_FEATURES,
       storage: RETURNING
    },
-   /* Signed in, with the reactor's memory core chosen in this browser, on a DAWN from before
-      memory_items (the graph as ids; get_memory_items never sent). */
+   /* Signed in, on a DAWN from before memory_items (the memory core's graph as ids;
+      get_memory_items never sent). */
    memoryCore: {
       name: "memoryCore",
       authenticated: true,
       username: USERNAME,
       protocol: 1,
       features: CURRENT_FEATURES.filter((f) => f !== "memory_items"),
-      storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
+      storage: RETURNING
    },
    /* The memory core on a current DAWN, which names memories and says what they hold
       (memory_items). */
@@ -108,7 +108,7 @@ export const SCENARIOS = {
       username: USERNAME,
       protocol: 1,
       features: CURRENT_FEATURES,
-      storage: { ...RETURNING, "aurora.display": JSON.stringify({ memoryCore: true }) }
+      storage: RETURNING
    },
    /* Signed in with a schedule: a missed alarm, a running timer, a reminder, a repeating alarm and
       a briefing (schedule.ts). */

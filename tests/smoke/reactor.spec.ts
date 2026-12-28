@@ -1,5 +1,5 @@
-/* The reactor (src/anchor/): it draws with WebGL2 on a signed-in screen, as the classic reactor
-   or as the memory core on a DAWN that sends the user's memory graph, and survives losing its GPU
+/* The reactor (src/anchor/): the memory core draws with WebGL2 on a signed-in screen, the user's
+   memory graph on a DAWN that sends one and its frame alone otherwise, and survives losing its GPU
    context. These keep WebGL on; the rest of the smoke test runs without it (smoke.spec.ts). */
 
 import { CONVERSATION_ID, SCENARIOS } from "../fake-dawn/scenarios.ts";
@@ -17,15 +17,11 @@ test("signed in: resumes the session and the open conversation", async ({ page, 
    expect(fake.requests).toContain("load_conversation");
 });
 
-test("the memory core draws the graph DAWN sends, when this browser chose it", async ({
-   page,
-   dawn
-}) => {
+test("the memory core draws the graph DAWN sends", async ({ page, dawn }) => {
    test.setTimeout(SLOW_WEBGL); // two settles
    const fake = await dawn.boot(SCENARIOS.memoryCore);
    await expectSignedInShell(page);
    expect(fake.requests).toContain("get_memory_graph");
-   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
    /* The graph's nodes and links are drawn: the core is brighter with them than with an empty
       memory, on the same page (the nucleus, rings and field are the same either way). */
    await settledBrightness(page, 240);
@@ -45,7 +41,6 @@ test("the memory core shows what the conversation's context carries, at rest", a
    test.setTimeout(SLOW_WEBGL); // two settles
    const fake = await dawn.boot(SCENARIOS.memoryCore);
    await expectSignedInShell(page);
-   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
    await settledBrightness(page, 240);
    const carrying = await coreShot(page, 240);
    fake.carryNothing(CONVERSATION_ID);
@@ -62,15 +57,17 @@ test("exploring the memory core: in by double-click, a memory focused, let go an
    test.setTimeout(SLOW_WEBGL);
    await dawn.boot(SCENARIOS.memoryCore);
    await expectSignedInShell(page);
-   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
    /* Typing in the composer first: Escape still leaves once the composer has gone inert. */
    await page.locator("#console textarea, #console input").first().focus();
    const size = page.viewportSize() ?? { width: 1280, height: 720 };
    const cx = size.width / 2;
    const cy = size.height / 2;
    /* On the frame's ring, above the conversation window raised over the reactor's middle. */
-   await page.mouse.dblclick(cx, cy - 0.25 * Math.min(size.width, size.height));
-   await expect(page.locator("body.memory-inspect")).toHaveCount(1);
+   /* Again until it opens: exploring waits for the graph, which may land after the shell. */
+   await expect(async () => {
+      await page.mouse.dblclick(cx, cy - 0.25 * Math.min(size.width, size.height));
+      await expect(page.locator("body.memory-inspect")).toHaveCount(1, { timeout: 2000 });
+   }).toPass({ timeout: 30_000 });
    await expect(page.locator(".inspect-bar")).toBeVisible();
    /* The dashboard behind can't be reached while exploring. */
    await expect(page.locator("#hud")).toHaveJSProperty("inert", true);
@@ -104,6 +101,28 @@ test("exploring the memory core: in by double-click, a memory focused, let go an
    await expect(page.locator("#hud")).toHaveJSProperty("inert", false);
 });
 
+test("with no graph to draw, the frame alone shows and exploring isn't offered", async ({
+   page,
+   dawn
+}) => {
+   test.setTimeout(SLOW_WEBGL);
+   const fake = await dawn.boot(SCENARIOS.legacyDawn); // a DAWN without memory_graph
+   await expectSignedInShell(page);
+   expect(fake.requests).not.toContain("get_memory_graph");
+   await page.locator(".menu-btn", { hasText: "Display" }).click();
+   await expect(page.locator(".menu-row", { hasText: "Core Color" })).toBeVisible();
+   await expect(page.locator(".menu-row-action", { hasText: "Explore Memory" })).toHaveCount(0);
+   await page.locator(".menu-btn", { hasText: "Display" }).click(); // closed again
+   await expect(page.locator(".menu-row", { hasText: "Core Color" })).toBeHidden();
+   const size = page.viewportSize() ?? { width: 1280, height: 720 };
+   await page.mouse.dblclick(
+      size.width / 2,
+      size.height / 2 - 0.25 * Math.min(size.width, size.height)
+   );
+   await page.waitForTimeout(1000); // a mode that opened would have by now
+   await expect(page.locator("body.memory-inspect")).toHaveCount(0);
+});
+
 test("exploring with memory_items: names in the lists, and what a fact says", async ({
    page,
    dawn
@@ -111,13 +130,14 @@ test("exploring with memory_items: names in the lists, and what a fact says", as
    test.setTimeout(SLOW_WEBGL);
    await dawn.boot(SCENARIOS.memoryNames);
    await expectSignedInShell(page);
-   await expect(page.locator("body.reactor-memory")).toHaveCount(1);
    const size = page.viewportSize() ?? { width: 1280, height: 720 };
-   await page.mouse.dblclick(
-      size.width / 2,
-      size.height / 2 - 0.25 * Math.min(size.width, size.height)
-   );
-   await expect(page.locator("body.memory-inspect")).toHaveCount(1);
+   await expect(async () => {
+      await page.mouse.dblclick(
+         size.width / 2,
+         size.height / 2 - 0.25 * Math.min(size.width, size.height)
+      );
+      await expect(page.locator("body.memory-inspect")).toHaveCount(1, { timeout: 2000 });
+   }).toPass({ timeout: 30_000 });
    const panel = page.locator(".inspect-panel");
    /* Where to start lists entities by name. */
    await expect(panel.getByRole("button", { name: "Acme" })).toBeVisible();
@@ -256,10 +276,10 @@ async function settledBrightness(page: Page, size?: number): Promise<number> {
 }
 
 for (const [reactor, scenario, lit] of [
-   /* How bright its core is at the least, lit: the classic orb, or the memory core's softer
-      nucleus glow (black would be about 0). */
-   ["classic reactor", SCENARIOS.signedIn, 20],
-   ["memory core", SCENARIOS.memoryCore, 6]
+   /* How bright its core is at the least, lit: the memory core's nucleus glow, with a graph or
+      without one (black would be about 0). */
+   ["memory core", SCENARIOS.memoryCore, 6],
+   ["memory core without a graph", SCENARIOS.legacyDawn, 6]
 ] as const) {
    test(`the ${reactor} survives losing its WebGL context and getting it back`, async ({
       page,
