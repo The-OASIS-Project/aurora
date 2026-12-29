@@ -230,12 +230,12 @@ export class MemoryReactor implements ReactorCore {
       this.focusNear = [];
       this.focusLabelled = [];
       this.info = null; // the panel keeps showing the last details until applyFocus rebuilds them
+      this.model.setGraph(g);
       if (!g) {
          this.nodes.commitLayout(0);
          this.links.commit(0);
          return;
       }
-      this.model.setGraph(g);
       this.layoutGraph(g);
    }
 

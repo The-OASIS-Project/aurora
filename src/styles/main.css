@@ -101,8 +101,7 @@ body {
    time (e.g. the console's engage-recede). Reduced motion never gets these classes. */
 /* Staggered reveal: when `.boot-intro` is dropped, each chrome overlay fades in over ~0.7s,
    but in TIERS via transition-delay, so it reads as "systems coming online" piece by piece
-   rather than one blanket fade. The reticle leads (in with the reactor), then the HUD frame,
-   then the side panels/menus (the default tier), and the console settles in last as the
+   rather than one blanket fade. The HUD frame leads, then the side panels/menus (the default tier), and the console settles in last as the
    "ready" beat. Opacity only - the movable views are positioned by makeMovable's transform,
    so a boot transform would fight it; the sequence is what carries the motion.
    The largest delay below MUST match BOOT_STAGGER_MAX_MS in main.ts (so `.boot-anim` isn't
@@ -113,9 +112,6 @@ body.boot-anim #stage > *:not(#anchor) {
 }
 /* Overrides need >= the base's specificity (two ids: #stage + #anchor), so they use
    `#stage > #id` and sit after the base to win on source order. */
-body.boot-anim #stage > #reticle {
-   transition-delay: 0ms; /* frames the reactor - arrives with it */
-}
 body.boot-anim #stage > #hud {
    transition-delay: 140ms; /* the cockpit frame + readouts */
 }
@@ -138,72 +134,16 @@ body.boot-anim #stage > #console {
    z-index: 1;
 }
 
-/* Reticle framing the reactor. Transparent SVG (strokes only), so no canvas
-   rectangle. Sits above the anchor, below the panels. */
-#reticle {
-   position: absolute;
-   left: 50%;
-   top: 50%;
-   width: 70vmin;
-   height: 70vmin;
-   transform: translate(-50%, -50%);
-   z-index: 2;
-   pointer-events: none;
-}
-
-/* The memory core draws its own frame and ID ring where the reticle would sit. */
-body.reactor-memory #reticle {
-   display: none;
-}
-
 /* Attention budget (brief S3.3): while the user is engaged with the input, the
-   pinned rails and reticle dim so the exchange takes center. The corner HUD
+   pinned rails dim so the exchange takes center. The corner HUD
    (clock/telemetry) stays put - dimming it on focus read as noise, not calm.
    The ambient depth field recedes via the choreography layer. */
-#reticle,
 #docks {
    transition: opacity 700ms ease;
 }
-body.engaged #reticle,
 body.engaged #docks {
    opacity: 0.32;
 }
-.reticle-svg {
-   width: 100%;
-   height: 100%;
-   overflow: visible;
-}
-.reticle-circle {
-   fill: none;
-   stroke: var(--accent);
-   stroke-width: 0.5;
-   opacity: 0.12;
-}
-.reticle-tick {
-   stroke: var(--accent);
-   stroke-width: 0.75;
-   opacity: 0.22;
-}
-.reticle-tick.long {
-   stroke-width: 1;
-   opacity: 0.4;
-}
-.reticle-bracket {
-   fill: none;
-   stroke: var(--accent);
-   stroke-width: 1.25;
-   opacity: 0.5;
-}
-.reticle-ring {
-   transform-origin: 200px 200px;
-   animation: reticle-spin 120s linear infinite;
-}
-@keyframes reticle-spin {
-   to {
-      transform: rotate(360deg);
-   }
-}
-
 /* The CSS-3D depth field. Everything hovering in depth is a child, positioned
    only by the render layer. */
 #field {
@@ -388,7 +328,7 @@ body.engaged #docks {
 
 /* The clock + telemetry readout are movable, toggleable panels (makeMovable +
    makeVisibility). #hud is pointer-events:none, so re-enable events on these two to catch
-   the drag; the frame corners + reticle stay inert fixed chrome. */
+   the drag; the frame corners stay inert fixed chrome. */
 #hud-clock,
 #hud-status {
    pointer-events: auto;
@@ -1052,9 +992,6 @@ body.engaged #docks {
 }
 
 @media (prefers-reduced-motion: reduce) {
-   .reticle-ring {
-      animation: none;
-   }
    .reply,
    .composer,
    .composer .panel-corner {

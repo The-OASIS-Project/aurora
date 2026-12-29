@@ -339,3 +339,23 @@ describe("what the conversation carries", () => {
       expect(c.cite[g.nodeOf(b)]).toBeCloseTo(1, 1);
    });
 });
+
+describe("a graph taken away", () => {
+   it("drops the graph and the ring's seeds, keeping the state and the reading", () => {
+      const { c } = setup(scaledShape(40));
+      c.gauge.setReading(5000, 100000);
+      run(c, "idle", 2); // the ring fills with the graph's newest memories
+      const reading = c.gauge.total();
+      const shown = (): string[] =>
+         c.ring.label.filter((l, s) => l && c.ring.kind[s] === SlotKind.Idle);
+      expect(shown().length).toBeGreaterThan(0);
+      c.setGraph(null);
+      run(c, "idle", 2);
+      expect(c.gauge.total()).toBe(reading);
+      expect(c.graph).toBeNull();
+      expect(c.lit.length).toBe(0);
+      expect(shown()).toEqual([]);
+      run(c, "thinking", 0.2); // a turn still runs with no graph
+      expect(c.state).toBe("thinking");
+   });
+});

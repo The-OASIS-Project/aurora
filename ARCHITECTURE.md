@@ -72,22 +72,17 @@ compile error, which is the main reason the stack is TypeScript.
 ## The center reactor (`src/anchor/`)
 
 The one place real 3D earns its keep. Three.js (~137KB gzipped) lives ONLY here and
-never crosses the render seam. It is a volumetric reinterpretation of DAWN's SVG ring
-visualizer and keeps that signal vocabulary:
+never crosses the render seam.
 
-- bar ring = voice FFT, driven by the live TTS spectrum while DAWN speaks (an idle
-  shimmer otherwise),
-- gauge arcs = throughput and hesitation (from `metrics_update`),
-- fresnel core = conversation state plus a heartbeat.
-
-It is a shell (`anchor.ts`: renderer, bloom, nebula, boot ramp, standby, context loss) around one
-of two cores, chosen in the Display menu. The classic core (`classic-core.ts`) is the reactor
-above. The memory core (`memory-reactor.ts`, its model in `memory-core.ts`) draws DAWN's memory
-instead: the graph of entities, facts, relations and summaries (`get_memory_graph`), lit by what
-each turn recalls (`context_injection`), gold where the reply cites it (`context_citations`), new
-memories flying in as DAWN learns them (`memory_batch`, `memory_learned`), the context window as a
-gauge, and the ids it touched on a ring. It is offered only while DAWN sends a graph, and keeps
-the reactor dim enough behind the raised conversation panel for its text to stay readable. The
+It is a shell (`anchor.ts`: renderer, bloom, nebula, boot ramp, standby, context loss) around the
+memory core (`memory-reactor.ts`, its model in `memory-core.ts`), which draws DAWN's memory: the
+graph of entities, facts, relations and summaries (`get_memory_graph`), lit by what each turn
+recalls (`context_injection`), gold where the reply cites it (`context_citations`), new memories
+flying in as DAWN learns them (`memory_batch`, `memory_learned`), the context window as a gauge,
+and the ids it touched on a ring, inside a frame that also carries the conversation state and a
+heartbeat. Without a graph (a DAWN without `memory_graph`, memory off, or before the first read)
+the frame shows alone and exploring isn't offered. It keeps the reactor dim enough behind the
+raised conversation panel for its text to stay readable. The
 graph's layout (`memory-graph.ts`) relaxes its entities so related ones sit together; the
 relaxation (`memory-layout.ts`) runs in a worker the anchor owns, and a re-read relaxes only new
 entities, so what's there doesn't move; once the new ones reach a tenth of the graph (at least 25), the next
@@ -269,7 +264,7 @@ has no use for change-notification plumbing, and polling has no ordering surpris
   needing a home until it's dragged somewhere. Fixed chrome drawn above them (the menubar) registers as a keep-out (`registerKeepOut`), and no movable view is placed under it: one in its column stops just below it. This is distinct from the store-backed ambient panels, which drag onto the side
   rails through `PanelDrag` (a path only `StubIngest` exercises today). The clock and the
   telemetry readout are also movable + toggleable (grab-to-move + a Panels-menu show/hide,
-  wired in `hud.ts`); the only fixed HUD chrome left is the frame corners and the reticle. The
+  wired in `hud.ts`); the only fixed HUD chrome left is the frame corners. The
   conversation picker is movable too (grab its header bar; keeps its top-band spot until dragged),
   leaving the menubar as the only fixed top-band chrome. The conversation window's height is
   grab-to-resize (a top-edge grip), persisted like the positions.

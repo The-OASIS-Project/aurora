@@ -68,7 +68,7 @@ function mount(
 
 const userBubbles = (): string[] =>
    Array.from(document.querySelectorAll(".convo-msg.user .convo-body")).map(
-      (b) => b.textContent ?? ""
+      (b) => b.textContent?.trim() ?? "" // markdown ends a paragraph with a newline
    );
 
 describe("held turns with turn references (turn_refs)", () => {

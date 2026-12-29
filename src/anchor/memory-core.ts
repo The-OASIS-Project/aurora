@@ -191,11 +191,14 @@ export class MemoryCore {
    }
 
    /* A graph read from DAWN (or a newer one). Memories keep their state by id. */
-   setGraph(g: MemoryGraph): void {
+   /* The graph (null: none, e.g. memory switched off): its state and the ring's seeds follow it;
+      the conversation state and the context reading stay. */
+   setGraph(g: MemoryGraph | null): void {
       const old = this.graph;
+      const count = g?.count ?? 0;
       const carry = (from: Float32Array, fill: number): Float32Array<ArrayBuffer> => {
-         const to = new Float32Array(g.count).fill(fill);
-         if (old) {
+         const to = new Float32Array(count).fill(fill);
+         if (old && g) {
             for (let i = 0; i < old.count; i++) {
                if (from[i] === fill) continue;
                const j = g.nodeOf(old.ids[i]);
@@ -208,22 +211,22 @@ export class MemoryCore {
       this.cite = carry(this.cite, 0);
       this.heat = carry(this.heat, 0);
       this.born = carry(this.born, 1);
-      this.lift = new Float32Array(g.count);
-      this.liftList = new Int32Array(g.count);
+      this.lift = new Float32Array(count);
+      this.liftList = new Int32Array(count);
       this.liftCount = 0;
-      this.hot = new Int32Array(g.count);
+      this.hot = new Int32Array(count);
       this.hotCount = 0;
-      this.score = new Float32Array(g.count);
-      this.cited = new Uint8Array(g.count);
-      const links = g.linkA.length;
+      this.score = new Float32Array(count);
+      this.cited = new Uint8Array(count);
+      const links = g?.linkA.length ?? 0;
       this.edgeLit = new Float32Array(links);
       this.edgeCite = new Float32Array(links);
       this.edgeScore = new Float32Array(links);
       this.edgeCited = new Uint8Array(links);
-      this.carried = new Uint8Array(g.count);
+      this.carried = new Uint8Array(count);
       this.edgeCarried = new Uint8Array(links);
       this.graph = g;
-      this.ring.seed(newestIds(g.ids));
+      this.ring.seed(g ? newestIds(g.ids) : []);
       this.mapCarried();
       this.retarget();
       for (const inc of this.incoming) if (inc.active) inc.target = this.dockOf(inc);

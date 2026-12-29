@@ -245,7 +245,6 @@
    font-size: var(--fs-data);
    letter-spacing: 0.03em;
    color: var(--text-faint);
-   white-space: pre-wrap;
 }
 .convo-msg.assistant .convo-body {
    font-size: var(--fs-data);
