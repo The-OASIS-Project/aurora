@@ -89,7 +89,11 @@ describe("failed turns", () => {
          }
       ]);
       const body = document.querySelector(".convo-msg.user .convo-body")!;
-      expect(body.firstElementChild!.className).toBe("convo-failed");
+      expect([...body.children].map((c) => c.className.split(" ")[0])).toEqual([
+         "convo-user-text",
+         "convo-failed",
+         "convo-doc-chip"
+      ]);
    });
 
    it("replaces the turn's stand-ins with the line when turn_failed comes, by the turn's ref", () => {

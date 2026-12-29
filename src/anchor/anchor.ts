@@ -2,21 +2,19 @@
  * The center anchor: the one place real 3D earns its keep, pure glow and geometry with no text.
  * This is the reactor's shell: the WebGL renderer, the bloom pass, the drifting nebula and haze
  * behind everything, the boot power-on ramp, ambient standby, and losing and regaining the GPU
- * context. A core draws the reactor itself inside it (classic-core.ts today). Colours come from
- * tokens.ts. Three.js lives ONLY in src/anchor/.
+ * context. The memory core draws the reactor inside it (memory-reactor.ts): DAWN's memory graph
+ * when there is one, and its frame (rings, gauge, core) either way. Colours come from tokens.ts. Three.js lives ONLY in src/anchor/.
  */
 
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { MsaaRenderPass } from "./msaa-render-pass.ts";
 
 import { CONVO_PANEL, PALETTE } from "../design/tokens.ts";
-import type { CoreState, ReactorCore } from "./reactor-core.ts";
-import { ClassicCore } from "./classic-core.ts";
+import type { CoreState } from "./reactor-core.ts";
 import { CORE_SCALE, MemoryReactor } from "./memory-reactor.ts";
 import type { FocusInfo, FocusMark } from "./memory-focus.ts";
 import { clientToDesign } from "./inspect-view.ts";
@@ -61,7 +59,6 @@ const BOOT_DUR = 1.8;
 /* The reactor's conversation state (matches DAWN's state machine). Drives which
    elements are active, so the reactor always shows what DAWN is doing now. */
 export type ReactorState = CoreState;
-export type ReactorStyle = "classic" | "memory";
 
 /* Exploring the memory core (the inspect mode, src/inspect/): its gestures in client px. */
 export interface MemoryInspect {
@@ -107,8 +104,6 @@ export interface Reactor {
    /* Called when the reactor stops or starts drawing at runtime: false when the browser takes its
       WebGL context away (a GPU reset, a driver update), true when it gives it back. */
    onLiveChange(listener: (live: boolean) => void): void;
-   /* Which reactor to draw: the classic one, or the memory core. */
-   setStyle(style: ReactorStyle): void;
    /* The memory core's colour (sRGB hex, from core-palette.ts's coreColorAt). */
    setCoreColor(hex: string): void;
    /* How solid the conversation window's background is now (0..1; the Display menu moves it
@@ -145,36 +140,22 @@ export class Anchor implements Reactor {
    private scene: THREE.Scene;
    private camera: THREE.PerspectiveCamera;
    private composer: EffectComposer;
-   private readonly scenePass: RenderPass;
-   private readonly msaaPass: MsaaRenderPass; // in the scene pass's place while the memory core shows
+   private readonly msaaPass: MsaaRenderPass; // 4x MSAA: the memory core's hairlines need it
    private bloom: UnrealBloomPass;
-   private core: ReactorCore;
-   private readonly classic: ReactorCore;
-   private memory: MemoryReactor | null = null; // made on first use
+   private readonly memory: MemoryReactor;
    private memoryGraph: MemoryGraph | null = null;
    /* Each graph read, laid out from where its entities settled (relaxed in a worker). */
    private readonly layout = new GraphLayout(
       () => new Worker(new URL("./memory-layout.worker.ts", import.meta.url), { type: "module" }),
-      () => this.memory?.relaid()
+      () => this.memory.relaid()
    );
-   private style: ReactorStyle = "classic";
-   private state: ReactorState = "idle";
-   private levels: Float32Array | null = null;
-   private strain = 0;
-   private hesitation = 0;
    /* Design pixels (the 1280x880 design size) to world units, and to device pixels. */
    private worldPerPx = 0.009;
    private devicePxPerPx = 1;
    private fit = 1; // the core's design px to CSS px, before its own scale
    private inspecting = false;
    private inspectControls: MemoryInspect | null = null;
-   private coreColor: string | null = null; // null: the core's default
-   private replyTokens = 0; // the reply so far (or the last one), replayed with the reading
-   private carried: readonly string[] = [];
-   private reading: { current: number | undefined; max: number | undefined } = {
-      current: undefined,
-      max: undefined
-   };
+   private carried: readonly string[] = []; // read by the development bench to restore it
    private readonly cap: ShaderPass;
    private occlusion: { left: number; top: number; right: number; bottom: number } | null = null;
    private driftX = 0;
@@ -255,15 +236,11 @@ export class Anchor implements Reactor {
       this.camera.position.set(0, 0, 11.5);
 
       this.createNebula();
-      this.classic = new ClassicCore(this.softTex, this.reducedMotion);
-      this.core = this.classic;
-      this.scene.add(this.core.root);
+      this.memory = new MemoryReactor(this.reducedMotion);
+      this.scene.add(this.memory.root);
 
       this.composer = new EffectComposer(this.renderer);
-      this.scenePass = new RenderPass(this.scene, this.camera);
       this.msaaPass = new MsaaRenderPass(this.scene, this.camera);
-      this.msaaPass.enabled = false;
-      this.composer.addPass(this.scenePass);
       this.composer.addPass(this.msaaPass);
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.32, 0.16);
       this.composer.addPass(this.bloom);
@@ -419,40 +396,7 @@ export class Anchor implements Reactor {
       this.fit = fit;
       this.worldPerPx = (viewHeight / h) * fit;
       this.devicePxPerPx = fit * dpr;
-      this.memory?.setScale(this.worldPerPx, this.devicePxPerPx);
-   }
-
-   setStyle(style: ReactorStyle): void {
-      if (style === this.style) return;
-      this.style = style;
-      if (style !== "memory" && this.inspecting) {
-         this.inspecting = false; // the mode leaves with the memory core (src/inspect/)
-         this.memory?.resetView();
-      }
-      this.scene.remove(this.core.root);
-      if (style === "memory") {
-         if (!this.memory) {
-            this.memory = new MemoryReactor(this.reducedMotion);
-            this.memory.setScale(this.worldPerPx, this.devicePxPerPx);
-            if (this.coreColor) this.memory.setCoreColor(this.coreColor);
-            this.memory.setCarried(this.carried);
-            if (this.memoryGraph) this.memory.setGraph(this.memoryGraph);
-         }
-         this.core = this.memory;
-         this.memory.setContextReading(this.reading.current, this.reading.max);
-         this.memory.setReplyTokens(this.replyTokens);
-      } else {
-         this.core = this.classic;
-      }
-      /* 4x MSAA while the memory core shows: its hairlines need it. The classic core keeps the plain
-         render it was built on (with MSAA, bloom made its core flicker). */
-      this.msaaPass.enabled = style === "memory";
-      this.scenePass.enabled = !this.msaaPass.enabled;
-      this.core.setState(this.state);
-      this.core.setLevels(this.levels);
-      this.core.setStrain(this.strain);
-      this.core.setHesitation(this.hesitation);
-      this.scene.add(this.core.root);
+      this.memory.setScale(this.worldPerPx, this.devicePxPerPx);
    }
 
    setOcclusion(rect: { left: number; top: number; right: number; bottom: number } | null): void {
@@ -467,7 +411,7 @@ export class Anchor implements Reactor {
       const r = this.occlusion;
       /* Not while exploring: the conversation panel is hidden then, so a turn raising it must not
          dim the graph behind nothing. */
-      const on = this.style === "memory" && r !== null && !this.inspecting;
+      const on = r !== null && !this.inspecting;
       this.cap.enabled = on;
       if (!on || !r) return;
       const dpr = this.renderer.getPixelRatio();
@@ -484,13 +428,12 @@ export class Anchor implements Reactor {
    }
 
    inspect(): MemoryInspect | null {
-      if (this.style !== "memory" || !this.memory) return null;
+      if (!this.memoryGraph) return null; // nothing to explore yet
       this.inspectControls ??= this.makeInspect();
       return this.inspectControls;
    }
 
    private makeInspect(): MemoryInspect {
-      const core = (): MemoryReactor | null => (this.style === "memory" ? this.memory : null);
       const px = (): number => this.fit * CORE_SCALE;
       const at = (x: number, y: number): [number, number] =>
          clientToDesign(x, y, window.innerWidth, window.innerHeight, px());
@@ -498,21 +441,21 @@ export class Anchor implements Reactor {
          setActive: (on) => {
             this.inspecting = on;
             if (on) this.parallaxTarget.set(0, 0);
-            else core()?.resetView();
+            else this.memory.resetView();
          },
-         insideFrame: (x, y) => core()?.insideFrame(...at(x, y)) ?? false,
-         wheel: (x, y, deltaY) => core()?.wheelAt(...at(x, y), deltaY),
-         drag: (dx, dy, pan) => core()?.dragBy(dx / px(), dy / px(), pan),
-         setDragging: (on) => core()?.setDragging(on),
-         reset: () => core()?.resetView(),
+         insideFrame: (x, y) => this.memory.insideFrame(...at(x, y)),
+         wheel: (x, y, deltaY) => this.memory.wheelAt(...at(x, y), deltaY),
+         drag: (dx, dy, pan) => this.memory.dragBy(dx / px(), dy / px(), pan),
+         setDragging: (on) => this.memory.setDragging(on),
+         reset: () => this.memory.resetView(),
          pxPerDesign: px,
-         pick: (x, y) => core()?.pickAt(...at(x, y)) ?? -1,
-         focus: (node) => core()?.setFocus(node),
-         focused: () => (core()?.view.focus ?? -1) >= 0,
-         focusVersion: () => core()?.focusVersion ?? 0,
-         focusDetails: () => core()?.focusDetails() ?? null,
+         pick: (x, y) => this.memory.pickAt(...at(x, y)),
+         focus: (node) => this.memory.setFocus(node),
+         focused: () => this.memory.view.focus >= 0,
+         focusVersion: () => this.memory.focusVersion,
+         focusDetails: () => this.memory.focusDetails(),
          marks: (out) => {
-            const src = core()?.focusMarks() ?? [];
+            const src = this.memory.focusMarks();
             const k = px();
             out.length = src.length;
             for (let j = 0; j < src.length; j++) {
@@ -529,8 +472,7 @@ export class Anchor implements Reactor {
    }
 
    setCoreColor(hex: string): void {
-      this.coreColor = hex;
-      this.memory?.setCoreColor(hex);
+      this.memory.setCoreColor(hex);
    }
 
    setConvoAlpha(alpha: number): void {
@@ -541,51 +483,44 @@ export class Anchor implements Reactor {
       );
    }
 
-   /* DAWN's turns reach the memory core only while it shows; the context reading and the reply's
-      size are kept, so the gauge is right whenever it's switched on. */
-   private get shownMemory(): MemoryReactor | null {
-      return this.style === "memory" ? this.memory : null;
-   }
    setRecall(items: readonly RecallItem[], memoryTokens?: number): void {
-      this.shownMemory?.setRecall(items, memoryTokens);
+      this.memory.setRecall(items, memoryTokens);
    }
    setCitations(itemIds: readonly string[]): void {
-      this.shownMemory?.setCitations(itemIds);
+      this.memory.setCitations(itemIds);
    }
    setCarried(itemIds: readonly string[]): void {
       this.carried = [...itemIds];
-      this.memory?.setCarried(this.carried);
+      this.memory.setCarried(this.carried);
    }
    noteLearned(items: readonly LearnedItem[]): void {
-      this.shownMemory?.noteLearned(items);
+      this.memory.noteLearned(items);
    }
    setContextReading(current: number | undefined, max: number | undefined): void {
-      this.reading = { current, max };
-      this.shownMemory?.setContextReading(current, max);
+      this.memory.setContextReading(current, max);
    }
    conversationChanged(): void {
-      this.memory?.conversationChanged(); // hidden too: the last conversation's recall is no more
-      this.replyTokens = 0;
+      this.memory.conversationChanged();
    }
    setReplyTokens(tokens: number): void {
-      this.replyTokens = tokens;
-      this.shownMemory?.setReplyTokens(tokens);
+      this.memory.setReplyTokens(tokens);
    }
 
    setMemoryGraph(data: MemoryGraphData | null): void {
       const g = this.layout.read(data);
       this.memoryGraph = g;
-      this.memory?.setGraph(g);
+      this.memory.setGraph(g);
+      /* Exploring ends with the graph (inspect() has no controls to leave through then). */
+      if (!g && this.inspecting) {
+         this.inspecting = false;
+         this.memory.resetView();
+      }
    }
 
    /* Set the reactor's conversation state (idle/listening/thinking/speaking/
       error). Params ease toward the new state so transitions breathe. */
    setState(state: ReactorState): void {
-      this.state = state;
-      this.core.setState(state);
-      /* A hidden memory core still hears that a turn started, so the last turn's recall and
-         citations can't come back as current when it's shown again. */
-      if (this.memory && this.memory !== this.core) this.memory.setState(state);
+      this.memory.setState(state);
    }
 
    /* Ignite the reactor: run the boot power-on ramp from cold. The composition root calls
@@ -713,7 +648,7 @@ export class Anchor implements Reactor {
 
       if (!this.reducedMotion) this.parallax.lerp(this.parallaxTarget, 0.05);
 
-      this.core.frame({
+      this.memory.frame({
          dt,
          motion,
          mt,
@@ -733,8 +668,7 @@ export class Anchor implements Reactor {
       this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
       this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
       this.liveListener = null;
-      this.classic.dispose();
-      this.memory?.dispose();
+      this.memory.dispose();
       this.layout.dispose();
       this.nebula.geometry.dispose();
       (this.nebula.material as THREE.Material).dispose();
@@ -752,18 +686,15 @@ export class Anchor implements Reactor {
    /* --- Signal hooks (driven live by DAWN via the reactor sink) -------------- */
 
    setLevels(bins: Float32Array | null): void {
-      this.levels = bins;
-      this.core.setLevels(bins);
+      this.memory.setLevels(bins);
    }
 
    setStrain(load: number): void {
-      this.strain = load;
-      this.core.setStrain(load);
+      this.memory.setStrain(load);
    }
 
    setHesitation(load: number): void {
-      this.hesitation = load;
-      this.core.setHesitation(load);
+      this.memory.setHesitation(load);
    }
 }
 

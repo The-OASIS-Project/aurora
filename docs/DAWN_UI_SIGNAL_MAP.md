@@ -1356,7 +1356,7 @@ changes memory. Without the flag the memory core isn't offered.
   connection is configured, and again when `memory_graph_changed {version}` or
   `memory_learned {version}` carries a version other than the one held (compared for equality
   only). One read at a time; a push during a read reads once more after it. `MEMORY_DISABLED`
-  takes the graph away (the core falls back to classic); `BUSY` asks again after 5 s; `FAILED`
+  takes the graph away (the core shows its frame alone); `BUSY` asks again after 5 s; `FAILED`
   keeps what's drawn until the next push. Ids stay DAWN's `<prefix>:<id>`.
 - **Recall:** `context_injection`'s items with an `item_id` (and `entity_id`, which lights the
   subject of an item outside the graph); `memory_tokens` sizes the gauge's recall slice.

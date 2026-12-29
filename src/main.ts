@@ -183,7 +183,6 @@ const display = ((): {
    starfield: boolean;
    clouds: boolean;
    bloom: boolean;
-   memoryCore: boolean;
    coreHue: number;
    codeColours: SyntaxScheme;
    boldKeywords: boolean;
@@ -197,7 +196,6 @@ const display = ((): {
       starfield: true,
       clouds: true,
       bloom: true,
-      memoryCore: false,
       coreHue: CORE_HUE_DEFAULT,
       codeColours: "aurora" as SyntaxScheme,
       boldKeywords: false,
@@ -214,7 +212,6 @@ const display = ((): {
          "starfield",
          "clouds",
          "bloom",
-         "memoryCore",
          "boldKeywords",
          "opacityTogether"
       ] as const) {
@@ -282,14 +279,12 @@ if (standIn) {
    anchor.setMemoryGraph(standInGraphData());
    memoryGraphReady = true;
 }
-const applyReactorStyle = (): void => {
-   const memory = display.memoryCore && memoryGraphReady;
-   if (!memory) inspect.leave();
-   anchor.setStyle(memory ? "memory" : "classic");
-   /* The memory core has its own frame; the classic reactor's reticle would cross it. */
-   document.body.classList.toggle("reactor-memory", memory);
+/* Exploring needs a graph: without one (an older DAWN, memory off, before it arrives) the core
+   shows its frame alone and the mode isn't offered. */
+const syncExplore = (): void => {
+   if (!memoryGraphReady) inspect.leave();
 };
-applyReactorStyle();
+syncExplore();
 /* TTS toggle is backed by the ingest (DAWN), which exists further down; wired once it
    does. (New Chat now lives in the conversation picker's header, not the System menu.) */
 const ttsControl = { get: (): boolean => false, toggle: (): void => {} };
@@ -766,23 +761,13 @@ const menu = mountMenu(stage, {
             anchor.setBloom((display.bloom = !display.bloom));
             saveDisplay();
          }
-      },
-      {
-         label: "Memory Core",
-         get: () => display.memoryCore,
-         available: () => memoryGraphReady,
-         toggle: () => {
-            display.memoryCore = !display.memoryCore;
-            applyReactorStyle();
-            saveDisplay();
-         }
       }
    ],
    /* A place to go, not a setting: enters the mode (the menu closes behind it). */
    displayActions: [
       {
          label: "Explore Memory",
-         available: () => memoryGraphReady && display.memoryCore,
+         available: () => memoryGraphReady,
          onClick: () => inspect.enter()
       }
    ],
@@ -804,8 +789,7 @@ const menu = mountMenu(stage, {
       },
       track: `linear-gradient(to right, ${Array.from({ length: 10 }, (_, i) =>
          coreColorAt(CORE_HUE_MIN + ((CORE_HUE_MAX - CORE_HUE_MIN) * i) / 9)
-      ).join(", ")})`,
-      available: () => memoryGraphReady && display.memoryCore
+      ).join(", ")})`
    },
    displayChoice: {
       choice: {
@@ -1109,7 +1093,7 @@ const reactorSink: ReactorSink = {
       if (standIn) return; // the stand-in is drawn instead
       anchor.setMemoryGraph(data);
       memoryGraphReady = data !== null;
-      applyReactorStyle(); // offered (and shown, if chosen) only while there's a graph
+      syncExplore();
    },
    /* The stand-in's made-up ids aren't DAWN's: its turns would light whatever happened to match. */
    setRecall: (items, memoryTokens) => {
@@ -1213,7 +1197,6 @@ if (import.meta.env.DEV && new URLSearchParams(window.location.search).has("benc
       anchor,
       dawn,
       restore: () => {
-         applyReactorStyle();
          anchor.setBloom(display.bloom);
       }
    });

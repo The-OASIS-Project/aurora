@@ -171,8 +171,8 @@ for the feature at hand before changing how Aurora talks to DAWN (it's too large
   position padlock in its top-left corner (`src/render/panel-lock.ts`; locked = no drag, no
   resize; the Panels menu's "Lock all panels" locks them all); notification cards opt out. **The clock and the
   telemetry readout are now movable + toggleable too** (grab-to-move + a Panels-menu
-  show/hide, wired in `hud.ts`), so the only remaining fixed HUD chrome is the frame corners
-  and the reticle. **The conversation picker is now movable too** (grab its header bar via
+  show/hide, wired in `hud.ts`), so the only remaining fixed HUD chrome is the frame corners.
+  **The conversation picker is now movable too** (grab its header bar via
   `makeMovable`; it keeps its top-band position until first dragged). The menubar is the only
   fixed top-band chrome left. The Watches board and the read-only **Stocks panel** (`src/stocks/`,
   the user's own Schwab portfolio) are movable + Panels-menu toggleable in the same way; Stocks is

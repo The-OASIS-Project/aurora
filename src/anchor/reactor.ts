@@ -26,7 +26,6 @@ const NO_REACTOR: Reactor = {
    setStrain: () => {},
    setHesitation: () => {},
    onLiveChange: () => {},
-   setStyle: () => {},
    setMemoryGraph: () => {},
    setCoreColor: () => {},
    setConvoAlpha: () => {},

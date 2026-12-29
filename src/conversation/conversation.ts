@@ -871,7 +871,13 @@ export function mountConversation(
       if (role === "user") {
          const parsed = parseAttachments(rawText, role);
          text = parsed.text;
-         body.textContent = text;
+         /* As markdown, as DAWN's WebUI shows it (sanitized; HTML in it shows as typed). */
+         if (text.trim()) {
+            const words = document.createElement("div");
+            words.className = "convo-user-text";
+            words.innerHTML = renderMarkdown(text, { user: true });
+            body.appendChild(words);
+         }
          const attach = renderAttachments(parsed.images, parsed.docs);
          if (attach) body.appendChild(attach);
          if (email) body.appendChild(emailChip(email));
@@ -1608,7 +1614,10 @@ export function mountConversation(
          reason === "no_reply"
             ? `No reply: ${assistantName} ${FAILED_TEXT.no_reply}`
             : FAILED_TEXT[reason];
-      msg.body.insertBefore(line, msg.body.firstElementChild); // under the text, above the chips
+      /* Under the words, above the chips. */
+      const words = msg.body.querySelector(":scope > .convo-user-text");
+      if (words) words.after(line);
+      else msg.body.prepend(line);
    };
    const turnFailed = (messageId: number, reason: FailedReason, ref?: string): string[] => {
       const users = messages.filter((m) => m.role === "user" && m.el.isConnected);

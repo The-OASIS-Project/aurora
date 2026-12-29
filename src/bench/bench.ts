@@ -1,6 +1,5 @@
 /* A development-only benchmark (?bench), run in the browser on the machine being measured:
-   - frame time: the reactor (classic and memory core, bloom on and off, and the memory core under
-     a realistic turn) measured on this GPU: frame intervals, the reactor's CPU time per frame,
+   - frame time: the reactor (bloom on and off, and under a realistic turn) measured on this GPU: frame intervals, the reactor's CPU time per frame,
      and its GPU time when the browser exposes WebGL's timer query;
    - reconnect cost: the conversation re-anchored after a dropped link, by a full reload (what
      Aurora does with DAWN's context_items) and by the light re-anchor, timed from the session
@@ -9,7 +8,7 @@
    and the ingest through casts: a measuring tool, not part of the app. The turn it lights goes
    to the reactor only: nothing is sent to DAWN but the re-anchors a reconnect makes anyway. */
 
-import type { Reactor, ReactorStyle } from "../anchor/anchor.ts";
+import type { Reactor } from "../anchor/anchor.ts";
 import type { RecallItem } from "../anchor/memory-core.ts";
 
 const WARM_MS = 3000;
@@ -119,24 +118,21 @@ async function frameBench(opts: Opts, into: FrameRun[], status: HTMLElement): Pr
    const anchor = opts.anchor as AnchorInside;
    const graph = anchor.memoryGraph;
    into.length = 0;
-   const configs: Array<{ name: string; style: ReactorStyle; bloom: boolean; turn?: boolean }> = [
-      { name: "classic, bloom on", style: "classic", bloom: true },
-      { name: "classic, bloom off", style: "classic", bloom: false },
-      { name: "memory core, bloom on", style: "memory", bloom: true },
-      { name: "memory core, bloom off", style: "memory", bloom: false },
-      { name: "memory core, bloom on, during a turn", style: "memory", bloom: true, turn: true }
+   const configs: Array<{ name: string; bloom: boolean; turn?: boolean }> = [
+      { name: "bloom on", bloom: true },
+      { name: "bloom off", bloom: false },
+      { name: "bloom on, during a turn", bloom: true, turn: true }
    ];
    const timer = gpuTimer();
    const carriedBefore = [...anchor.carried];
    const intervalsOf = new Map<FrameRun, number[]>();
    try {
       for (const c of configs) {
-         if (c.style === "memory" && !graph) {
+         if (c.turn && !graph) {
             into.push(emptyRun(c.name, "skipped: no memory graph (DAWN without memory_graph?)"));
             continue;
          }
          status.textContent = `Measuring ${c.name}…`;
-         anchor.setStyle(c.style);
          anchor.setBloom(c.bloom);
          const note = c.turn && graph ? lightTurn(anchor, graph.ids) : undefined;
          try {

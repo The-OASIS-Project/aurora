@@ -17,12 +17,33 @@ describe("off-origin images in rendered markdown wait for a click (4.7)", () => 
       expect(root.querySelector("[src]")).toBeNull(); // nothing that loads (data-src is inert)
    });
 
-   it("keeps same-origin and data: images", () => {
+   it("keeps DAWN's image store and data: images", () => {
       const root = render(
-         `![a](${window.location.origin}/api/images/img_1) ![b](/api/images/img_2) ![c](data:image/png;base64,iVBORw0KGgo=)`
+         `![a](${window.location.origin}/api/images/img_Ab12Cd34Ef56) ![b](/api/images/img_000000000000?size=128) ![c](data:image/png;base64,iVBORw0KGgo=)`
       );
       expect(root.querySelectorAll("img").length).toBe(3);
       expect(root.querySelector(".md-img-blocked")).toBeNull();
+   });
+
+   it("shows any other address on this origin as its alt text, judged as the browser resolves it", () => {
+      const own = window.location.origin;
+      for (const src of [
+         "/api/auth/logout",
+         `${own}/api/memory/export`,
+         `//${window.location.host}/api/auth/logout`,
+         "/api/images/../auth/logout",
+         "\\api\\auth\\logout",
+         "/api/images/img_Ab12Cd34Ef56/../../auth/logout",
+         "/api/images/img_short",
+         "/API/images/img_Ab12Cd34Ef56",
+         /* The other scheme on this host and port: the browser upgrades it to the same server. */
+         `${window.location.protocol === "https:" ? "http:" : "https:"}//${window.location.host}/api/memory/export`
+      ]) {
+         const root = render(`before ![the alt](${src}) after`);
+         expect(root.querySelector("img"), src).toBeNull();
+         expect(root.querySelector(".md-img-blocked"), src).toBeNull();
+         expect(root.textContent, src).toContain("before the alt after");
+      }
    });
 
    it("loads on click, and the same URL then stays loaded across re-renders", () => {
