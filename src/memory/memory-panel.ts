@@ -292,6 +292,7 @@ export function mountMemoryPanel(
       page: (id, kind, page) => browse.page(id, kind, page),
       searched: (id, result) => browse.searched(id, result),
       source: (id, source) => browse.source(id, source),
+      forgotten: (result) => browse.forgotten(result),
       changed() {
          askStats();
          browse.changed();

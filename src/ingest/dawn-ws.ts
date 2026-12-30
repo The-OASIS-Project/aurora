@@ -1795,6 +1795,14 @@ export class DawnIngest implements Ingest {
          case "delete_memory_fact_response":
          case "delete_memory_entity_response":
          case "delete_memory_summary_response":
+            /* A forget the memory browser asked for is its own; else the Learned list's or the
+               Context panel's. */
+            if (this.memoryBrowse.onFrame(type, p)) break;
+            this.memoryFeed.onFrame(type, p);
+            break;
+         case "delete_memory_preference_response":
+            this.memoryBrowse.onFrame(type, p);
+            break;
          case "list_memory_batches_response":
          case "memory_batch":
          case "undo_memory_batch_response":
@@ -2534,6 +2542,9 @@ export class DawnIngest implements Ingest {
    }
    memoryFactSource(factId: number): number {
       return this.memoryBrowse.factSource(factId);
+   }
+   forgetMemoryRecord(kind: MemoryKind, key: number | string, noNear?: boolean): boolean {
+      return this.memoryBrowse.forget(kind, key, noNear);
    }
 
    /* --- The Learned list (memory_batches): see memory-feed.ts. */

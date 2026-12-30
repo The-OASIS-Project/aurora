@@ -81,7 +81,8 @@ function mounted(sent = true) {
       stats: () => 0,
       listMemory: () => 0,
       search: () => 0,
-      source: () => 0
+      source: () => 0,
+      forgetRecord: () => false
    });
    const el = document.getElementById("memory")!;
    const button = (text: string): HTMLButtonElement | undefined =>

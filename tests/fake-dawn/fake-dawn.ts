@@ -7,7 +7,7 @@
    Every request is checked against what DAWN would accept, and anything the fake doesn't expect is
    recorded as a violation, so the test fails on it instead of the client quietly degrading. */
 
-import { MEMORY_BROWSE, memoryBrowseReply } from "./memory-browse.ts";
+import { MEMORY_BROWSE, MemoryBrowseStore } from "./memory-browse.ts";
 import {
    DEFAULT_PICK,
    type ConversationStore,
@@ -403,6 +403,12 @@ export class FakeDawn {
       return (this.calendarStore ??= new CalendarStore());
    }
 
+   /* The memory the browser reads and forgets (one per fake). */
+   private browseStore: MemoryBrowseStore | null = null;
+   get browse(): MemoryBrowseStore {
+      return (this.browseStore ??= new MemoryBrowseStore());
+   }
+
    get memory(): MemoryBatchStore {
       const user = this.signedIn.username;
       let m = this.memories.get(user);
@@ -745,7 +751,7 @@ export class FakeDawn {
          ];
       else if (type === "get_memory_items" && this.scenario.features?.includes("memory_items"))
          out = [memoryItemsReply(payload, this.memoryEmpty)];
-      else if (MEMORY_BROWSE.has(type)) out = [memoryBrowseReply(type, payload)];
+      else if (MEMORY_BROWSE.has(type)) out = [this.browse.reply(type, payload)];
       else if (ANSWERED.has(type)) {
          const s = c.session;
          out = answerFrame(type, payload, this.store, s.pick, s.follows);
@@ -1011,6 +1017,11 @@ export class FakeDawn {
                   : type === "keep_memory_op"
                     ? m.keep(payload)
                     : m.forget(payload);
+            /* A fact's forget also says what went with it (the browser's store). */
+            if (type === "delete_memory_fact") {
+               const r = reply as { payload: Record<string, unknown> };
+               r.payload = { ...r.payload, ...this.browse.forgetFact(payload) };
+            }
             for (const f of pushed) this.push(f, { except: conn });
             /* An undo or keep that changed a batch, and every forget, changes memory: DAWN tells
                every tab the graph changed (memory_consolidation_undo.c, webui_conv_memory.c). */

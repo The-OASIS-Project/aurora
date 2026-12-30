@@ -4,6 +4,7 @@
    reply to one it has moved on from (a sort flipped, the search edited) changes nothing. */
 
 import {
+   parseForgotten,
    parsePage,
    parseSearch,
    parseSource,
@@ -27,7 +28,16 @@ interface Owed {
    reply: string; // the response type that settles it
    req: string; // "" without request_refs
    kind?: MemoryKind;
+   /* A forget: what it was for (a fact's reply names it by fact_id; it carries no req). */
+   forget?: { kind: MemoryKind; key: number | string };
 }
+
+const FORGETS: Record<MemoryKind, { type: string; field: string }> = {
+   facts: { type: "delete_memory_fact", field: "fact_id" },
+   preferences: { type: "delete_memory_preference", field: "category" },
+   summaries: { type: "delete_memory_summary", field: "summary_id" },
+   entities: { type: "delete_memory_entity", field: "entity_id" }
+};
 
 export class MemoryBrowseFeed {
    private owed: Owed[] = [];
@@ -72,10 +82,27 @@ export class MemoryBrowseFeed {
       return factId > 0 ? this.ask("get_memory_fact_source", { fact_id: factId }) : 0;
    }
 
+   /* Forget one memory (DESTRUCTIVE: the caller confirms it, except a similar memory's in the
+      review, as in DAWN's WebUI). `noNear`: don't list similar memories in the reply. False when
+      nothing was sent. */
+   forget(kind: MemoryKind, key: number | string, noNear = false): boolean {
+      if (typeof key === "number" ? key <= 0 : !key) return false;
+      const { type, field } = FORGETS[kind];
+      const payload: Record<string, unknown> = { [field]: key };
+      if (kind === "facts" && noNear) payload.no_near = true;
+      return this.ask(type, payload, undefined, { kind, key }) > 0;
+   }
+
    /* A reply. True when it was one of these. */
    onFrame(type: string, p: Record<string, unknown>): boolean {
+      /* A fact's forget runs on DAWN's worker: its reply names the fact, not the request. */
+      const factId = type === "delete_memory_fact_response" ? Number(p.fact_id) : 0;
       const at = this.owed.findIndex((o) =>
-         typeof p.req === "string" && p.req ? o.req === p.req : o.reply === type && !o.req
+         factId
+            ? o.reply === type && o.forget?.key === factId
+            : typeof p.req === "string" && p.req
+              ? o.req === p.req
+              : o.reply === type && !o.req
       );
       if (at < 0 || this.owed[at].reply !== type) return false;
       const [o] = this.owed.splice(at, 1);
@@ -97,18 +124,32 @@ export class MemoryBrowseFeed {
 
    private settle(o: Owed, p: Record<string, unknown>): void {
       const sink = this.sink();
-      if (o.kind) sink.page(o.id, o.kind, parsePage(o.kind, p));
+      if (o.forget) sink.forgotten(parseForgotten(o.forget.kind, o.forget.key, p));
+      else if (o.kind) sink.page(o.id, o.kind, parsePage(o.kind, p));
       else if (o.reply === "get_memory_stats_response") sink.stats(o.id, parseStats(p));
       else if (o.reply === "search_memory_response") sink.searched(o.id, parseSearch(p));
       else sink.source(o.id, parseSource(p));
    }
 
    /* The request's id, or 0 when nothing was sent (not connected). */
-   private ask(type: string, payload: Record<string, unknown>, kind?: MemoryKind): number {
+   private ask(
+      type: string,
+      payload: Record<string, unknown>,
+      kind?: MemoryKind,
+      forget?: Owed["forget"]
+   ): number {
       const id = ++this.seq;
-      const req = this.hasFeature("request_refs") ? `mb-${id}` : "";
+      /* A fact's forget is answered by DAWN's worker, which echoes no req. */
+      const tag = this.hasFeature("request_refs") && type !== "delete_memory_fact";
+      const req = tag ? `mb-${id}` : "";
       if (!this.send({ type, payload: req ? { ...payload, req } : payload })) return 0;
-      this.owed.push({ id, reply: `${type}_response`, req, ...(kind ? { kind } : {}) });
+      this.owed.push({
+         id,
+         reply: `${type}_response`,
+         req,
+         ...(kind ? { kind } : {}),
+         ...(forget ? { forget } : {})
+      });
       return id;
    }
 }

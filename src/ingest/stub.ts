@@ -150,6 +150,9 @@ export class StubIngest implements Ingest {
    memoryFactSource(_factId: number): number {
       return 0;
    }
+   forgetMemoryRecord(_kind: MemoryKind, _key: number | string, _noNear?: boolean): boolean {
+      return false;
+   }
    undoMemoryBatch(_batchId: number, _opId: number | null): boolean {
       return false;
    }

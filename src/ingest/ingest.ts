@@ -1444,6 +1444,11 @@ export interface Ingest {
    listMemory(kind: MemoryKind, offset: number, sort?: string): number;
    searchMemory(query: string): number;
    memoryFactSource(factId: number): number;
+   /* Forget one memory from the browser (DESTRUCTIVE: the caller confirms it). `key` is the
+      fact, summary or entity id, or the preference's category; `noNear` leaves similar memories
+      out of a fact's reply. Answered through MemoryBrowseSink.forgotten; false when nothing was
+      sent. */
+   forgetMemoryRecord(kind: MemoryKind, key: number | string, noNear?: boolean): boolean;
    undoMemoryBatch(batchId: number, opId: number | null): boolean;
    keepMemoryOp(batchId: number, opId: number): boolean;
    forgetMemoryFact(factId: number): boolean;

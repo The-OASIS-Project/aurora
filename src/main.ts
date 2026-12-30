@@ -524,7 +524,8 @@ const memoryPanel = mountMemoryPanel(stage, {
    stats: () => ingest.memoryStats(),
    listMemory: (kind, offset, sort) => ingest.listMemory(kind, offset, sort),
    search: (query) => ingest.searchMemory(query),
-   source: (factId) => ingest.memoryFactSource(factId)
+   source: (factId) => ingest.memoryFactSource(factId),
+   forgetRecord: (kind, key, noNear) => ingest.forgetMemoryRecord(kind, key, noNear)
 });
 
 /* The conversation picker: fixed menu-band chrome (top band, between the clock and the
