@@ -181,7 +181,8 @@ export function parseSummary(o: Record<string, unknown>): MemorySummary | null {
 
 export function parseEntity(o: Record<string, unknown>): MemoryEntity | null {
    const id = pos(o.id);
-   const name = str(o.canonical_name) || str(o.name);
+   /* The display name; canonical_name is DAWN's matching key (as DAWN's WebUI shows `name`). */
+   const name = str(o.name) || str(o.canonical_name);
    if (!id || !name) return null;
    const relations = list(o.relations)
       .map((r): MemoryRelation | null => {

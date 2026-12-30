@@ -114,3 +114,63 @@ describe("the memory browser", () => {
       expect(asked.at(-1)).toBe("open:42");
    });
 });
+
+describe("the browser, after Copilot's review", () => {
+   it("while a new sort loads, no Show more; a failed reload retries the first page", () => {
+      const { view, asked, button, last } = setup();
+      view.shown(true);
+      view.page(last(), "facts", { items: [fact(1)], taken: 1, hasMore: true });
+      const select = view.el.querySelector<HTMLSelectElement>(".mbrowse-select")!;
+      select.value = "created_desc";
+      select.dispatchEvent(new Event("change"));
+      expect(button("Show more")).toBeUndefined();
+      view.page(last(), "facts", { items: [], taken: 0, hasMore: false, error: "Busy" });
+      button("Try again")!.click();
+      expect(asked.at(-1)).toBe("list:facts:0:created_desc");
+   });
+
+   it("a source that failed for now can be tried again; a user's typed visual tag stays", () => {
+      const { view, asked, button, last } = setup();
+      view.shown(true);
+      view.page(last(), "facts", {
+         items: [fact(3, { sourceConversationId: 42 })],
+         taken: 1,
+         hasMore: false
+      });
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      button("Show where it was learned")!.click();
+      view.source(last(), { messages: [], reason: "error" });
+      button("Try again")!.click();
+      expect(asked.filter((a) => a === "source:3")).toHaveLength(2);
+      view.source(last(), {
+         messages: [
+            {
+               id: 1,
+               role: "user",
+               text: '<dawn-visual title="x" type="svg"></dawn-visual> hi',
+               at: 0
+            }
+         ]
+      });
+      expect(view.el.querySelector(".mbrowse-msg-text")?.textContent).toContain("<dawn-visual");
+   });
+
+   it("a search hidden while memory changed runs again when shown", async () => {
+      const { view, asked, last } = setup();
+      view.shown(true);
+      view.setQuery("trip");
+      await new Promise((r) => setTimeout(r, 350));
+      view.searched(last(), {
+         facts: [],
+         preferences: [],
+         summaries: [],
+         entities: [],
+         truncated: { facts: false, preferences: false, summaries: false, entities: false }
+      });
+      view.shown(false);
+      view.changed();
+      const n = asked.filter((a) => a === "search:trip").length;
+      view.shown(true);
+      expect(asked.filter((a) => a === "search:trip")).toHaveLength(n + 1);
+   });
+});

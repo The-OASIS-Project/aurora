@@ -105,6 +105,7 @@ interface ListState {
    req: number; // the page wanted (0: none)
    more: boolean; // that page continues the list
    error: string;
+   failedMore: boolean; // the page that failed continued the list (its retry does too)
 }
 
 const fresh = (): ListState => ({
@@ -115,7 +116,8 @@ const fresh = (): ListState => ({
    stale: false,
    req: 0,
    more: false,
-   error: ""
+   error: "",
+   failedMore: false
 });
 
 const pct = (c: number): string => `${Math.round(c * 100)}%`;
@@ -178,6 +180,8 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       result: null,
       error: ""
    };
+   /* Memory changed (or the link came back) since the search ran: run it again when shown. */
+   let searchStale = false;
    let searchTimer = 0;
    /* The row open (one at a time): `${kind}:${id}`. */
    let openKey = "";
@@ -207,6 +211,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          return;
       }
       const req = opts.search(query);
+      searchStale = false;
       search = { req, result: null, error: req ? "" : NOT_CONNECTED };
       render();
    };
@@ -259,16 +264,25 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          box.append(el("p", "mbrowse-note", used));
       }
       const src = sources.get(f.id);
+      const ask = (): void => {
+         const req = opts.source(f.id);
+         if (req) sources.set(f.id, { req, source: null });
+         else sources.delete(f.id);
+         render();
+      };
       if (src?.source) {
          box.append(sourceBox(src.source));
+         /* A read that failed for now (not one with nothing to show) can be tried again. */
+         if (src.source.reason === "error") {
+            const acts = el("div", "mbrowse-actions");
+            acts.append(textButton("mbrowse-act", "Try again", ask));
+            box.append(acts);
+         }
       } else if (f.sourceConversationId) {
          const acts = el("div", "mbrowse-actions");
          acts.append(
             textButton("mbrowse-act", src ? "Reading…" : "Show where it was learned", () => {
-               if (sources.get(f.id)) return;
-               const req = opts.source(f.id);
-               if (req) sources.set(f.id, { req, source: null });
-               render();
+               if (!sources.get(f.id)) ask();
             })
          );
          box.append(acts);
@@ -287,8 +301,13 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       for (const m of s.messages) {
          const msg = el("div", `mbrowse-msg ${m.role}`);
          msg.append(el("span", "mbrowse-who", m.role === "user" ? "You" : "Reply"));
-         /* A reply's visual is named, not drawn: its code would show as text. */
-         for (const seg of splitVisualSegments(m.text)) {
+         /* A reply's visual is named, not drawn: its code would show as text. What the user
+            typed shows as typed. */
+         const segs =
+            m.role === "assistant"
+               ? splitVisualSegments(m.text)
+               : [{ kind: "text" as const, content: m.text }];
+         for (const seg of segs) {
             if (seg.kind === "visual") {
                msg.append(el("p", "mbrowse-note", `A visual: ${seg.visual.title || "untitled"}`));
                continue;
@@ -478,8 +497,9 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       const ul = el("ul", "mbrowse-list");
       for (const item of st.items) ul.append(rowFor(kind, item));
       out.push(ul);
-      if (st.error) out.push(note(st.error, online ? () => load(kind, true) : undefined));
-      else if (st.req && st.more) out.push(note("Reading…"));
+      if (st.error) out.push(note(st.error, online ? () => load(kind, st.failedMore) : undefined));
+      else if (st.req)
+         out.push(note("Reading…")); // a page, or the list read again (a new sort)
       else if (st.hasMore)
          out.push(textButton("mbrowse-more", "Show more", () => load(kind, true)));
       return out;
@@ -543,7 +563,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          if (!on) return;
          const st = lists[kind];
          if (query) {
-            if (!search.result && !search.req) runSearch();
+            if ((!search.result || searchStale) && !search.req) runSearch();
             else render();
          } else if ((!st.loaded || st.stale) && !st.req) load(kind);
          else render();
@@ -559,6 +579,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          st.req = 0;
          if (p.error) {
             st.error = p.error;
+            st.failedMore = st.more;
          } else {
             /* A page read after memory changed can repeat a row that moved across its edge. */
             const seen = new Set(st.items.map((i) => i.id));
@@ -589,6 +610,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       changed() {
          /* A fact's source doesn't change: an excerpt being read stays. */
          for (const k of Object.keys(lists) as MemoryKind[]) lists[k].stale = true;
+         searchStale = true;
          const st = lists[kind];
          /* Re-read now only where nothing moves under the user. */
          if (shownNow && !query && !openKey && st.offset <= PAGE && !st.req) load(kind);
@@ -610,6 +632,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
             st.stale = true;
             if (!st.loaded) st.error = "";
          }
+         searchStale = true;
          if (!shownNow) return;
          if (query) runSearch();
          else if (!lists[kind].req) load(kind);

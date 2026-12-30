@@ -90,3 +90,11 @@ describe("memory browser reads", () => {
       expect(got).toEqual(["down"]);
    });
 });
+
+it("an entity shows its display name, not DAWN's matching key", async () => {
+   const { parseEntity } = await import("./memory-browse.ts");
+   expect(parseEntity({ id: 1, name: "Robin Avery", canonical_name: "robin avery" })?.name).toBe(
+      "Robin Avery"
+   );
+   expect(parseEntity({ id: 2, canonical_name: "acme" })?.name).toBe("acme");
+});
