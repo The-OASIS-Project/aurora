@@ -33,8 +33,6 @@ export interface LearnedHost {
    live: HTMLElement;
    /* The panel is up. */
    isShown(): boolean;
-   /* The list's content changed size: the card refits. */
-   refit(): void;
    /* A brief ring on the panel. */
    pulse(): void;
    /* This DAWN records batches (or no longer does). */
@@ -551,7 +549,6 @@ export function mountLearnedView(host: LearnedHost, opts: LearnedOptions): Learn
       }
 
       if (focusKey) restoreFocus(focusKey);
-      host.refit();
    };
 
    /* The keyboard back on the control with this key, or the list when it's gone or busy. */

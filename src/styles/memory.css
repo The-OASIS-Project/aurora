@@ -14,7 +14,7 @@
    display: flex;
    flex-direction: column;
    gap: 0.7rem;
-   padding: 0.95rem 1.05rem 1.05rem;
+   padding-bottom: 1.05rem;
    /* Its designed opacity, moved by the Display menu's Panels setting (panel-opacity.ts). */
    background: color-mix(
       in srgb,
@@ -45,29 +45,68 @@
    }
 }
 
-/* Header doubles as the drag handle. */
+/* The head: Mail's bar (the toggle, a small tracked label with the count), and the drag handle. */
 .memory-head {
    display: flex;
-   align-items: baseline;
-   justify-content: space-between;
-   gap: 0.6rem;
+   align-items: center;
+   gap: 0.4rem;
+   padding: 0.35rem 0.6rem 0.35rem 0.2rem;
    cursor: var(--move-cursor, grab);
+   flex: none;
+}
+.memory-head .movable-lock {
+   margin-left: auto;
+}
+.memory.memory-collapsed .memory-head .movable-lock {
+   display: none;
 }
 .memory.movable-dragging .memory-head {
    cursor: var(--move-cursor, grabbing);
 }
-.memory-title {
-   font-size: var(--fs-data);
-   color: var(--text);
-   letter-spacing: 0.04em;
-   text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-.memory-sub {
+.memory-toggle {
+   display: inline-flex;
+   align-items: center;
+   gap: 0.45rem;
+   padding: 0.2rem 0.4rem 0.2rem 0.6rem;
+   background: none;
+   border: none;
    font-family: var(--font-mono);
    font-size: var(--fs-label);
-   letter-spacing: 0.06em;
+   letter-spacing: 0.22em;
    text-transform: uppercase;
-   color: var(--text-faint);
+   color: var(--text-dim);
+   cursor: pointer;
+}
+.memory-toggle:hover {
+   color: var(--accent);
+}
+.memory-toggle:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}
+.memory-title {
+   text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.memory-caret::before {
+   content: "\25B8"; /* ▸ */
+   display: inline-block;
+   font-size: 0.85em;
+   transition: transform 0.15s ease;
+}
+.memory:not(.memory-collapsed) .memory-caret::before {
+   transform: rotate(90deg);
+}
+.memory-sum {
+   letter-spacing: 0.04em;
+   text-transform: none;
+   color: var(--text);
+   font-variant-numeric: tabular-nums;
+}
+/* Collapsed, the bar alone, as wide as it needs. */
+.memory.memory-collapsed {
+   width: auto;
+   gap: 0;
+   padding-bottom: 0;
 }
 /* Spoken, never seen. */
 .memory-live {
@@ -79,7 +118,77 @@
    white-space: nowrap;
 }
 
-/* List. Sizing / hover-expand / grip come from the shared .lcard rules. */
+/* Expanded: a resizable card whose body scrolls; collapsed, the head alone. */
+.memory:not(.memory-collapsed) {
+   min-height: 0;
+}
+.memory.memory-collapsed .memory-tools,
+.memory.memory-collapsed .memory-body {
+   display: none;
+}
+.memory-tools {
+   display: flex;
+   flex-direction: column;
+   gap: 0.6rem;
+   padding: 0 1.05rem;
+}
+.memory-search input {
+   width: 100%;
+   box-sizing: border-box;
+   background: color-mix(in srgb, var(--ground-raise) 60%, transparent);
+   border: none;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+   color: var(--text);
+   font: inherit;
+   font-size: var(--fs-data);
+   padding: 0.35rem 0.5rem;
+   user-select: text;
+}
+.memory-search input::placeholder {
+   color: var(--text-dim);
+}
+.memory-search input:focus-visible {
+   outline: none;
+   box-shadow: inset 0 0 0 1px var(--accent);
+}
+.memory-tabs {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 0.2rem 0.9rem;
+}
+.memory-tab {
+   padding: 0.25rem 0;
+   background: none;
+   border: none;
+   border-bottom: 1px solid transparent;
+   color: var(--text-dim);
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.14em;
+   text-transform: uppercase;
+   cursor: pointer;
+}
+.memory-tab:hover {
+   color: var(--text);
+}
+.memory-tab[aria-selected="true"] {
+   color: var(--text);
+   border-bottom-color: var(--accent);
+}
+.memory-tab:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}
+.memory-body {
+   padding: 0 1.05rem;
+   flex: 1;
+   min-height: 0;
+   overflow-y: auto;
+   scrollbar-width: thin;
+   scrollbar-color: color-mix(in srgb, var(--accent) 40%, transparent) transparent;
+}
+
+/* The Learned list (the body scrolls it). */
 .memory-list {
    display: flex;
    flex-direction: column;
@@ -393,4 +502,216 @@
    .memory-batch.memory-batch-lit {
       animation: none;
    }
+}
+
+/* --- the browser (browse-view.ts) ----------------------------------------------------------- */
+.mbrowse {
+   display: flex;
+   flex-direction: column;
+   gap: 0.5rem;
+}
+.mbrowse-bar {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 0.6rem;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.04em;
+   color: var(--text-dim);
+}
+.mbrowse-sort {
+   display: flex;
+   align-items: center;
+   gap: 0.35rem;
+}
+.mbrowse-select {
+   background: var(--ground-raise);
+   color: var(--text);
+   border: none;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   padding: 0.15rem 0.3rem;
+}
+.mbrowse-list {
+   list-style: none;
+   margin: 0;
+   padding: 0;
+   border-top: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.mbrowse-row {
+   border-bottom: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.mbrowse-row.open {
+   background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.mbrowse-head {
+   display: flex;
+   flex-direction: column;
+   gap: 0.2rem;
+   width: 100%;
+   box-sizing: border-box;
+   padding: 0.55rem 0.3rem;
+   background: none;
+   border: none;
+   text-align: left;
+   color: inherit;
+   font: inherit;
+}
+button.mbrowse-head {
+   cursor: pointer;
+}
+button.mbrowse-head:hover {
+   background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+button.mbrowse-head:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: -1px;
+}
+.mbrowse-text {
+   font-size: var(--fs-data);
+   line-height: 1.45;
+   color: var(--text);
+   overflow-wrap: anywhere;
+}
+/* A summary rests at three lines; opened, it shows whole. */
+.mbrowse-clamp {
+   display: -webkit-box;
+   -webkit-box-orient: vertical;
+   -webkit-line-clamp: 3;
+   line-clamp: 3;
+   overflow: hidden;
+}
+.mbrowse-row.open .mbrowse-clamp {
+   display: block;
+}
+.mbrowse-meta {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.04em;
+   color: var(--text-dim);
+}
+.mbrowse-topics {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 0.3rem;
+}
+.mbrowse-topic {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   color: var(--text-dim);
+   padding: 0.05rem 0.35rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.mbrowse-details {
+   display: flex;
+   flex-direction: column;
+   gap: 0.45rem;
+   padding: 0 0.3rem 0.65rem;
+}
+.mbrowse-details:empty {
+   display: none;
+}
+.mbrowse-note,
+.mbrowse-empty {
+   margin: 0;
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text-dim);
+}
+.mbrowse-empty {
+   padding: 0.4rem 0.3rem;
+}
+.mbrowse-actions {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 0.3rem 1rem;
+}
+.mbrowse-act,
+.mbrowse-more {
+   padding: 0.2rem 0;
+   background: none;
+   border: none;
+   color: var(--accent);
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.12em;
+   text-transform: uppercase;
+   cursor: pointer;
+}
+.mbrowse-act:hover,
+.mbrowse-more:hover {
+   color: var(--accent-glow);
+}
+.mbrowse-act:focus-visible,
+.mbrowse-more:focus-visible {
+   outline: 1px solid var(--accent);
+   outline-offset: 2px;
+}
+.mbrowse-more {
+   align-self: center;
+   padding: 0.4rem 1rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.mbrowse-rels {
+   list-style: none;
+   margin: 0;
+   padding: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 0.2rem;
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text);
+}
+.mbrowse-dir,
+.mbrowse-verb {
+   color: var(--text-dim);
+}
+/* Where a fact was learned: the messages, quoted. */
+.mbrowse-source {
+   display: flex;
+   flex-direction: column;
+   gap: 0.5rem;
+   max-height: 18rem;
+   overflow-y: auto;
+   padding: 0.4rem 0.5rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.mbrowse-msg {
+   display: flex;
+   flex-direction: column;
+   gap: 0.15rem;
+}
+.mbrowse-who {
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.16em;
+   text-transform: uppercase;
+   color: var(--accent);
+}
+.mbrowse-msg.user .mbrowse-who {
+   color: var(--warn);
+}
+.mbrowse-msg-text {
+   font-size: var(--fs-label);
+   line-height: 1.5;
+   color: var(--text);
+   overflow-wrap: anywhere;
+}
+.mbrowse-msg-text p {
+   margin: 0 0 0.3rem;
+}
+.mbrowse:focus {
+   outline: none;
+}
+/* Said, not shown (a relation's direction). */
+.mbrowse-sr {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
 }

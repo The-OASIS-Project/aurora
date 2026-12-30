@@ -77,7 +77,11 @@ function mounted(sent = true) {
       undo: (b, o) => (calls.push(`undo:${b}:${o ?? "all"}`), sent),
       keep: (b, o) => (calls.push(`keep:${b}:${o}`), sent),
       forget: (f) => (calls.push(`forget:${f}`), sent),
-      open: (id) => void calls.push(`open:${id}`)
+      open: (id) => void calls.push(`open:${id}`),
+      stats: () => 0,
+      listMemory: () => 0,
+      search: () => 0,
+      source: () => 0
    });
    const el = document.getElementById("memory")!;
    const button = (text: string): HTMLButtonElement | undefined =>
@@ -621,5 +625,21 @@ describe("the Learned list", () => {
       expect(el.textContent).toContain("Not found");
       button("Try again")!.click();
       expect(calls.filter((c) => c === "list:first")).toHaveLength(2);
+   });
+});
+
+describe("the browser's tabs", () => {
+   it("keep the keyboard on the tab picked", () => {
+      const { panel, el } = mounted();
+      panel.setBrowsable(true);
+      panel.setVisible(true);
+      const tab = (name: string): HTMLButtonElement =>
+         [...el.querySelectorAll<HTMLButtonElement>(".memory-tab")].find(
+            (b) => b.textContent === name
+         )!;
+      tab("Summaries").focus();
+      tab("Summaries").click();
+      expect(document.activeElement?.textContent).toBe("Summaries");
+      expect(tab("Summaries").getAttribute("aria-selected")).toBe("true");
    });
 });

@@ -71,6 +71,8 @@ import {
 import type { ModelControl } from "../model/model.ts";
 import { str } from "./wire.ts";
 import { MEMORY_NOTICE_ID, MemoryFeed } from "./memory-feed.ts";
+import { MemoryBrowseFeed } from "./memory-browse-feed.ts";
+import type { MemoryKind } from "./memory-browse.ts";
 import { MemoryGraphFeed } from "./memory-graph-feed.ts";
 import { MemoryItems } from "./memory-items.ts";
 import type { MemoryItem } from "./memory-graph-wire.ts";
@@ -548,6 +550,11 @@ export class DawnIngest implements Ingest {
       () => this.sinks,
       () => this.memoryItems.reset() // a new graph: what its items say may have changed
    );
+   private readonly memoryBrowse = new MemoryBrowseFeed(
+      (msg) => this.send(msg),
+      (flag) => this.hasFeature(flag),
+      () => this.sinks.memoryBrowse
+   );
    private readonly memoryFeed = new MemoryFeed(
       (msg) => this.send(msg),
       (flag) => this.hasFeature(flag),
@@ -912,6 +919,7 @@ export class DawnIngest implements Ingest {
          this.memoryFeed.linkDown();
          this.memoryGraphFeed.linkDown();
          this.memoryItems.linkDown();
+         this.memoryBrowse.linkDown();
          this.modelFeed.linkUp();
          ws.send(JSON.stringify({ type: "get_config" }));
          /* The user's timezone, so the clock shows their local time (the box running
@@ -1003,6 +1011,7 @@ export class DawnIngest implements Ingest {
          this.memoryFeed.linkDown(); // their replies can't come now
          this.memoryGraphFeed.linkDown();
          this.memoryItems.linkDown();
+         this.memoryBrowse.linkDown();
          this.stopMetrics();
          this.musicFeed.linkDown();
          /* Drop any in-flight list latch: a load-more that never got its response must not
@@ -1561,6 +1570,8 @@ export class DawnIngest implements Ingest {
             this.email.setServerSupport(this.hasFeature("email_client"));
             /* The Learned list exists only on a DAWN that records batches; on each connect what
                changed while away comes from a fresh first page. */
+            /* The browser first: the panel then knows which view to show when Learned comes. */
+            this.memoryBrowse.configured(); // the Memory panel's browser
             this.memoryFeed.configured();
             this.memoryGraphFeed.configured(); // the reactor's memory core, on a DAWN that has it
             if (this.reanchorAtConfig) {
@@ -1790,12 +1801,24 @@ export class DawnIngest implements Ingest {
          case "keep_memory_op_response":
             this.memoryFeed.onFrame(type, p);
             this.memoryGraphFeed.onFrame(type, p); // a recorded batch's new memories fly in
+            if (type === "memory_batch") this.memoryBrowse.changed();
             break;
 
          case "get_memory_graph_response":
          case "memory_graph_changed":
          case "memory_learned":
             this.memoryGraphFeed.onFrame(type, p);
+            if (type !== "get_memory_graph_response") this.memoryBrowse.changed();
+            break;
+
+         case "get_memory_stats_response":
+         case "list_memory_facts_response":
+         case "list_memory_preferences_response":
+         case "list_memory_summaries_response":
+         case "list_memory_entities_response":
+         case "search_memory_response":
+         case "get_memory_fact_source_response":
+            this.memoryBrowse.onFrame(type, p);
             break;
 
          case "get_memory_items_response":
@@ -2009,6 +2032,7 @@ export class DawnIngest implements Ingest {
                this.settleModelRefusal(p) ||
                this.memoryFeed.settleMemoryRefusal(p) ||
                this.memoryGraphFeed.settleRefusal(p) ||
+               this.memoryBrowse.settleRefusal(p) ||
                this.memoryItems.settleRefusal(p) ||
                this.schedulerFeed.settleRefusal(p)
             ) {
@@ -2496,6 +2520,20 @@ export class DawnIngest implements Ingest {
 
    setPinned(id: number, pinned: boolean): void {
       this.conversationListFeed.setPinned(id, pinned);
+   }
+
+   /* --- The memory browser's reads: see memory-browse-feed.ts. */
+   memoryStats(): number {
+      return this.memoryBrowse.stats();
+   }
+   listMemory(kind: MemoryKind, offset: number, sort?: string): number {
+      return this.memoryBrowse.list(kind, offset, sort);
+   }
+   searchMemory(query: string): number {
+      return this.memoryBrowse.search(query);
+   }
+   memoryFactSource(factId: number): number {
+      return this.memoryBrowse.factSource(factId);
    }
 
    /* --- The Learned list (memory_batches): see memory-feed.ts. */

@@ -520,7 +520,11 @@ const memoryPanel = mountMemoryPanel(stage, {
    undo: (batchId, opId) => ingest.undoMemoryBatch(batchId, opId),
    keep: (batchId, opId) => ingest.keepMemoryOp(batchId, opId),
    forget: (factId) => ingest.forgetMemoryFact(factId),
-   open: (conversationId) => ingest.loadConversation(conversationId)
+   open: (conversationId) => ingest.loadConversation(conversationId),
+   stats: () => ingest.memoryStats(),
+   listMemory: (kind, offset, sort) => ingest.listMemory(kind, offset, sort),
+   search: (query) => ingest.searchMemory(query),
+   source: (factId) => ingest.memoryFactSource(factId)
 });
 
 /* The conversation picker: fixed menu-band chrome (top band, between the clock and the
@@ -1152,6 +1156,7 @@ ingest.start({
    conversationList: conversationPicker,
    memoryForget: forgetLearned,
    memoryBatches: memoryPanel,
+   memoryBrowse: memoryPanel,
    work: workPanel,
    changes: changesPanel
 });
