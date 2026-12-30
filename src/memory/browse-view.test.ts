@@ -399,3 +399,84 @@ describe("forgets after Copilot's review", () => {
       expect(asked.filter((a) => a === "search:trip")).toHaveLength(n + 1);
    });
 });
+
+describe("forgets after Copilot's second round", () => {
+   const confirm = (): void =>
+      [...document.querySelectorAll<HTMLButtonElement>(".dialog-card button")]
+         .find((b) => b.textContent === "Forget")!
+         .click();
+   const ok = (key: number, over: Record<string, unknown> = {}) => ({
+      kind: "facts" as const,
+      key,
+      ok: true,
+      copies: 0,
+      copyIds: [],
+      restoredCount: 0,
+      restored: [],
+      near: [],
+      nearMore: 0,
+      ...over
+   });
+   const searched = async (
+      view: ReturnType<typeof setup>["view"],
+      last: () => number,
+      truncated: boolean
+   ): Promise<void> => {
+      view.setQuery("trip");
+      await new Promise((r) => setTimeout(r, 350));
+      view.searched(last(), {
+         facts: [fact(3, { text: "A trip" })],
+         preferences: [],
+         summaries: [],
+         entities: [],
+         truncated: { facts: truncated, preferences: false, summaries: false, entities: false }
+      });
+   };
+
+   it("a truncated search emptied by forgets runs again", async () => {
+      const { view, asked, button, last } = setup();
+      view.shown(true);
+      await searched(view, last, true);
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      button("Forget")!.click();
+      confirm();
+      const n = asked.filter((a) => a === "search:trip").length;
+      view.forgotten(ok(3));
+      expect(asked.filter((a) => a === "search:trip")).toHaveLength(n + 1);
+   });
+
+   it("a reply after a new search leaves the new search's note and rows alone", async () => {
+      const { view, button, last } = setup();
+      view.shown(true);
+      await searched(view, last, false);
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      button("Forget")!.click();
+      confirm();
+      view.setQuery("other");
+      view.forgotten(ok(3));
+      await new Promise((r) => setTimeout(r, 350));
+      view.searched(last(), {
+         facts: [fact(8, { text: "Other" })],
+         preferences: [],
+         summaries: [],
+         entities: [],
+         truncated: { facts: false, preferences: false, summaries: false, entities: false }
+      });
+      expect(view.el.querySelector(".mbrowse-after")).toBeNull();
+   });
+
+   it("the review's Forget, while waiting, leaves the keyboard on the browser", () => {
+      const { view, button, last } = setup();
+      view.shown(true);
+      view.page(last(), "facts", { items: [fact(1)], taken: 1, hasMore: false });
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      button("Forget")!.click();
+      confirm();
+      view.forgotten(ok(1, { near: [{ id: 7, text: "Similar" }] }));
+      button("Review them")!.click();
+      const near = button("Forget")!;
+      near.focus();
+      near.click();
+      expect(document.activeElement).toBe(view.el);
+   });
+});

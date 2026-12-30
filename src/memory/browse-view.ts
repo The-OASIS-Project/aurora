@@ -204,7 +204,10 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
    /* An entity whose relations are all shown. */
    const allRelations = new Set<number>();
    /* Forgets on their way, and refused ones (their reason), by `${kind}:${key}`. */
-   const forgetting = new Set<string>();
+   /* Each forget remembers where it was sent from (the tab and search), so its reply changes the
+      note and the open row only if the user is still there. */
+   const forgetting = new Map<string, string>();
+   const here = (): string => `${kind}|${query}`;
    const refused = new Map<string, string>();
    /* What the last forget did (a fact's copies, values current again, similar memories kept),
       shown above the list until the next thing the user does there. */
@@ -525,7 +528,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
                      danger: true,
                      onClick: () => {
                         refused.delete(id);
-                        if (opts.forgetRecord(k, key)) forgetting.add(id);
+                        if (opts.forgetRecord(k, key)) forgetting.set(id, here());
                         else refused.set(id, NOT_CONNECTED);
                         render();
                      }
@@ -549,11 +552,16 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       const emptied = st.loaded && st.items.length === 0 && st.hasMore; // more, but none shown
       const broad =
          res.copies > res.copyIds.length || res.restoredCount > 0 || res.kind === "entities";
-      if (!broad && !emptied) return;
-      st.stale = true;
-      if (shownNow && !query && res.kind === kind && !st.req) load(kind);
+      /* A search that had more than it sent, with every match it sent now gone. */
+      const r = search.result;
+      const searchEmptied = !!r && r.truncated[res.kind] && r[res.kind].length === 0;
+      if (!broad && !emptied && !searchEmptied) return;
+      if (broad || emptied) {
+         st.stale = true;
+         if (shownNow && !query && res.kind === kind && !st.req) load(kind);
+      }
       /* A search's matches change the same way. */
-      if (broad && query) {
+      if ((broad || searchEmptied) && query) {
          if (shownNow && !search.req) runSearch();
          else searchStale = true;
       }
@@ -752,8 +760,9 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       if (!inside) return;
       /* The same control again, else the browser itself (a control that's gone, Show more while
          its page is read), so the keyboard stays here rather than dropping to the page. */
+      /* Not a control that's waiting: disabled takes no focus. */
       const again = focusedKey
-         ? root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+         ? root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]:not(:disabled)`)
          : null;
       (again ?? root).focus();
    }
@@ -845,7 +854,9 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
             render();
             return;
          }
-         if (!forgetting.delete(id)) return; // not one this view sent
+         const from = forgetting.get(id);
+         if (from === undefined) return; // not one this view sent
+         forgetting.delete(id);
          /* Already gone (forgotten elsewhere) reads as done. */
          if (!res.ok && !/not found/i.test(res.error ?? "")) {
             refused.set(id, res.error ?? "Couldn't forget that.");
@@ -855,7 +866,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          drop(res.kind, [res.key, ...res.copyIds]);
          /* The note and the closed row belong to the tab it was on (a slow reply can land
             after the user moved on). */
-         if (res.kind === kind) {
+         if (from === here()) {
             openKey = "";
             nearState.clear();
             after = {
