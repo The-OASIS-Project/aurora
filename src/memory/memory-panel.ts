@@ -89,10 +89,10 @@ export function mountMemoryPanel(
    const titleEl = document.createElement("span");
    titleEl.className = "memory-title";
    titleEl.textContent = "Memory";
-   toggle.append(caret, titleEl);
    const sumEl = document.createElement("span");
    sumEl.className = "memory-sum";
-   head.append(toggle, sumEl);
+   toggle.append(caret, titleEl, sumEl);
+   head.append(toggle);
 
    /* Search and the tabs, while expanded. */
    const tools = document.createElement("div");
@@ -157,6 +157,7 @@ export function mountMemoryPanel(
       storageKey: POS_KEY,
       handle: ".memory-head",
       ignore: ".rs-grip",
+      lockSlot: (btn) => head.append(btn), // the corner holds the toggle, as in Mail
       flow: { order: 60 }
    });
 

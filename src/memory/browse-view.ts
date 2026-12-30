@@ -135,9 +135,16 @@ function el<K extends keyof HTMLElementTagNameMap>(
    return e;
 }
 
-function textButton(cls: string, text: string, onClick: () => void): HTMLButtonElement {
+/* `key`: where the keyboard comes back to after a redraw (render keeps focus by it). */
+function textButton(
+   cls: string,
+   text: string,
+   onClick: () => void,
+   key?: string
+): HTMLButtonElement {
    const b = el("button", cls, text);
    b.type = "button";
+   if (key) b.dataset.key = key;
    b.addEventListener("click", onClick);
    return b;
 }
@@ -153,6 +160,7 @@ function readSorts(): Record<string, string> {
 
 export function mountBrowseView(opts: BrowseOptions): BrowseView {
    const root = el("div", "mbrowse");
+   root.tabIndex = -1; // where the keyboard waits when the control it was on goes
    /* An image a quoted reply names from another site loads on its click, as in the conversation. */
    const disposeGate = wireImageGate(root);
 
@@ -275,15 +283,20 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          /* A read that failed for now (not one with nothing to show) can be tried again. */
          if (src.source.reason === "error") {
             const acts = el("div", "mbrowse-actions");
-            acts.append(textButton("mbrowse-act", "Try again", ask));
+            acts.append(textButton("mbrowse-act", "Try again", ask, `source:${f.id}`));
             box.append(acts);
          }
       } else if (f.sourceConversationId) {
          const acts = el("div", "mbrowse-actions");
          acts.append(
-            textButton("mbrowse-act", src ? "Reading…" : "Show where it was learned", () => {
-               if (!sources.get(f.id)) ask();
-            })
+            textButton(
+               "mbrowse-act",
+               src ? "Reading…" : "Show where it was learned",
+               () => {
+                  if (!sources.get(f.id)) ask();
+               },
+               `source:${f.id}`
+            )
          );
          box.append(acts);
       }
@@ -371,6 +384,8 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       const li = el("li", "mbrowse-rel");
       const arrow = el("span", "mbrowse-dir", r.out ? "→" : "←");
       arrow.setAttribute("aria-hidden", "true");
+      /* Which way it points, said as well as drawn. */
+      const said = el("span", "mbrowse-sr", r.out ? "outgoing: " : "incoming: ");
       const dates =
          r.validFrom && r.validTo
             ? `${isoDate(r.validFrom, tz)} to ${isoDate(r.validTo, tz)}`
@@ -381,6 +396,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
                 : "";
       li.append(
          arrow,
+         said,
          " ",
          el("span", "mbrowse-verb", r.relation.replace(/_/g, " ")),
          " ",
@@ -407,11 +423,16 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          const hidden = e.relations.length - RELATIONS_SHOWN;
          if (hidden > 0) {
             box.append(
-               textButton("mbrowse-act", all ? "Show fewer" : `${hidden} more`, () => {
-                  if (all) allRelations.delete(e.id);
-                  else allRelations.add(e.id);
-                  render();
-               })
+               textButton(
+                  "mbrowse-act",
+                  all ? "Show fewer" : `${hidden} more`,
+                  () => {
+                     if (all) allRelations.delete(e.id);
+                     else allRelations.add(e.id);
+                     render();
+                  },
+                  `rels:${e.id}`
+               )
             );
          }
          const unsent = e.relationsTotal - e.relations.length;
@@ -464,6 +485,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       if (options) {
          const label = el("label", "mbrowse-sort", "Sort ");
          const select = el("select", "mbrowse-select");
+         select.dataset.key = "sort";
          for (const [v, t] of options) {
             const o = el("option", "", t);
             o.value = v;
@@ -501,7 +523,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       else if (st.req)
          out.push(note("Reading…")); // a page, or the list read again (a new sort)
       else if (st.hasMore)
-         out.push(textButton("mbrowse-more", "Show more", () => load(kind, true)));
+         out.push(textButton("mbrowse-more", "Show more", () => load(kind, true), "more"));
       return out;
    };
 
@@ -525,10 +547,17 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
 
    function render(): void {
       if (!shownNow) return;
-      const focusedKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && root.contains(active);
+      const focusedKey = inside ? active.dataset.key : undefined;
       root.replaceChildren(...(query ? renderSearch() : renderList()));
-      if (focusedKey)
-         root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
+      if (!inside) return;
+      /* The same control again, else the browser itself (a control that's gone, Show more while
+         its page is read), so the keyboard stays here rather than dropping to the page. */
+      const again = focusedKey
+         ? root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+         : null;
+      (again ?? root).focus();
    }
 
    /* --- the view ------------------------------------------------------------ */

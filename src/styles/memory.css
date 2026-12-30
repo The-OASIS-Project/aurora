@@ -14,7 +14,7 @@
    display: flex;
    flex-direction: column;
    gap: 0.7rem;
-   padding: 0.95rem 1.05rem 1.05rem;
+   padding-bottom: 1.05rem;
    /* Its designed opacity, moved by the Display menu's Panels setting (panel-opacity.ts). */
    background: color-mix(
       in srgb,
@@ -45,55 +45,77 @@
    }
 }
 
-/* Header doubles as the drag handle. */
+/* The head: Mail's bar (the toggle, a small tracked label with the count), and the drag handle. */
 .memory-head {
    display: flex;
-   align-items: baseline;
-   justify-content: space-between;
-   gap: 0.6rem;
+   align-items: center;
+   gap: 0.4rem;
+   padding: 0.35rem 0.6rem 0.35rem 0.2rem;
    cursor: var(--move-cursor, grab);
+   flex: none;
+}
+.memory-head .movable-lock {
+   margin-left: auto;
+}
+.memory.memory-collapsed .memory-head .movable-lock {
+   display: none;
 }
 .memory.movable-dragging .memory-head {
    cursor: var(--move-cursor, grabbing);
 }
-.memory-title {
-   font-size: var(--fs-data);
-   color: var(--text);
-   letter-spacing: 0.04em;
-   text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent);
-}
-/* The toggle: the caret and the title (a press that moves drags the panel instead). */
 .memory-toggle {
-   display: flex;
-   align-items: baseline;
-   gap: 0.4rem;
-   padding: 0;
+   display: inline-flex;
+   align-items: center;
+   gap: 0.45rem;
+   padding: 0.2rem 0.4rem 0.2rem 0.6rem;
    background: none;
    border: none;
-   color: inherit;
-   font: inherit;
-   cursor: inherit;
+   font-family: var(--font-mono);
+   font-size: var(--fs-label);
+   letter-spacing: 0.22em;
+   text-transform: uppercase;
+   color: var(--text-dim);
+   cursor: pointer;
+}
+.memory-toggle:hover {
+   color: var(--accent);
 }
 .memory-toggle:focus-visible {
    outline: 1px solid var(--accent);
    outline-offset: 2px;
 }
+.memory-title {
+   text-shadow: 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent);
+}
 .memory-caret::before {
    content: "\25B8"; /* ▸ */
    display: inline-block;
-   font-size: 0.8em;
-   color: var(--text-dim);
+   font-size: 0.85em;
    transition: transform 0.15s ease;
 }
 .memory:not(.memory-collapsed) .memory-caret::before {
    transform: rotate(90deg);
 }
 .memory-sum {
-   font-family: var(--font-mono);
-   font-size: var(--fs-label);
-   letter-spacing: 0.06em;
-   color: var(--text-dim);
-   text-align: right;
+   letter-spacing: 0.04em;
+   text-transform: none;
+   color: var(--text);
+   font-variant-numeric: tabular-nums;
+}
+/* Collapsed, the bar alone, as wide as it needs. */
+.memory.memory-collapsed {
+   width: auto;
+   gap: 0;
+   padding-bottom: 0;
+}
+/* Spoken, never seen. */
+.memory-live {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
 }
 
 /* Expanded: a resizable card whose body scrolls; collapsed, the head alone. */
@@ -108,6 +130,7 @@
    display: flex;
    flex-direction: column;
    gap: 0.6rem;
+   padding: 0 1.05rem;
 }
 .memory-search input {
    width: 100%;
@@ -157,20 +180,12 @@
    outline-offset: 2px;
 }
 .memory-body {
+   padding: 0 1.05rem;
    flex: 1;
    min-height: 0;
    overflow-y: auto;
    scrollbar-width: thin;
    scrollbar-color: color-mix(in srgb, var(--accent) 40%, transparent) transparent;
-}
-/* Spoken, never seen. */
-.memory-live {
-   position: absolute;
-   width: 1px;
-   height: 1px;
-   overflow: hidden;
-   clip-path: inset(50%);
-   white-space: nowrap;
 }
 
 /* The Learned list (the body scrolls it). */
@@ -687,4 +702,16 @@ button.mbrowse-head:focus-visible {
 }
 .mbrowse-msg-text p {
    margin: 0 0 0.3rem;
+}
+.mbrowse:focus {
+   outline: none;
+}
+/* Said, not shown (a relation's direction). */
+.mbrowse-sr {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
 }

@@ -174,3 +174,41 @@ describe("the browser, after Copilot's review", () => {
       expect(asked.filter((a) => a === "search:trip")).toHaveLength(n + 1);
    });
 });
+
+describe("the browser for keyboard and screen-reader users", () => {
+   it("keeps focus through a redraw, and says which way a relation points", () => {
+      const { view, button, last } = setup();
+      view.shown(true);
+      view.page(last(), "facts", { items: [fact(1)], taken: 1, hasMore: true });
+      const select = view.el.querySelector<HTMLSelectElement>(".mbrowse-select")!;
+      select.focus();
+      select.value = "created_desc";
+      select.dispatchEvent(new Event("change"));
+      expect(document.activeElement).toBe(view.el.querySelector(".mbrowse-select"));
+      view.page(last(), "facts", { items: [fact(2)], taken: 1, hasMore: true });
+      button("Show more")!.focus();
+      button("Show more")!.click(); // it goes while its page is read
+      expect(document.activeElement).toBe(view.el);
+      view.setKind("entities");
+      view.page(last(), "entities", {
+         items: [
+            {
+               id: 5,
+               name: "Robin",
+               type: "person",
+               mentions: 2,
+               aliases: 0,
+               isSelf: false,
+               relations: [
+                  { relation: "works_at", object: "Acme", objectId: 3, out: false, mentions: 1 }
+               ],
+               relationsTotal: 1
+            }
+         ],
+         taken: 1,
+         hasMore: false
+      });
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      expect(view.el.querySelector(".mbrowse-rel")?.textContent).toContain("incoming:");
+   });
+});
