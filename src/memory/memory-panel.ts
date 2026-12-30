@@ -292,6 +292,11 @@ export function mountMemoryPanel(
       page: (id, kind, page) => browse.page(id, kind, page),
       searched: (id, result) => browse.searched(id, result),
       source: (id, source) => browse.source(id, source),
+      forgotten: (result) => {
+         browse.forgotten(result);
+         /* The counts moved (a preference's forget sends DAWN no change notice). */
+         if (result.ok || /not found/i.test(result.error ?? "")) askStats();
+      },
       changed() {
          askStats();
          browse.changed();

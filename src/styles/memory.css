@@ -715,3 +715,32 @@ button.mbrowse-head:focus-visible {
    clip-path: inset(50%);
    white-space: nowrap;
 }
+/* Forget sits apart, quiet until pointed at: the alert hue only then (the confirm names it). */
+.mbrowse-forget-row {
+   justify-content: flex-end;
+   align-items: baseline;
+}
+.mbrowse-forget-row .mbrowse-note {
+   flex-basis: 100%;
+   text-align: right;
+}
+.mbrowse-forget {
+   color: var(--text-dim);
+}
+.mbrowse-forget:hover:not(:disabled) {
+   color: var(--alert-glow);
+}
+.mbrowse-forget:disabled {
+   cursor: default;
+}
+/* What the last forget did, above the list. */
+.mbrowse-after {
+   display: flex;
+   flex-direction: column;
+   gap: 0.4rem;
+   padding: 0.5rem 0.6rem;
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.mbrowse-after > .mbrowse-act {
+   align-self: flex-start;
+}

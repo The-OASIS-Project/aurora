@@ -18,6 +18,8 @@ function setup(refs = true) {
       searched: (id, r) => void got.push(`search:${id}:${r.facts.length}:${r.truncated.facts}`),
       source: (id, s) => void got.push(`source:${id}:${s.messages.length}:${s.reason ?? ""}`),
       changed: () => void got.push("changed"),
+      forgotten: (r) =>
+         void got.push(`forgot:${r.kind}:${r.key}:${r.ok}:${r.copies}:${r.near.length}`),
       linkDown: () => void got.push("down")
    };
    const feed = new MemoryBrowseFeed(
@@ -97,4 +99,39 @@ it("an entity shows its display name, not DAWN's matching key", async () => {
       "Robin Avery"
    );
    expect(parseEntity({ id: 2, canonical_name: "acme" })?.name).toBe("acme");
+});
+
+describe("forgets", () => {
+   it("a fact's goes untagged and is matched by its fact_id; another's by req", () => {
+      const { feed, sent, got } = setup();
+      expect(feed.forget("facts", 3)).toBe(true);
+      expect(feed.forget("preferences", "units")).toBe(true);
+      expect(sent[0]).toMatchObject({ type: "delete_memory_fact", payload: { fact_id: 3 } });
+      expect(typeof sent[0].payload.req).toBe("string"); // so a refusal at once can name it
+      expect(sent[1].payload).toMatchObject({ category: "units" });
+      expect(typeof sent[1].payload.req).toBe("string");
+      feed.onFrame("delete_memory_preference_response", {
+         req: sent[1].payload.req,
+         success: true
+      });
+      feed.onFrame("delete_memory_fact_response", {
+         fact_id: 3,
+         success: true,
+         copies: 1,
+         copy_ids: [9],
+         near: [{ id: 4, text: "near" }]
+      });
+      expect(got).toEqual(["forgot:preferences:units:true:0:0", "forgot:facts:3:true:1:1"]);
+      expect(feed.forget("facts", 0)).toBe(false); // nothing to forget
+      feed.forget("facts", 5, true);
+      expect(sent.at(-1)).toMatchObject({
+         type: "delete_memory_fact",
+         payload: { fact_id: 5, no_near: true }
+      });
+      /* A refusal sent at once (an error frame naming the req) settles it. */
+      expect(
+         feed.settleRefusal({ req: sent.at(-1)!.payload.req, severity: "error", message: "Busy" })
+      ).toBe(true);
+      expect(got.at(-1)).toBe("forgot:facts:5:false:0:0");
+   });
 });

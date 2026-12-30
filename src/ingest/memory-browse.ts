@@ -98,6 +98,28 @@ export interface MemorySource {
    reason?: string;
 }
 
+/* A memory similar to one just forgotten, which was kept. */
+export interface MemoryNear {
+   id: number;
+   text: string;
+   kind?: string;
+}
+
+/* What a forget did. `key` is the fact, summary or entity id, or the preference's category. */
+export interface MemoryForgotten {
+   kind: MemoryKind;
+   key: number | string;
+   ok: boolean;
+   error?: string;
+   /* A fact's only: facts that went with it for their words, and older values current again. */
+   copies: number;
+   copyIds: number[];
+   restoredCount: number;
+   restored: string[];
+   near: MemoryNear[];
+   nearMore: number;
+}
+
 /* What the panel is told. Each reply names the request it answers (Ingest's returned id). */
 export interface MemoryBrowseSink {
    /* Signed in: the browser can be offered (its reads need no flag). */
@@ -106,6 +128,8 @@ export interface MemoryBrowseSink {
    page(id: number, kind: MemoryKind, page: MemoryPage): void;
    searched(id: number, result: MemorySearch): void;
    source(id: number, source: MemorySource): void;
+   /* A forget the browser asked for was answered. */
+   forgotten(result: MemoryForgotten): void;
    /* Memory changed somewhere (a push): what's shown may be out of date. */
    changed(): void;
    /* The socket dropped: nothing in flight will be answered. */
@@ -291,4 +315,43 @@ export function parseSource(p: Record<string, unknown>): MemorySource {
    const conv = pos(p.conversation_id);
    if (conv) s.conversationId = conv;
    return s;
+}
+
+export function parseForgotten(
+   kind: MemoryKind,
+   key: number | string,
+   p: Record<string, unknown>
+): MemoryForgotten {
+   const ok = p.success === true;
+   const r: MemoryForgotten = {
+      kind,
+      key,
+      ok,
+      copies: 0,
+      copyIds: [],
+      restoredCount: 0,
+      restored: [],
+      near: [],
+      nearMore: 0
+   };
+   if (!ok) {
+      r.error = str(p.error) || "Couldn't forget that.";
+      return r;
+   }
+   r.copies = num(p.copies) ?? 0;
+   r.copyIds = (Array.isArray(p.copy_ids) ? p.copy_ids : [])
+      .map(pos)
+      .filter((n): n is number => n !== undefined);
+   r.restoredCount = num(p.restored_count) ?? 0;
+   r.restored = (Array.isArray(p.restored) ? p.restored : []).map(str).filter(Boolean);
+   r.near = list(p.near)
+      .map((n): MemoryNear | null => {
+         const id = pos(n.id);
+         const text = str(n.text);
+         if (!id || !text) return null;
+         return str(n.kind) ? { id, text, kind: str(n.kind) } : { id, text };
+      })
+      .filter((n): n is MemoryNear => n !== null);
+   r.nearMore = num(p.near_more) ?? 0;
+   return r;
 }

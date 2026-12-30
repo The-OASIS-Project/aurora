@@ -81,7 +81,8 @@ function mounted(sent = true) {
       stats: () => 0,
       listMemory: () => 0,
       search: () => 0,
-      source: () => 0
+      source: () => 0,
+      forgetRecord: () => false
    });
    const el = document.getElementById("memory")!;
    const button = (text: string): HTMLButtonElement | undefined =>
@@ -641,5 +642,39 @@ describe("the browser's tabs", () => {
       tab("Summaries").click();
       expect(document.activeElement?.textContent).toBe("Summaries");
       expect(tab("Summaries").getAttribute("aria-selected")).toBe("true");
+   });
+});
+
+describe("the panel's counts", () => {
+   it("are read again after a forget (a preference's sends no change notice)", () => {
+      let stats = 0;
+      const panel = mountMemoryPanel(document.body, {
+         list: () => 0,
+         undo: () => false,
+         keep: () => false,
+         forget: () => false,
+         open: () => {},
+         stats: () => ++stats,
+         listMemory: () => 0,
+         search: () => 0,
+         source: () => 0,
+         forgetRecord: () => false
+      });
+      panel.setBrowsable(true);
+      panel.setVisible(true);
+      const before = stats;
+      panel.forgotten({
+         kind: "preferences",
+         key: "units",
+         ok: true,
+         copies: 0,
+         copyIds: [],
+         restoredCount: 0,
+         restored: [],
+         near: [],
+         nearMore: 0
+      });
+      expect(stats).toBe(before + 1);
+      panel.destroy();
    });
 });

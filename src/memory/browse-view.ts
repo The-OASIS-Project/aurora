@@ -15,6 +15,8 @@
 import type {
    MemoryEntity,
    MemoryFact,
+   MemoryForgotten,
+   MemoryNear,
    MemoryRecord,
    MemoryKind,
    MemoryPage,
@@ -26,11 +28,14 @@ import type {
 import { relativeTime, isoDate } from "../util/time.ts";
 import { renderMarkdown, wireImageGate } from "../render/markdown.ts";
 import { splitVisualSegments } from "../conversation/visual.ts";
+import { openDialog } from "../menu/dialog.ts";
 
 export interface BrowseOptions {
    listMemory(kind: MemoryKind, offset: number, sort?: string): number;
    search(query: string): number;
    source(factId: number): number;
+   /* Forget one memory (the view confirms first). False when nothing was sent. */
+   forgetRecord(kind: MemoryKind, key: number | string, noNear?: boolean): boolean;
    /* Open a conversation (a read, like picking it in the picker). */
    open(conversationId: number): void;
 }
@@ -46,6 +51,7 @@ export interface BrowseView {
    page(id: number, kind: MemoryKind, page: MemoryPage): void;
    searched(id: number, result: MemorySearch): void;
    source(id: number, source: MemorySource): void;
+   forgotten(result: MemoryForgotten): void;
    changed(): void;
    linkDown(): void;
    linkUp(): void;
@@ -197,6 +203,17 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
    const sources = new Map<number, { req: number; source: MemorySource | null }>();
    /* An entity whose relations are all shown. */
    const allRelations = new Set<number>();
+   /* Forgets on their way, and refused ones (their reason), by `${kind}:${key}`. */
+   /* Each forget remembers where it was sent from (the tab and search), so its reply changes the
+      note and the open row only if the user is still there. */
+   const forgetting = new Map<string, string>();
+   const here = (): string => `${kind}|${query}`;
+   const refused = new Map<string, string>();
+   /* What the last forget did (a fact's copies, values current again, similar memories kept),
+      shown above the list until the next thing the user does there. */
+   let after: { text: string; near: MemoryNear[]; nearMore: number; review: boolean } | null = null;
+   /* The similar memories' own forgets: "busy" (on its way), "done", or why it was refused. */
+   const nearState = new Map<number, string>();
 
    const when = (s: number): string => (s > 0 ? relativeTime(s, tz) : "");
 
@@ -258,8 +275,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
             el("span", "mbrowse-text", f.text),
             meta(f.kind ? LEARNED_HOW[f.kind] : undefined, pct(f.confidence), when(f.createdAt))
          ],
-         /* A search's facts carry no usage or source: nothing to open. */
-         f.accessCount !== undefined || f.sourceConversationId ? () => factDetails(f) : undefined
+         () => factDetails(f)
       );
 
    const factDetails = (f: MemoryFact): HTMLElement => {
@@ -300,6 +316,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          );
          box.append(acts);
       }
+      box.append(forgetControl("facts", f.id, f.text));
       return box;
    };
 
@@ -341,15 +358,23 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
    };
 
    const prefRow = (p: MemoryPreference): HTMLElement =>
-      row(`preferences:${p.id}`, [
-         el("span", "mbrowse-text", p.value || p.category),
-         meta(
-            p.category,
-            pct(p.confidence),
-            when(p.updatedAt),
-            p.reinforcements > 1 ? `${p.reinforcements}×` : undefined
-         )
-      ]);
+      row(
+         `preferences:${p.id}`,
+         [
+            el("span", "mbrowse-text", p.value || p.category),
+            meta(
+               p.category,
+               pct(p.confidence),
+               when(p.updatedAt),
+               p.reinforcements > 1 ? `${p.reinforcements}×` : undefined
+            )
+         ],
+         () => {
+            const box = el("div", "mbrowse-details");
+            box.append(forgetControl("preferences", p.category, `${p.category}: ${p.value}`));
+            return box;
+         }
+      );
 
    const summaryRow = (s: MemorySummary): HTMLElement => {
       const key = `summaries:${s.id}`;
@@ -367,7 +392,11 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          parts.push(topics);
       }
       /* Opening it shows the whole summary (the row clamps it). */
-      return row(key, parts, () => el("div", "mbrowse-details"));
+      return row(key, parts, () => {
+         const box = el("div", "mbrowse-details");
+         box.append(forgetControl("summaries", s.id, s.text));
+         return box;
+      });
    };
 
    const entityRow = (e: MemoryEntity): HTMLElement =>
@@ -447,8 +476,183 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       } else {
          box.append(el("p", "mbrowse-note", "No relations recorded."));
       }
+      box.append(forgetControl("entities", e.id, e.type ? `${e.name} (${e.type})` : e.name));
       return box;
    };
+
+   /* --- forgetting (only from a button, behind a named confirm) -------------- */
+   const CONFIRM: Record<MemoryKind, { title: string; body: (what: string) => string }> = {
+      facts: {
+         title: "Forget this fact?",
+         body: (w) =>
+            `“${w}” will be forgotten, with any other copies in the same words. This cannot be undone.`
+      },
+      preferences: {
+         title: "Forget this preference?",
+         body: (w) => `“${w}” will be forgotten. This cannot be undone.`
+      },
+      summaries: {
+         title: "Forget this summary?",
+         /* Named by its opening words (a summary runs long). */
+         body: (w) =>
+            `“${w.length > 120 ? `${w.slice(0, 120).trimEnd()}…` : w}” will be forgotten. The conversation itself stays. This cannot be undone.`
+      },
+      entities: {
+         title: "Forget this person or thing?",
+         body: (w) =>
+            `“${w}” and every relation that names it will be forgotten. This cannot be undone.`
+      }
+   };
+
+   /* The Forget button an opened row ends with, and why the last try was refused. */
+   function forgetControl(k: MemoryKind, key: number | string, what: string): HTMLElement {
+      const id = `${k}:${key}`;
+      const box = el("div", "mbrowse-actions mbrowse-forget-row");
+      const busy = forgetting.has(id);
+      const btn = textButton(
+         "mbrowse-act mbrowse-forget",
+         busy ? "Forgetting…" : "Forget",
+         () => {
+            if (forgetting.has(id)) return;
+            openDialog({
+               title: CONFIRM[k].title,
+               body: CONFIRM[k].body(what),
+               /* The button, unless it's waiting (disabled takes no focus): else the browser. */
+               returnFocus: () =>
+                  root.querySelector<HTMLElement>(
+                     `[data-key="${CSS.escape(`forget:${id}`)}"]:not(:disabled)`
+                  ) ?? root,
+               actions: [
+                  { label: "Keep it", onClick: () => {}, autofocus: true },
+                  {
+                     label: "Forget",
+                     danger: true,
+                     onClick: () => {
+                        refused.delete(id);
+                        if (opts.forgetRecord(k, key)) forgetting.set(id, here());
+                        else refused.set(id, NOT_CONNECTED);
+                        render();
+                     }
+                  }
+               ]
+            });
+         },
+         `forget:${id}`
+      );
+      btn.disabled = busy;
+      box.append(btn);
+      const why = refused.get(id);
+      if (why) box.append(el("p", "mbrowse-note", why));
+      return box;
+   }
+
+   /* Read the list again where a forget changed more than the rows it named: more copies went
+      than DAWN listed, older values came back, or an entity left relations in other entries. */
+   function reReadIf(res: MemoryForgotten): void {
+      const st = lists[res.kind];
+      const emptied = st.loaded && st.items.length === 0 && st.hasMore; // more, but none shown
+      const broad =
+         res.copies > res.copyIds.length || res.restoredCount > 0 || res.kind === "entities";
+      /* A search that had more than it sent, with every match it sent now gone. */
+      const r = search.result;
+      const searchEmptied = !!r && r.truncated[res.kind] && r[res.kind].length === 0;
+      if (!broad && !emptied && !searchEmptied) return;
+      if (broad || emptied) {
+         st.stale = true;
+         if (shownNow && !query && res.kind === kind && !st.req) load(kind);
+      }
+      /* A search's matches change the same way. */
+      if ((broad || searchEmptied) && query) {
+         if (shownNow && !search.req) runSearch();
+         else searchStale = true;
+      }
+   }
+
+   /* A record's key for a forget: a preference goes by its category. */
+   const keyOf = (k: MemoryKind, item: MemoryRecord): number | string =>
+      k === "preferences" ? (item as MemoryPreference).category : item.id;
+
+   /* Take records out of what's shown (a list and the search's matches). */
+   function drop(k: MemoryKind, keys: Array<number | string>): void {
+      const gone = new Set(keys);
+      const st = lists[k];
+      const before = st.items.length;
+      st.items = st.items.filter((i) => !gone.has(keyOf(k, i)));
+      st.offset = Math.max(0, st.offset - (before - st.items.length)); // the next page shifts up
+      const r = search.result;
+      if (r)
+         (r[k] as MemoryRecord[]) = (r[k] as MemoryRecord[]).filter((i) => !gone.has(keyOf(k, i)));
+   }
+
+   /* "Forgotten, with 2 copies in the same words. “X” is current again. About 4 similar
+      memories are still stored." */
+   function afterText(r: MemoryForgotten): string {
+      let t = "Forgotten";
+      if (r.copies > 0) t += `, with ${plural(r.copies, "copy", "copies")} in the same words`;
+      t += ".";
+      if (r.restoredCount === 1 && r.restored[0]) t += ` “${r.restored[0]}” is current again.`;
+      else if (r.restoredCount > 0)
+         t += ` ${plural(r.restoredCount, "earlier value is", "earlier values are")} current again.`;
+      const similar = r.near.length + r.nearMore;
+      if (similar > 0)
+         t += ` ${r.nearMore > 0 ? "About " : ""}${plural(similar, "similar memory is", "similar memories are")} still stored.`;
+      return t;
+   }
+
+   /* What the last forget did, and the review of similar memories it offers. */
+   function afterBox(): HTMLElement | null {
+      if (!after) return null;
+      const box = el("div", "mbrowse-after");
+      box.setAttribute("role", "status");
+      box.append(el("p", "mbrowse-note", after.text));
+      if (after.near.length && !after.review) {
+         box.append(
+            textButton(
+               "mbrowse-act",
+               "Review them",
+               () => {
+                  if (after) after.review = true;
+                  render();
+               },
+               "review"
+            )
+         );
+      }
+      if (after.review) {
+         const ul = el("ul", "mbrowse-list");
+         for (const n of after.near) {
+            const li = el("li", "mbrowse-row");
+            const head = el("div", "mbrowse-head");
+            head.append(el("span", "mbrowse-text", n.text));
+            if (n.kind) head.append(meta(n.kind));
+            li.append(head);
+            const state = nearState.get(n.id);
+            const acts = el("div", "mbrowse-actions mbrowse-forget-row");
+            if (state === "done") acts.append(el("span", "mbrowse-meta", "Forgotten"));
+            else {
+               /* No confirm here, as in DAWN's WebUI: the review is itself the deliberate step. */
+               const btn = textButton(
+                  "mbrowse-act mbrowse-forget",
+                  state === "busy" ? "Forgetting…" : "Forget",
+                  () => {
+                     if (nearState.get(n.id) === "busy") return;
+                     if (opts.forgetRecord("facts", n.id, true)) nearState.set(n.id, "busy");
+                     else nearState.set(n.id, NOT_CONNECTED);
+                     render();
+                  },
+                  `near:${n.id}`
+               );
+               btn.disabled = state === "busy";
+               acts.append(btn);
+               if (state && state !== "busy") acts.append(el("p", "mbrowse-note", state));
+            }
+            li.append(acts);
+            ul.append(li);
+         }
+         box.append(ul);
+      }
+      return box;
+   }
 
    const rowFor = (k: MemoryKind, item: MemoryRecord): HTMLElement =>
       k === "facts"
@@ -506,6 +710,8 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          bar.append(label);
       }
       out.push(bar);
+      const a = afterBox();
+      if (a) out.push(a);
       if (!st.loaded) {
          out.push(
             st.error ? note(st.error, online ? () => load(kind) : undefined) : note("Reading…")
@@ -513,7 +719,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          return out;
       }
       if (st.items.length === 0) {
-         out.push(note(st.error || EMPTY[kind]));
+         out.push(note(st.req ? "Reading…" : st.error || EMPTY[kind]));
          return out;
       }
       const ul = el("ul", "mbrowse-list");
@@ -536,10 +742,11 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       if (r.error) return [note(r.error, online ? runSearch : undefined)];
       const items = r[kind] as MemoryRecord[];
       const name = KIND_NAMES[kind].toLowerCase();
-      if (items.length === 0) return [note(`No ${name} match “${query}”.`)];
+      const a = afterBox();
+      if (items.length === 0) return [...(a ? [a] : []), note(`No ${name} match “${query}”.`)];
       const ul = el("ul", "mbrowse-list");
       for (const item of items) ul.append(rowFor(kind, item));
-      const out: HTMLElement[] = [ul];
+      const out: HTMLElement[] = a ? [a, ul] : [ul];
       if (r.truncated[kind])
          out.push(note(`More ${name} than shown. Add a word to narrow it down.`));
       return out;
@@ -554,8 +761,9 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       if (!inside) return;
       /* The same control again, else the browser itself (a control that's gone, Show more while
          its page is read), so the keyboard stays here rather than dropping to the page. */
+      /* Not a control that's waiting: disabled takes no focus. */
       const again = focusedKey
-         ? root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+         ? root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]:not(:disabled)`)
          : null;
       (again ?? root).focus();
    }
@@ -567,6 +775,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          if (k === kind) return;
          kind = k;
          openKey = "";
+         after = null; // what the last forget did belongs to the list it was on
          const st = lists[k];
          if (shownNow && !query && (!st.loaded || st.stale) && !st.req) load(k);
          else render();
@@ -576,6 +785,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          if (trimmed === query) return;
          query = trimmed;
          openKey = "";
+         after = null;
          window.clearTimeout(searchTimer);
          search = { req: 0, result: null, error: "" };
          if (!query) {
@@ -628,6 +838,48 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          search = { req: 0, result, error: "" };
          if (query) render();
       },
+      forgotten(res) {
+         const id = `${res.kind}:${res.key}`;
+         /* A similar memory's, from the review. */
+         if (
+            res.kind === "facts" &&
+            typeof res.key === "number" &&
+            nearState.get(res.key) === "busy"
+         ) {
+            const gone = res.ok || /not found/i.test(res.error ?? "");
+            nearState.set(res.key, gone ? "done" : (res.error ?? "Couldn't forget that."));
+            if (gone) {
+               drop("facts", [res.key, ...res.copyIds]);
+               reReadIf(res);
+            }
+            render();
+            return;
+         }
+         const from = forgetting.get(id);
+         if (from === undefined) return; // not one this view sent
+         forgetting.delete(id);
+         /* Already gone (forgotten elsewhere) reads as done. */
+         if (!res.ok && !/not found/i.test(res.error ?? "")) {
+            refused.set(id, res.error ?? "Couldn't forget that.");
+            render();
+            return;
+         }
+         drop(res.kind, [res.key, ...res.copyIds]);
+         /* The note and the closed row belong to the tab it was on (a slow reply can land
+            after the user moved on). */
+         if (from === here()) {
+            openKey = "";
+            nearState.clear();
+            after = {
+               text: res.kind === "facts" && res.ok ? afterText(res) : "Forgotten.",
+               near: res.near,
+               nearMore: res.nearMore,
+               review: false
+            };
+         }
+         reReadIf(res);
+         render();
+      },
       source(id, s) {
          for (const [factId, v] of sources) {
             if (v.req !== id) continue;
@@ -646,6 +898,8 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       },
       linkDown() {
          online = false;
+         forgetting.clear(); // no answer will come: the buttons work again
+         for (const [nid, st] of nearState) if (st === "busy") nearState.delete(nid);
          for (const st of Object.values(lists)) {
             st.req = 0;
             st.more = false;

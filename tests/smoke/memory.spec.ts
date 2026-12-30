@@ -65,6 +65,34 @@ test("the browser: a page and more, a kind, search, and where a fact was learned
    await expect(panel.locator(".memory-sum")).toBeVisible();
 });
 
+test("forgetting from the browser: a fact, what went with it, and a similar one", async ({
+   page,
+   dawn
+}) => {
+   test.setTimeout(120_000);
+   await dawn.boot(withPanel(SCENARIOS.signedIn, "facts"));
+   await expectSignedInShell(page, false);
+   const panel = page.locator("#memory");
+   const rows = panel.locator(".mbrowse-list > .mbrowse-row");
+   await expect(rows).toHaveCount(20);
+   await panel.locator(".mbrowse-head", { hasText: "Prefers metric units" }).click();
+   await panel.getByRole("button", { name: "Forget", exact: true }).click();
+   await page.locator(".dialog-card").getByRole("button", { name: "Forget" }).click();
+   await expect(panel.locator(".mbrowse-after")).toContainText(
+      "Forgotten, with 1 copy in the same words. “Prefers miles everywhere” is current again. 2 similar memories are still stored."
+   );
+   await expect(panel.locator(".mbrowse-head", { hasText: "Prefers metric units" })).toHaveCount(0);
+   await panel.getByRole("button", { name: "Review them" }).click();
+   await panel.locator(".mbrowse-after").getByRole("button", { name: "Forget" }).first().click();
+   await expect(panel.locator(".mbrowse-after")).toContainText("Forgotten");
+   /* A preference, by its category. */
+   await panel.getByRole("tab", { name: "Preferences" }).click();
+   await panel.locator(".mbrowse-head", { hasText: "Short and plain" }).click();
+   await panel.getByRole("button", { name: "Forget", exact: true }).click();
+   await page.locator(".dialog-card").getByRole("button", { name: "Forget" }).click();
+   await expect(panel.locator(".mbrowse-head", { hasText: "Short and plain" })).toHaveCount(0);
+});
+
 test("the Learned list: undo, keep, forget and undo all", async ({ page, dawn }) => {
    test.setTimeout(120_000);
    const fake = await dawn.boot(withPanel(SCENARIOS.signedIn));
