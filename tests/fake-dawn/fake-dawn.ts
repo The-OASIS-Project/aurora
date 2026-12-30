@@ -7,6 +7,7 @@
    Every request is checked against what DAWN would accept, and anything the fake doesn't expect is
    recorded as a violation, so the test fails on it instead of the client quietly degrading. */
 
+import { MEMORY_BROWSE, memoryBrowseReply } from "./memory-browse.ts";
 import {
    DEFAULT_PICK,
    type ConversationStore,
@@ -744,6 +745,7 @@ export class FakeDawn {
          ];
       else if (type === "get_memory_items" && this.scenario.features?.includes("memory_items"))
          out = [memoryItemsReply(payload, this.memoryEmpty)];
+      else if (MEMORY_BROWSE.has(type)) out = [memoryBrowseReply(type, payload)];
       else if (ANSWERED.has(type)) {
          const s = c.session;
          out = answerFrame(type, payload, this.store, s.pick, s.follows);

@@ -13,6 +13,7 @@
  * knows whether the data is real.
  */
 
+import type { MemoryBrowseSink, MemoryKind } from "./memory-browse.ts";
 import type { MemoryItem } from "./memory-graph-wire.ts";
 import type { UserPrefs } from "./prefs.ts";
 import type { EmailRef } from "./email.ts";
@@ -1224,6 +1225,7 @@ export interface IngestSinks {
    conversationList: ConversationListSink;
    memoryForget: MemoryForgetSink;
    memoryBatches: MemoryBatchesSink;
+   memoryBrowse: MemoryBrowseSink;
 }
 
 /* One document on an outgoing turn, for a DAWN taking `document_attachments` (it builds the
@@ -1436,6 +1438,12 @@ export interface Ingest {
       false, and the read 0, when nothing was sent (not connected, or this DAWN doesn't record
       batches); the read returns the request's id otherwise (its page carries it back). */
    listMemoryBatches(before?: number): number;
+   /* --- The Memory panel's browser (reads only; memory-browse.ts). Each returns the request's id
+      (its reply carries it back through MemoryBrowseSink), or 0 when nothing was sent. */
+   memoryStats(): number;
+   listMemory(kind: MemoryKind, offset: number, sort?: string): number;
+   searchMemory(query: string): number;
+   memoryFactSource(factId: number): number;
    undoMemoryBatch(batchId: number, opId: number | null): boolean;
    keepMemoryOp(batchId: number, opId: number): boolean;
    forgetMemoryFact(factId: number): boolean;

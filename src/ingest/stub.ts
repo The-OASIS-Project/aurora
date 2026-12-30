@@ -11,6 +11,7 @@
  * ambient panel events, reactor state, telemetry, and canned replies.
  */
 
+import type { MemoryKind } from "./memory-browse.ts";
 import type { MemoryItem } from "./memory-graph-wire.ts";
 import { LocalUserPrefs, type UserPrefs } from "./prefs.ts";
 import type {
@@ -134,6 +135,19 @@ export class StubIngest implements Ingest {
    forgetConversationMemories(_id: number): void {}
    /* No memory batches behind the stub (it never advertises memory_batches). */
    listMemoryBatches(_before?: number): number {
+      return 0;
+   }
+   /* Nor memory to browse. */
+   memoryStats(): number {
+      return 0;
+   }
+   listMemory(_kind: MemoryKind, _offset: number, _sort?: string): number {
+      return 0;
+   }
+   searchMemory(_query: string): number {
+      return 0;
+   }
+   memoryFactSource(_factId: number): number {
       return 0;
    }
    undoMemoryBatch(_batchId: number, _opId: number | null): boolean {

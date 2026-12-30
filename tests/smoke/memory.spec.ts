@@ -1,23 +1,68 @@
-/* The Memory panel's Learned list against the fake DAWN's batches (tests/fake-dawn/memory-batches.ts):
-   it comes up only on a DAWN that records batches, and an Undo, a Keep, a Forget and an Undo all
-   each change what it shows. WebGL off, as in smoke.spec.ts (none of this is about the reactor). */
+/* The Memory panel against the fake DAWN: its browser (tests/fake-dawn/memory-browse.ts), offered
+   to anyone signed in, and its Learned list (tests/fake-dawn/memory-batches.ts), only on a DAWN
+   that records batches, where an Undo, a Keep, a Forget and an Undo all each change what it shows.
+   WebGL off, as in smoke.spec.ts (none of this is about the reactor). */
 
 import { SCENARIOS, TRANSCRIPT, type Scenario } from "../fake-dawn/scenarios.ts";
 import { expect, expectSignedInShell, test } from "./fixture.ts";
 
 test.use({ launchOptions: { args: ["--disable-webgl"] } });
 
-/* A returning user who left the Memory panel open. */
-const withPanel = (s: Scenario): Scenario => ({
+/* A returning user who left the Memory panel open on this tab. */
+const withPanel = (s: Scenario, tab = "learned"): Scenario => ({
    ...s,
-   storage: { ...s.storage, "dawn.hero.memoryShown": "true" }
+   storage: { ...s.storage, "dawn.hero.memoryShown": "true", "dawn.hero.memoryTab": tab }
 });
 
-test("an older DAWN: no Memory panel, and nothing asked", async ({ page, dawn }) => {
+test("an older DAWN: the browser, but no Learned list, and no batches asked", async ({
+   page,
+   dawn
+}) => {
    const fake = await dawn.boot(withPanel(SCENARIOS.legacyDawn));
    await expectSignedInShell(page, false);
-   await expect(page.locator("#memory")).toBeHidden();
+   const panel = page.locator("#memory");
+   await expect(panel.locator(".mbrowse-text").first()).toHaveText(
+      "Prefers metric units for weather, but miles for driving"
+   );
+   await expect(panel.locator(".memory-tab", { hasText: "Learned" })).toHaveCount(0);
    expect(fake.transcript()).not.toContain("list_memory_batches");
+});
+
+test("the browser: a page and more, a kind, search, and where a fact was learned", async ({
+   page,
+   dawn
+}) => {
+   test.setTimeout(120_000);
+   await dawn.boot(withPanel(SCENARIOS.signedIn, "facts"));
+   await expectSignedInShell(page, false);
+   const panel = page.locator("#memory");
+   await expect(panel.locator(".memory-sum")).toHaveText("25 facts");
+   const rows = panel.locator(".mbrowse-list > .mbrowse-row");
+   await expect(rows).toHaveCount(20);
+   await expect(panel.locator(".mbrowse-count")).toHaveText("Showing 20 of 25");
+   await panel.getByRole("button", { name: "Show more" }).click();
+   await expect(rows).toHaveCount(25);
+   /* A fact opens to where it was learned. */
+   await panel.locator(".mbrowse-head", { hasText: "Is planning a spring trip" }).click();
+   await panel.getByRole("button", { name: "Show where it was learned" }).click();
+   await expect(panel.locator(".mbrowse-msg-text strong")).toHaveText("spring trip");
+   /* People & things: relations, and the ones not sent. */
+   await panel.getByRole("tab", { name: "People & things" }).click();
+   await panel.locator(".mbrowse-head", { hasText: "Robin" }).click();
+   await expect(panel.locator(".mbrowse-rel")).toHaveCount(3);
+   await expect(panel.getByText("2 more relations not loaded.")).toBeVisible();
+   /* Search: the kind on screen, and one that had more; another tab shows its own matches. */
+   await panel.getByRole("searchbox", { name: "Search your memory" }).fill("placeholder");
+   await expect(panel.getByText("No people & things match “placeholder”.")).toBeVisible();
+   await panel.getByRole("tab", { name: "Facts" }).click();
+   await expect(panel.locator(".mbrowse-list > .mbrowse-row")).toHaveCount(3);
+   await expect(
+      panel.getByText("More facts than shown. Add a word to narrow it down.")
+   ).toBeVisible();
+   /* Collapsed, it rests at its summary. */
+   await panel.locator(".memory-toggle").click();
+   await expect(panel.locator(".memory-body")).toBeHidden();
+   await expect(panel.locator(".memory-sum")).toBeVisible();
 });
 
 test("the Learned list: undo, keep, forget and undo all", async ({ page, dawn }) => {
