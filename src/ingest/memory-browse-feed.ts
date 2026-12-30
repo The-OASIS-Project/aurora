@@ -139,9 +139,9 @@ export class MemoryBrowseFeed {
       forget?: Owed["forget"]
    ): number {
       const id = ++this.seq;
-      /* A fact's forget is answered by DAWN's worker, which echoes no req. */
-      const tag = this.hasFeature("request_refs") && type !== "delete_memory_fact";
-      const req = tag ? `mb-${id}` : "";
+      /* Tagged even for a fact's forget, whose worker reply echoes no req (it's matched by its
+         fact_id): a refusal DAWN sends at once names the request only by its req. */
+      const req = this.hasFeature("request_refs") ? `mb-${id}` : "";
       if (!this.send({ type, payload: req ? { ...payload, req } : payload })) return 0;
       this.owed.push({
          id,

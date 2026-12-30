@@ -347,3 +347,55 @@ describe("forgets after the logic review", () => {
       expect(asked.filter((a) => a.startsWith("list:entities"))).toHaveLength(n + 1);
    });
 });
+
+describe("forgets after Copilot's review", () => {
+   const confirm = (): void =>
+      [...document.querySelectorAll<HTMLButtonElement>(".dialog-card button")]
+         .find((b) => b.textContent === "Forget")!
+         .click();
+   const ok = (key: number, over: Record<string, unknown> = {}) => ({
+      kind: "facts" as const,
+      key,
+      ok: true,
+      copies: 0,
+      copyIds: [],
+      restoredCount: 0,
+      restored: [],
+      near: [],
+      nearMore: 0,
+      ...over
+   });
+
+   it("a page emptied by forgets, with more to read, reads again", () => {
+      const { view, asked, button, last } = setup();
+      view.shown(true);
+      view.page(last(), "facts", { items: [fact(1)], taken: 1, hasMore: true });
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      button("Forget")!.click();
+      confirm();
+      const n = asked.filter((a) => a.startsWith("list:facts:0")).length;
+      view.forgotten(ok(1));
+      expect(asked.filter((a) => a.startsWith("list:facts:0"))).toHaveLength(n + 1);
+      expect(view.el.textContent).not.toContain("No facts yet");
+   });
+
+   it("a forget that brought an older value back runs the search again", async () => {
+      const { view, asked, button, last } = setup();
+      view.shown(true);
+      view.setQuery("trip");
+      await new Promise((r) => setTimeout(r, 350));
+      view.searched(last(), {
+         facts: [fact(3, { text: "A trip" })],
+         preferences: [],
+         summaries: [],
+         entities: [],
+         truncated: { facts: false, preferences: false, summaries: false, entities: false }
+      });
+      view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+      button("Forget")!.click();
+      confirm();
+      const n = asked.filter((a) => a === "search:trip").length;
+      view.forgotten(ok(3, { restoredCount: 1, restored: ["An older trip"] }));
+      expect(asked.filter((a) => a === "search:trip")).toHaveLength(n + 1);
+   });
+});

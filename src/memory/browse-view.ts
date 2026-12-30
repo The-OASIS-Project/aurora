@@ -513,9 +513,11 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
             openDialog({
                title: CONFIRM[k].title,
                body: CONFIRM[k].body(what),
+               /* The button, unless it's waiting (disabled takes no focus): else the browser. */
                returnFocus: () =>
-                  root.querySelector<HTMLElement>(`[data-key="${CSS.escape(`forget:${id}`)}"]`) ??
-                  root,
+                  root.querySelector<HTMLElement>(
+                     `[data-key="${CSS.escape(`forget:${id}`)}"]:not(:disabled)`
+                  ) ?? root,
                actions: [
                   { label: "Keep it", onClick: () => {}, autofocus: true },
                   {
@@ -543,10 +545,18 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
    /* Read the list again where a forget changed more than the rows it named: more copies went
       than DAWN listed, older values came back, or an entity left relations in other entries. */
    function reReadIf(res: MemoryForgotten): void {
-      if (res.copies <= res.copyIds.length && res.restoredCount === 0 && res.kind !== "entities")
-         return;
-      lists[res.kind].stale = true;
-      if (shownNow && !query && res.kind === kind && !lists[kind].req) load(kind);
+      const st = lists[res.kind];
+      const emptied = st.loaded && st.items.length === 0 && st.hasMore; // more, but none shown
+      const broad =
+         res.copies > res.copyIds.length || res.restoredCount > 0 || res.kind === "entities";
+      if (!broad && !emptied) return;
+      st.stale = true;
+      if (shownNow && !query && res.kind === kind && !st.req) load(kind);
+      /* A search's matches change the same way. */
+      if (broad && query) {
+         if (shownNow && !search.req) runSearch();
+         else searchStale = true;
+      }
    }
 
    /* A record's key for a forget: a preference goes by its category. */
@@ -700,7 +710,7 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
          return out;
       }
       if (st.items.length === 0) {
-         out.push(note(st.error || EMPTY[kind]));
+         out.push(note(st.req ? "Reading…" : st.error || EMPTY[kind]));
          return out;
       }
       const ul = el("ul", "mbrowse-list");

@@ -106,7 +106,8 @@ describe("forgets", () => {
       const { feed, sent, got } = setup();
       expect(feed.forget("facts", 3)).toBe(true);
       expect(feed.forget("preferences", "units")).toBe(true);
-      expect(sent[0]).toEqual({ type: "delete_memory_fact", payload: { fact_id: 3 } });
+      expect(sent[0]).toMatchObject({ type: "delete_memory_fact", payload: { fact_id: 3 } });
+      expect(typeof sent[0].payload.req).toBe("string"); // so a refusal at once can name it
       expect(sent[1].payload).toMatchObject({ category: "units" });
       expect(typeof sent[1].payload.req).toBe("string");
       feed.onFrame("delete_memory_preference_response", {
@@ -123,9 +124,14 @@ describe("forgets", () => {
       expect(got).toEqual(["forgot:preferences:units:true:0:0", "forgot:facts:3:true:1:1"]);
       expect(feed.forget("facts", 0)).toBe(false); // nothing to forget
       feed.forget("facts", 5, true);
-      expect(sent.at(-1)).toEqual({
+      expect(sent.at(-1)).toMatchObject({
          type: "delete_memory_fact",
          payload: { fact_id: 5, no_near: true }
       });
+      /* A refusal sent at once (an error frame naming the req) settles it. */
+      expect(
+         feed.settleRefusal({ req: sent.at(-1)!.payload.req, severity: "error", message: "Busy" })
+      ).toBe(true);
+      expect(got.at(-1)).toBe("forgot:facts:5:false:0:0");
    });
 });
