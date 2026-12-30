@@ -480,3 +480,19 @@ describe("forgets after Copilot's second round", () => {
       expect(document.activeElement).toBe(view.el);
    });
 });
+
+it("a summary's confirm names it by its opening words", () => {
+   const { view, button, last } = setup();
+   view.shown(true);
+   view.setKind("summaries");
+   view.page(last(), "summaries", {
+      items: [{ id: 4, text: "Planned the spring trip. ".repeat(10), topics: [], createdAt: 0 }],
+      taken: 1,
+      hasMore: false
+   });
+   view.el.querySelector<HTMLButtonElement>(".mbrowse-head")!.click();
+   button("Forget")!.click();
+   const body = document.querySelector(".dialog-card")?.textContent ?? "";
+   expect(body).toContain("“Planned the spring trip.");
+   expect(body).toContain("…” will be forgotten.");
+});

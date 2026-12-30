@@ -493,8 +493,9 @@ export function mountBrowseView(opts: BrowseOptions): BrowseView {
       },
       summaries: {
          title: "Forget this summary?",
-         body: () =>
-            "This summary will be forgotten. The conversation itself stays. This cannot be undone."
+         /* Named by its opening words (a summary runs long). */
+         body: (w) =>
+            `“${w.length > 120 ? `${w.slice(0, 120).trimEnd()}…` : w}” will be forgotten. The conversation itself stays. This cannot be undone.`
       },
       entities: {
          title: "Forget this person or thing?",
